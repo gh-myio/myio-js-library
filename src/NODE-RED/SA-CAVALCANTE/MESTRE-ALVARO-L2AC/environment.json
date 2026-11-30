@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "central": "Mestre Álvaro — L2AC (Sá Cavalcante)",
+    "table": "environment",
+    "rowCount": 2,
+    "capturedAt": "2026-11-30 21:00 UTC",
+    "source": "dump-cadastro.py → ssh root@200:8b:483c:9008:1184:caec:41b1:fa28 · psql -U hubot (SELECT json_agg, somente leitura)",
+    "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
+  },
+  "rows": [
+    {"key": "CENTRAL_ID", "value": "[27,95,1,2]"},
+    {"key": "FREQUENCY", "value": "100"}
+  ]
+}

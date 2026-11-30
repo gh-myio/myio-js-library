@@ -2,11 +2,23 @@
 
 > Central: **Central Mogi Shopping - 2026-11-22 (Mogi Shopping)** · Gateway `da4f38b5-06e6-4f86-8705-c1e23f2639f9` · Central ID `141.5.106.155` · Frequência `99`
 > IPv6: `201:92b:2197:6dcc:9167:4be7:b2aa:896f`
-> Total slaves: **166** · channels: **1** · ambients: **150** · `ambients_rfir_slaves_rel`: **166** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **170** · channels: **5** · ambients: **151** · `ambients_rfir_slaves_rel`: **170** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-30 18:21 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
-> Tipos de slave: `three_phase_sensor` 165 · `outlet` 1
+> Capturado em **2026-11-30 20:53 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
+> Tipos de slave: `three_phase_sensor` 167 · `outlet` 3
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ✅ `da4f38b5-06e6-4f86-8705-c1e23f2639f9` |
+| `CENTRAL_ID` | ✅ `[141,5,106,155]` |
+| `FREQUENCY` | ✅ `99` |
+| `CENTRAL_API_KEY` | ✅ preenchida |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -178,6 +190,10 @@
 | 165 | 163 | 248 | three_phase_sensor | 3F HBSMG_S010 | 0 | — | 143 S010 | — |
 | 174 | 174 | 248 | three_phase_sensor | 3F GSC_ENTRADA_GERAL | 0 | — | 149 GSC_ENTRADA_GERAL | — |
 | 175 | 175 | 248 | three_phase_sensor | 3F GSC_CAG_ENTRADA | 0 | — | 150 GSC_CAG_ENTRADA | — |
+| 176 | 176 | 248 | three_phase_sensor | 3F HBSMG_REPETIDOR_01 | 0 | — | 151 REPETIDORES | — |
+| 177 | 177 | 248 | three_phase_sensor | 3F HBSMG_REPETIDOR_02 | 0 | — | 151 REPETIDORES | — |
+| 178 | 178 | 248 | outlet | SW HBSMG_REPETIDOR_03 | 2 | — | 151 REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW HBSMG_REPETIDOR_03 |
+| 179 | 179 | 248 | outlet | SW HBSMG_REPETIDOR_04 | 2 | — | 151 REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW HBSMG_REPETIDOR_04 |
 
 ## Ambients
 
@@ -333,3 +349,4 @@
 | 148 | SEM_LUC_STUDIO_SOBRANCELHAS | 8 |
 | 149 | GSC_ENTRADA_GERAL | 174 |
 | 150 | GSC_CAG_ENTRADA | 175 |
+| 151 | REPETIDORES | 176, 177, 178, 179 |

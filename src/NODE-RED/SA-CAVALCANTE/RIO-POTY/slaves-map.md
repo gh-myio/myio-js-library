@@ -4,9 +4,21 @@
 > IPv6: `203:bdfb:8fda:634d:c846:1404:f319:718c`
 > Total slaves: **406** · channels: **214** · ambients: **329** · `ambients_rfir_slaves_rel`: **432** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 14:40 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
+> Capturado em **2026-11-30 21:01 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 283 · `outlet` 123
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[222,34,181,60]` |
+| `FREQUENCY` | ✅ `109` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -158,7 +170,7 @@
 | 144 | 144 | 248 | three_phase_sensor | 3F SCRP402A x80 x80A | 3 | 0 | 145 402A | — |
 | 145 | 145 | 248 | three_phase_sensor | 3F SCRP403A | 3 | 1 | 146 403A | — |
 | 146 | 146 | 248 | three_phase_sensor | 3F SCRP403C | 3 | 0 | 147 403C | — |
-| 147 | 147 | 248 | three_phase_sensor | 3F SCRPQ403 | 3 | 0 | 148 Q403 | — |
+| 147 | 147 | 248 | three_phase_sensor | 3F SCRP417C | 3 | 0 | 148 417C | — |
 | 148 | 148 | 248 | three_phase_sensor | 3F SCRP404G | 3 | 0 | 149 404G | — |
 | 149 | 149 | 248 | three_phase_sensor | 3F SCRP417AB | 3 | 0 | 335 417AB | — |
 | 150 | 150 | 248 | three_phase_sensor | 3F SCRP406A/B x30 x30A | 3 | 0 | 151 406A/B | — |
@@ -569,7 +581,7 @@
 | 145 | 402A | 144, 298 |
 | 146 | 403A | 145, 299 |
 | 147 | 403C | 146, 300 |
-| 148 | Q403 | 147 |
+| 148 | 417C | 147 |
 | 149 | 404G | 148, 301 |
 | 150 | Q404F | 302 |
 | 151 | 406A/B | 150, 303 |

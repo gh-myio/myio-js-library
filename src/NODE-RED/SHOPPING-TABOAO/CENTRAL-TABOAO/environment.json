@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "central": "Central Shopping Taboão - 2026-10-19 (Shopping Taboão)",
+    "table": "environment",
+    "rowCount": 3,
+    "capturedAt": "2026-11-30 20:59 UTC",
+    "source": "dump-cadastro.py → ssh root@200:223e:1e9f:71b9:f655:ed55:a5e8:295c · psql -U hubot (SELECT json_agg, somente leitura)",
+    "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
+  },
+  "rows": [
+    {"key": "CENTRAL_API_KEY", "value": "<set len=69>"},
+    {"key": "CENTRAL_ID", "value": "[207,160,244,105]"},
+    {"key": "FREQUENCY", "value": "102"}
+  ]
+}

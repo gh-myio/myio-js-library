@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Mogi Shopping - 2026-11-22 (Mogi Shopping)",
     "table": "ambients_rfir_slaves_rel",
-    "rowCount": 166,
-    "capturedAt": "2026-11-30 18:21 UTC",
+    "rowCount": 170,
+    "capturedAt": "2026-11-30 20:53 UTC",
     "source": "dump-cadastro.py → ssh root@201:92b:2197:6dcc:9167:4be7:b2aa:896f · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -172,6 +172,10 @@
     {"created_at": "2026-11-23T02:33:01.004581+00:00", "updated_at": "2026-11-23T02:33:01.004581+00:00", "slave_id": 12, "ambient_id": 147},
     {"created_at": "2026-11-23T02:33:01.004581+00:00", "updated_at": "2026-11-23T02:33:01.004581+00:00", "slave_id": 8, "ambient_id": 148},
     {"created_at": "2026-11-29T15:32:29.470869+00:00", "updated_at": "2026-11-29T15:32:29.470869+00:00", "slave_id": 174, "ambient_id": 149},
-    {"created_at": "2026-11-29T15:32:29.470869+00:00", "updated_at": "2026-11-29T15:32:29.470869+00:00", "slave_id": 175, "ambient_id": 150}
+    {"created_at": "2026-11-29T15:32:29.470869+00:00", "updated_at": "2026-11-29T15:32:29.470869+00:00", "slave_id": 175, "ambient_id": 150},
+    {"created_at": "2026-11-30T19:28:27.085755+00:00", "updated_at": "2026-11-30T19:28:27.085755+00:00", "slave_id": 176, "ambient_id": 151},
+    {"created_at": "2026-11-30T19:28:27.085755+00:00", "updated_at": "2026-11-30T19:28:27.085755+00:00", "slave_id": 177, "ambient_id": 151},
+    {"created_at": "2026-11-30T19:28:27.085755+00:00", "updated_at": "2026-11-30T19:28:27.085755+00:00", "slave_id": 178, "ambient_id": 151},
+    {"created_at": "2026-11-30T19:28:27.085755+00:00", "updated_at": "2026-11-30T19:28:27.085755+00:00", "slave_id": 179, "ambient_id": 151}
   ]
 }
