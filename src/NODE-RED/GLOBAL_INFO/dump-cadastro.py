@@ -10,7 +10,8 @@ banco hubot com `psql -U hubot` e gera na pasta --out:
   ambients_slaves_rel.json   (tabela ambients_rfir_slaves_rel)
   ambients_devices_rel.json  (tabela ambients_rfir_devices_rel)
   rfir_devices.json · rfir_remotes.json · rfir_commands.json · rfir_buttons.json
-  slaves-map.md              (mapa legível slave → channels → ambients + resumo RFIR)
+  environment.json           (tabela environment — chaves KEY|SECRET|TOKEN|PASS mascaradas NA central)
+  slaves-map.md              (mapa legível slave → channels → ambients + resumo RFIR + Environment)
 
 Formato igual ao de SOUL-MALLS/CONTAGEM: { "_meta": {...}, "rows": [...] }.
 
@@ -35,12 +36,21 @@ Nada é gravado na central: cada tabela é lida com SELECT json_agg(...).
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_KEY = r"C:\temp\myio-key\id_rsa"
+
+# No Windows usa SEMPRE o OpenSSH do sistema: o ssh/ssh-add do Git Bash (/usr/bin) não fala com o
+# ssh-agent do Windows → `ssh-add -l` dava rc=2 e o script abria um PowerShell elevado (UAC) por central.
+_WIN_SSH = Path(r"C:\Windows\System32\OpenSSH")
+def _bin(name: str) -> str:
+    if sys.platform == "win32" and (_WIN_SSH / f"{name}.exe").exists():
+        return str(_WIN_SSH / f"{name}.exe")
+    return name
 DEFAULT_VIA = "ubuntu@healthchecks.myio-bas.com"
 DEFAULT_BOX_KEY = str(Path.home() / ".ssh" / "id_ed25519")
 
@@ -64,6 +74,20 @@ TABLES = [
 SEP = "@@@MYIO-TABLE@@@"
 ERR = "@@@PSQL-ERR@@@ "
 
+# Tabela environment (CENTRAL_UUID, CENTRAL_ID, FREQUENCY, CENTRAL_API_KEY…): SELECT PRÓPRIO,
+# fora do loop genérico. Chave com KEY|SECRET|TOKEN|PASS sai MASCARADA de dentro da central
+# ('<set len=N>' / '<vazio>') — o valor real nunca sai da central nem vai para o git.
+ENV_FILE, ENV_TABLE = "environment.json", "environment"
+ENV_SENSITIVE_RE = "(KEY|SECRET|TOKEN|PASS)"
+ENV_SQL = (
+    "SELECT coalesce(json_agg(row_to_json(t) ORDER BY t.key), '[]'::json) FROM ("
+    "SELECT key, CASE WHEN key ~* '" + ENV_SENSITIVE_RE + "' THEN "
+    "CASE WHEN coalesce(value, '') = '' THEN '<vazio>' ELSE '<set len=' || length(value) || '>' END "
+    "ELSE value END AS value FROM environment) t"
+)
+# Chaves que o myio-api-flows / provision usam — checadas no slaves-map.md
+ENV_EXPECTED = ["CENTRAL_UUID", "CENTRAL_ID", "FREQUENCY", "CENTRAL_API_KEY", "CENTRAL_INITIAL_API_KEY"]
+
 
 def build_remote_script() -> str:
     """Script sh enviado pelo stdin para a central (evita aspas aninhadas no salto)."""
@@ -85,6 +109,10 @@ def build_remote_script() -> str:
         # erro do psql vai para stdout com prefixo (não some mais no 2>/dev/null)
         lines.append(f"$P -v ON_ERROR_STOP=1 -c \"{sql}\" 2>/tmp/.dump_err "
                      f"|| {{ echo null; sed 's/^/{ERR}/' /tmp/.dump_err; }}")
+    # environment — mascarado na central (ver ENV_SQL)
+    lines.append(f"echo '{SEP}{ENV_TABLE}'")
+    lines.append(f"$P -v ON_ERROR_STOP=1 -c \"{ENV_SQL}\" 2>/tmp/.dump_err "
+                 f"|| {{ echo null; sed 's/^/{ERR}/' /tmp/.dump_err; }}")
     lines.append("rm -f /tmp/.dump_err")
     return "\n".join(lines) + "\n"
 
@@ -101,11 +129,11 @@ SSH_OPTS_BOX = ("-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
 
 def _agent_rc() -> int:
     """ssh-add -l → 0 = tem chaves · 1 = agent vazio · 2 = agent fora do ar."""
-    return subprocess.run(["ssh-add", "-l"], capture_output=True, text=True).returncode
+    return subprocess.run([_bin("ssh-add"), "-l"], capture_output=True, text=True).returncode
 
 
 def _fingerprint(pub: Path):
-    r = subprocess.run(["ssh-keygen", "-lf", str(pub)], capture_output=True, text=True)
+    r = subprocess.run([_bin("ssh-keygen"), "-lf", str(pub)], capture_output=True, text=True)
     return r.stdout.split()[1] if r.returncode == 0 and r.stdout.strip() else None
 
 
@@ -123,11 +151,11 @@ def ensure_agent(key: str):
         if _agent_rc() == 2:
             sys.exit("ERRO: não consegui iniciar o ssh-agent (UAC recusado?).")
     fp = _fingerprint(Path(key + ".pub"))
-    listed = subprocess.run(["ssh-add", "-l"], capture_output=True, text=True).stdout
+    listed = subprocess.run([_bin("ssh-add"), "-l"], capture_output=True, text=True).stdout
     if fp and fp in listed:
         return  # chave já está no agent → nada a pedir
     print(f">> carregando {key} no ssh-agent — digite a senha da chave (só desta vez):")
-    if subprocess.run(["ssh-add", key]).returncode != 0:   # herda o terminal p/ a senha
+    if subprocess.run([_bin("ssh-add"), key]).returncode != 0:   # herda o terminal p/ a senha
         sys.exit("ERRO: ssh-add falhou (senha errada?).")
 
 
@@ -136,14 +164,14 @@ def run_ssh(a) -> str:
         ensure_agent(a.box_key)
     if a.direct:
         # Sua máquina → central (precisa da id_rsa da frota local + Yggdrasil 0.3.x).
-        cmd = ["ssh", "-i", a.key, *SSH_OPTS_LOCAL,
+        cmd = [_bin("ssh"), "-i", a.key, *SSH_OPTS_LOCAL,
                "-o", "UserKnownHostsFile=NUL" if sys.platform == "win32" else "UserKnownHostsFile=/dev/null",
                f"root@{a.host}", "sh -s"]
     else:
         # Sua máquina → box (chave ed25519 via ssh-agent) → cd restarter → ssh -i id_rsa → central.
         # A id_rsa da frota fica SÓ no box.
         inner = f"cd {a.box_dir} && ssh -i id_rsa {SSH_OPTS_BOX} root@{a.host} sh -s"
-        cmd = ["ssh", *SSH_OPTS_LOCAL]
+        cmd = [_bin("ssh"), *SSH_OPTS_LOCAL]
         if a.box_key:
             cmd += ["-i", a.box_key]
         cmd += [a.via, inner]
@@ -179,6 +207,9 @@ def write_json(folder: Path, fname: str, tbl: str, rows, captured: str, host: st
     }
     if rows is None:
         meta["note"] = "Tabela não existe neste banco (ou erro no SELECT)."
+    elif tbl == ENV_TABLE:
+        meta["note"] = (f"Chaves {ENV_SENSITIVE_RE} mascaradas NA CENTRAL antes de sair "
+                        "('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real.")
     lines = ["{", f'  "_meta": {json.dumps(meta, ensure_ascii=False, indent=2).replace(chr(10), chr(10) + "  ")},', '  "rows": [']
     rows = rows or []
     for i, r in enumerate(rows):
@@ -228,8 +259,32 @@ def write_map(folder: Path, data: dict, captured: str, host: str):
     o.append("> RFIR: " + " · ".join(f"`{t}`: **{len(v) if v is not None else 'n/a'}**" for t, v in rf.items()))
     o.append(f"> Capturado em **{captured}** por `dump-cadastro.py` (somente leitura).")
     o.append("> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · "
-             "[`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)")
+             "[`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · "
+             f"[`{ENV_FILE}`]({ENV_FILE})")
     o.append("> Tipos de slave: " + " · ".join(f"`{t}` {n}" for t, n in sorted(types.items(), key=lambda x: -x[1])) + "\n")
+
+    env = data.get(ENV_TABLE)
+    o.append("## Environment\n")
+    if env is None:
+        o.append("⚠ tabela `environment` ausente (ou erro no SELECT).\n")
+    else:
+        env_map = {e.get("key"): e.get("value") for e in env}
+        def env_state(k):
+            v = env_map.get(k)
+            if v is None:
+                return "❌ ausente"
+            if v == "<vazio>":
+                return "⚠ vazia"
+            return "✅ preenchida" if str(v).startswith("<set") else f"✅ `{md_cell(v)}`"
+        o.append("| chave esperada | estado |")
+        o.append("|---|---|")
+        for k in ENV_EXPECTED:
+            o.append(f"| `{k}` | {env_state(k)} |")
+        extra = [e for e in env if e.get("key") not in ENV_EXPECTED]
+        if extra:
+            o.append("\nOutras chaves: " + " · ".join(f"`{md_cell(e.get('key'))}` = {md_cell(e.get('value'))}" for e in extra))
+        o.append("\n> Valores de chaves sensíveis mascarados na central (`<set len=N>`). "
+                 "`CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.\n")
 
     o.append("## Slaves\n")
     o.append("| id | addr_low | addr_high | type | name | ch | clamp | ambients | channels (nº · type · name) |")
@@ -327,6 +382,13 @@ def main():
         rows = data.get(tbl)
         write_json(folder, fname, tbl, rows, captured, a.host)
         print(f"{fname:<28} {tbl:<28} {len(rows) if rows is not None else 'AUSENTE'}")
+    env_rows = data.get(ENV_TABLE)
+    # defesa extra: nenhuma chave sensível pode chegar aqui sem máscara
+    for e in env_rows or []:
+        if re.search(ENV_SENSITIVE_RE, str(e.get("key") or ""), re.I) and not re.match(r"^<(set len=\d+|vazio)>$", str(e.get("value"))):
+            sys.exit(f"ERRO: chave sensível {e.get('key')} sem máscara — nada de environment gravado.")
+    write_json(folder, ENV_FILE, ENV_TABLE, env_rows, captured, a.host)
+    print(f"{ENV_FILE:<28} {ENV_TABLE:<28} {len(env_rows) if env_rows is not None else 'AUSENTE'} (mascarado)")
     write_map(folder, data, captured, a.host)
     print("slaves-map.md gerado")
 

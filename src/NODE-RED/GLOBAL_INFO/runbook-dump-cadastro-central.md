@@ -13,7 +13,8 @@ Gera, para **qualquer central**, os JSONs de cadastro do banco `hubot` + um mapa
 | `rfir_remotes.json` | `rfir_remotes` (controle remoto → `rfir_device_id`) |
 | `rfir_commands.json` | `rfir_commands` (comando IR gravado: `page_low`/`page_high`, `rfir_device_id`) |
 | `rfir_buttons.json` | `rfir_buttons` (botão do controle → `rfir_remote_id` + `rfir_command_id`) |
-| `slaves-map.md` | (derivado) slave → channels → ambients, ambients vazios, nomes com espaço sobrando + RFIR devices (cmd ON/OFF) e remotes → buttons |
+| `environment.json` | `environment` (**desde 2026-11-30**). As chaves `KEY\|SECRET\|TOKEN\|PASS` (ex.: `CENTRAL_API_KEY`, `CENTRAL_INITIAL_API_KEY`) saem **mascaradas de dentro da central**: `<set len=N>` quando preenchida, `<vazio>` quando vazia. Ver §4.1 |
+| `slaves-map.md` | (derivado) slave → channels → ambients, ambients vazios, nomes com espaço sobrando + RFIR devices (cmd ON/OFF) e remotes → buttons + seção **Environment** (checklist das chaves que o `myio-api-flows` usa) |
 
 Formato dos JSONs (igual a `SOUL-MALLS/CONTAGEM/`): `{ "_meta": { central, table, rowCount, capturedAt, source }, "rows": [ ...uma linha por registro... ] }`.
 
@@ -72,6 +73,11 @@ channels.json                channels                     9
 ambients.json                ambients                     55
 ambients_slaves_rel.json     ambients_rfir_slaves_rel     188
 ambients_devices_rel.json    ambients_rfir_devices_rel    0
+rfir_devices.json            rfir_devices                 0
+rfir_remotes.json            rfir_remotes                 0
+rfir_commands.json           rfir_commands                0
+rfir_buttons.json            rfir_buttons                 0
+environment.json             environment                  4 (mascarado)
 slaves-map.md gerado
 ```
 
@@ -107,6 +113,19 @@ python -I -c "import json,collections;p=r'src\NODE-RED\RAIZ-EDUCACAO\\';L=lambda
 
 3. Commit (só com OK explícito): `src/NODE-RED/**` pode ir direto na `desenv`; antes, confira que nenhum JSON tem segredo (ex.: tokens em `config`).
 
+### 4.1 Environment (auth do `myio-api-flows` e bootstrap GCDR)
+
+A seção **Environment** do `slaves-map.md` mostra o estado de cada chave esperada:
+
+| Chave | Para que serve | Se estiver ❌/⚠ |
+|---|---|---|
+| `CENTRAL_UUID` | uuid da central. O `myio-api-flows` usa no bootstrap GCDR (RFC-0056) | Bootstrap falha com "uuid indisponível". Contrib ≥ 0.2.4 cai no env `CENTRAL_UUID` do processo; gravar com o SQL `set-central-uuid-environment` (ex.: `MOGI_SHOPPING/CENTRAL-MOGI/mqtt-sync/06-…`) |
+| `CENTRAL_ID` / `FREQUENCY` | identidade de rádio da central | Conferir com o manual §2.2 |
+| `CENTRAL_API_KEY` | preenchida = **X-API-Key LIGADA** em todas as rotas (`/api/state`, `/api/provision` …) | Sem key: rotas abertas. Com key: quem chama (presetup, dashboard) **tem que mandar** `X-API-Key`, senão recebe 401 |
+| `CENTRAL_INITIAL_API_KEY` | key restrita vinda do GCDR (só `/state` e `environment{}` do `/provision`) | Ausente = bootstrap GCDR não completou (uuid ausente, ou contrib ≤ 0.2.2 → `resposta 200 sem apiKey`) |
+
+O script tem uma trava: se alguma chave sensível chegar sem máscara, ele aborta e **não grava** o `environment.json`.
+
 ## 5. Troubleshooting
 
 | Sintoma | Causa | Ação |
@@ -121,6 +140,8 @@ python -I -c "import json,collections;p=r'src\NODE-RED\RAIZ-EDUCACAO\\';L=lambda
 | `AUSENTE` em uma tabela | Tabela não existe nessa versão do banco | Normal em centrais antigas (ex.: sem RFIR). O erro do psql agora aparece como `psql [tabela]: …` |
 | `psql: could not connect … socket "/tmp/.s.PGSQL.5432"` | Em parte da frota o psql procura o socket em `/tmp`, mas o Postgres escuta em `/var/run/postgresql` | O script já detecta sozinho (tenta padrão → `/var/run/postgresql` → `/run/postgresql` → `localhost`) |
 | `ERRO: psql não retornou a tabela slaves — nada foi gravado` | psql falhou por completo | Fail-safe: nenhum arquivo é sobrescrito nem pasta criada; ver a mensagem `psql [slaves]` |
+| `ERRO: chave sensível … sem máscara` | O SELECT de environment devolveu valor cru (não deveria acontecer) | Os JSONs de cadastro já foram gravados; o `environment.json` NÃO. Não commitar nada até entender o motivo |
+| **Não rodar** em `…/BKP-CADASTRO-*` | Pasta de backup de uma central que foi realocada (ex.: Deodoro → Mogi, mesmo IPv6) | Rodar sobrescreveria o backup com o cadastro da central atual |
 
 ## 6. Histórico
 
@@ -158,7 +179,7 @@ python -I -c "import json,collections;p=r'src\NODE-RED\RAIZ-EDUCACAO\\';L=lambda
 | 2026-11-16 | Praia da Costa L1 (Soul Malls) | `src/NODE-RED/SOUL-MALLS/PRAIA-DA-COSTA-L1/` | 122 slaves · 62 channels · 19 ambients · 154 rel · 0 devices_rel · rfir 0/0/0/0 |
 | 2026-11-16 | Praia da Costa L3 (Soul Malls) | `src/NODE-RED/SOUL-MALLS/PRAIA-DA-COSTA-L3/` | 223 slaves · 47 channels · 25 ambients · 393 rel · 0 devices_rel · rfir 0/0/0/0 |
 | 2026-11-16 | Ilha Plaza AL3 (Soul Malls) | `src/NODE-RED/SOUL-MALLS/ILHA-PLAZA-AL3/` | 73 slaves · 22 channels · 14 ambients · 70 rel · 0 devices_rel · rfir 0/0/0/0 |
-| 2026-11-16 | Campinas Shopping — G1 G2 | `src/NODE-RED/CAMPINAS/CAMPINAS-G1-G2/` | 58 slaves · 36 channels · 29 ambients · 171 rel · 0 devices_rel · rfir 0/0/0/0 |
+| 2026-11-16 | Campinas Shopping — G1 G2 | `src/NODE-RED/CAMPINAS/campinas_shopping_g1_g2/` | 58 slaves · 36 channels · 29 ambients · 171 rel · 0 devices_rel · rfir 0/0/0/0 |
 | 2026-11-16 | Campinas Shopping — G0 Nova | `src/NODE-RED/CAMPINAS/campinas_shopping_g0_nova/` | 77 slaves · 23 channels · 26 ambients · 220 rel · 0 devices_rel · rfir 0/0/0/0 |
 | 2026-11-16 | Campinas Shopping — G0 Hidrômetros Novo - 2026-09-03 | `src/NODE-RED/SOUL-MALLS/CAMPINAS-HIDROMETROS-G0-NOVO/` | 84 slaves · 147 channels · 67 ambients · 219 rel · 0 devices_rel · rfir 0/1/0/0 |
 | 2026-11-16 | Campinas Shopping — G1 G2 Hidrômetros | `src/NODE-RED/CAMPINAS/campinas_shopping_hidrometros_g1_g2/` | 20 slaves · 44 channels · 25 ambients · 42 rel · 0 devices_rel · rfir 0/0/0/0 |
