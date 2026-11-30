@@ -18,7 +18,17 @@ export interface MyIOBotAuth {
   bearerToken?: string | (() => string | Promise<string>);
   /** Sent as X-Tenant-Id with either strategy when present. */
   tenantId?: string;
+  /**
+   * RFC-0092 phase 2 — exchange the ThingsBoard JWT at `POST /bot/auth/thingsboard`
+   * for a short-lived GCDR token. **Not available yet** (GCDR O-8): a client built
+   * with it throws `MyIOBotError('AUTH_UNSUPPORTED')`, so a host can already write
+   * the final code behind `MYIO_BOT_THINGSBOARD_AUTH_SUPPORTED` and fall back to `apiKey`.
+   */
+  thingsboard?: { tbBaseUrl: string; tbToken: string | (() => string | Promise<string>) };
 }
+
+/** True once the library supports `auth.thingsboard` (RFC-0092 phase 2). */
+export const MYIO_BOT_THINGSBOARD_AUTH_SUPPORTED = false;
 
 export interface MyIOBotAuthStrategy {
   readonly kind: 'apiKey' | 'bearer';
@@ -27,6 +37,12 @@ export interface MyIOBotAuthStrategy {
 
 export function createBotAuthStrategy(auth: MyIOBotAuth | undefined): MyIOBotAuthStrategy {
   const a = auth || {};
+  if (a.thingsboard) {
+    throw new MyIOBotError(
+      'AUTH_UNSUPPORTED',
+      'MyIO Bot: auth.thingsboard (token exchange, RFC-0092 phase 2) is not available yet; use auth.apiKey or auth.bearerToken.'
+    );
+  }
   const hasKey = typeof a.apiKey === 'string' && a.apiKey.length > 0;
   const hasBearer = typeof a.bearerToken === 'function' || (typeof a.bearerToken === 'string' && a.bearerToken.length > 0);
   if (hasKey && hasBearer) {

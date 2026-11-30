@@ -15,29 +15,31 @@ font-family:Nunito,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-siz
 .mb.dark{--mb-bg:#111827;--mb-fg:#f3f4f6;--mb-muted:#9ca3af;--mb-soft:#1f2937;--mb-line:#374151;--mb-errbg:#3b1219;--mb-err:#fca5a5;--mb-warnbg:#2d2410}
 button{font:inherit;cursor:pointer}
 button:disabled{cursor:not-allowed;opacity:.5}
-.launcher{position:fixed;bottom:24px;z-index:2147483000;display:flex;align-items:center;gap:8px;height:46px;padding:0 18px;border:0;border-radius:999px;
+.launcher{position:fixed;bottom:calc(24px + var(--mb-ib,0px));z-index:2147483000;display:flex;align-items:center;gap:8px;height:46px;padding:0 18px;border:0;border-radius:999px;
 background:var(--mb-accent);color:#fff;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.22);transition:transform .15s,filter .15s}
 .launcher:hover{transform:scale(1.04)}
 .launcher{touch-action:none;user-select:none;-webkit-user-select:none}
 .launcher.dragging{cursor:grabbing;transform:scale(1.06);transition:none;box-shadow:0 14px 32px rgba(0,0,0,.3)}
 .launcher.snapping{transition:left .22s cubic-bezier(.2,.8,.2,1),top .22s cubic-bezier(.2,.8,.2,1),transform .15s}
 .launcher:focus-visible,.icon:focus-visible,.btn:focus-visible{outline:3px solid rgba(124,58,237,.45);outline-offset:2px}
-.right{right:24px}.left{left:24px}
+.right{right:calc(24px + var(--mb-ir,0px))}.left{left:calc(24px + var(--mb-il,0px))}
 .launcher.muted{filter:grayscale(1);opacity:.7}
 .dot{width:9px;height:9px;border-radius:50%;background:#fff;opacity:.85}
 .launcher.streaming .dot{animation:mbpulse 1s infinite}
 @keyframes mbpulse{0%,100%{opacity:.3;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
 .badge{background:#f59e0b;color:#111;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}
-.panel{position:fixed;bottom:84px;z-index:2147483001;width:min(92vw,400px);height:min(72vh,580px);display:flex;flex-direction:column;overflow:hidden;
+.panel{position:fixed;bottom:calc(84px + var(--mb-ib,0px));z-index:2147483001;width:min(92vw,400px);height:min(72vh,580px);display:flex;flex-direction:column;overflow:hidden;
 background:var(--mb-bg);border:1px solid var(--mb-line);border-radius:16px;box-shadow:0 18px 48px rgba(0,0,0,.28)}
-.panel.solo{bottom:24px}
+.panel.solo{bottom:calc(24px + var(--mb-ib,0px))}
+.alert.quota{background:var(--mb-warnbg)}
+.alert.quota.full{background:var(--mb-errbg);color:var(--mb-err)}
 .head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px 10px 16px;background:var(--mb-accent);color:#fff}
 .head{cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}
 .head .icon{cursor:pointer}
 .panel.dragging{box-shadow:0 24px 60px rgba(0,0,0,.35);opacity:.97}
 .panel.dragging,.panel.dragging *{user-select:none;-webkit-user-select:none}
 .icon:disabled{opacity:.4;cursor:not-allowed}
-.panel.maximized{top:20px!important;left:20px!important;right:20px!important;bottom:20px!important;width:auto!important;height:auto!important;max-width:none!important}
+.panel.maximized{top:calc(20px + var(--mb-it,0px))!important;left:calc(20px + var(--mb-il,0px))!important;right:calc(20px + var(--mb-ir,0px))!important;bottom:calc(20px + var(--mb-ib,0px))!important;width:auto!important;height:auto!important;max-width:none!important}
 .panel.maximized .head{cursor:default}
 .head .t{font-weight:700;font-size:15px}
 .head .s{font-size:11px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
@@ -85,6 +87,6 @@ textarea:focus{outline:none;border-color:var(--mb-accent)}
 .hint{margin-top:4px;font-size:10px;color:var(--mb-muted)}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--mb-line);border-top-color:var(--mb-accent);border-radius:50%;animation:mbspin .8s linear infinite;vertical-align:middle;margin-right:6px}
 @keyframes mbspin{to{transform:rotate(360deg)}}
-@media (max-width:480px){.panel{right:8px!important;left:8px!important;width:auto;bottom:76px}}
+@media (max-width:480px){.panel{right:8px!important;left:8px!important;width:auto;bottom:calc(76px + var(--mb-ib,0px))}}
 @media (prefers-reduced-motion:reduce){.launcher,.launcher.streaming .dot,.spin{animation:none;transition:none}}
 `;

@@ -2904,7 +2904,7 @@ export type {
 
 // RFC-0242: MYIO Bot SDK — client (protocol) and floating widget (UI). The UMD core
 // does NOT bundle the widget (see src/umd-core.ts); use MyIOLibrary.loadBotWidget() there.
-export { createMyIOBotClient, MyIOBotError, isMyIOBotError, MYIO_BOT_PROTOCOL_VERSION } from './components/myio-bot';
+export { createMyIOBotClient, MyIOBotError, isMyIOBotError, MYIO_BOT_PROTOCOL_VERSION, MYIO_BOT_ACCESS_CODES, MYIO_BOT_THINGSBOARD_AUTH_SUPPORTED } from './components/myio-bot';
 export { createMyIOBotWidget, openMyIOBotPanel, loadBotWidget } from './components/myio-bot/widget';
 export type {
   MyIOBotClient,
@@ -2919,5 +2919,9 @@ export type {
   MyIOBotMessage,
   MyIOBotStatus,
   MyIOBotContext,
+  MyIOBotAccess,
+  MyIOBotVisibility,
+  MyIOBotInsets,
+  MyIOBotTheme,
 } from './components/myio-bot';
 export type { LoadBotWidgetOptions } from './components/myio-bot/widget';

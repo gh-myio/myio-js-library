@@ -62,23 +62,24 @@ describe('launcher', () => {
     expect($('[data-part="launcher"]')!.classList.contains('left')).toBe(true);
   });
 
-  it('hide persists in localStorage and survives a re-mount; open() un-hides', async () => {
+  it('1b: `–` minimizes (closes the panel, keeps the pill) and stores nothing; a legacy hidden flag is cleared', async () => {
+    localStorage.setItem('myio:bot:launcherHidden', '1'); // left by 0.1.598
     const a = mount(baseRoutes());
+    expect(localStorage.getItem('myio:bot:launcherHidden')).toBeNull();
+    await flush();
     a.$('[data-part="launcher"]')!.click();
     await flush();
+    expect(a.$('[data-part="panel"]')!.style.display).toBe('');
     a.$('[data-part="hide"]')!.click();
-    expect(localStorage.getItem('myio:bot:launcherHidden')).toBe('1');
-    a.w.destroy();
-    const b = mount(baseRoutes());
-    expect(b.$('[data-part="launcher"]')!.style.display).toBe('none');
-    b.w.open();
+    expect(a.$('[data-part="panel"]')!.style.display).toBe('none');
+    expect(a.$('[data-part="launcher"]')!.style.display).toBe('');
     expect(localStorage.getItem('myio:bot:launcherHidden')).toBeNull();
-    expect(b.$('[data-part="launcher"]')!.style.display).toBe('');
   });
 
-  it('does not call the API before the first open', () => {
+  it('1b: calls only GET /bot/status at mount (visibility is decided before the pill is drawn)', async () => {
     const { calls } = mount(baseRoutes());
-    expect(calls).toHaveLength(0);
+    await flush();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /bot/status']);
   });
 });
 
@@ -360,7 +361,7 @@ describe('lifecycle', () => {
   it('gcdrWebUrl enables "Abrir no GCDR" with the conversation id', async () => {
     const { w, $ } = mount(baseRoutes(), { gcdrWebUrl: 'https://gcdr-web.test/' });
     await w.ask('oi');
-    expect($('[data-part="open-gcdr"]')!.getAttribute('href')).toBe(`https://gcdr-web.test/bot#chat?c=${CID}`);
+    expect($('[data-part="open-gcdr"]')!.getAttribute('href')).toBe(`https://gcdr-web.test/bot?c=${CID}#chat`);
   });
 });
 
