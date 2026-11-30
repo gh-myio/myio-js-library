@@ -6,7 +6,7 @@
 import { h } from './dom';
 import type { Translator } from './i18n';
 
-export type AccessPhase = 'restricted' | 'disabled' | 'off' | 'offline' | 'error';
+export type AccessPhase = 'restricted' | 'disabled' | 'off' | 'offline' | 'error' | 'denied';
 
 export interface PanelView {
   el: HTMLElement;
@@ -14,6 +14,8 @@ export interface PanelView {
   /** Drag handle (the header). */
   head: HTMLElement;
   setSubtitle(text: string): void;
+  /** "MYIO Bot" or "MYIO Bot · <customer>" (RFC-0092 `access.customer.name`). */
+  setTitle(text: string): void;
   setGcdrHref(href: string | null): void;
   setNewEnabled(on: boolean, busy?: boolean): void;
   /** Swaps the maximize/restore icon and label (InfoTooltip's icons). */
@@ -38,8 +40,9 @@ export function createPanel(
     btnMax,
     h('button', { type: 'button', class: 'icon', 'data-part': 'close', title: t('close'), 'aria-label': t('close'), onclick: actions.onClose }, '×'));
   const body = h('div', { class: 'body', 'data-part': 'body', 'aria-live': 'polite' });
+  const title = h('div', { class: 't', 'data-part': 'title' }, t('title'));
   const head = h('div', { class: 'head', 'data-part': 'head', 'data-drag-handle': '' },
-    h('div', { style: 'min-width:0' }, h('div', { class: 't' }, t('title')), subtitle), tools);
+    h('div', { style: 'min-width:0' }, title, subtitle), tools);
   const el = h('div', { class: `panel ${opts.side}${opts.solo ? ' solo' : ''}`, role: 'dialog', 'aria-label': t('title'), 'data-part': 'panel' }, head, body);
   link.style.display = 'none';
   // Header controls must never keep keyboard focus after a mouse/touch press: a focused
@@ -55,6 +58,7 @@ export function createPanel(
     body,
     head,
     setSubtitle(text) { subtitle.textContent = text; subtitle.title = text; },
+    setTitle(text) { if (title.textContent !== text) { title.textContent = text; title.title = text; } },
     setGcdrHref(href) {
       if (href) { link.setAttribute('href', href); link.style.display = ''; } else { link.removeAttribute('href'); link.style.display = 'none'; }
     },
@@ -74,7 +78,7 @@ export function createPanel(
   };
 }
 
-const TITLES: Record<AccessPhase, ['restrictedTitle' | 'disabledTitle' | 'offTitle' | 'offlineTitle' | 'errorTitle', 'restrictedText' | 'disabledText' | 'offText' | 'offlineText' | 'errorText']> = {
+const TITLES: Record<Exclude<AccessPhase, 'denied'>, ['restrictedTitle' | 'disabledTitle' | 'offTitle' | 'offlineTitle' | 'errorTitle', 'restrictedText' | 'disabledText' | 'offText' | 'offlineText' | 'errorText']> = {
   restricted: ['restrictedTitle', 'restrictedText'],
   disabled: ['disabledTitle', 'disabledText'],
   off: ['offTitle', 'offText'],
@@ -83,7 +87,25 @@ const TITLES: Record<AccessPhase, ['restrictedTitle' | 'disabledTitle' | 'offTit
 };
 
 /** Full-card state for 403 / 404 / 503 / offline / hard errors, with the API message when there is one. */
-export function renderState(t: Translator, phase: AccessPhase, message: string | null, onRetry: () => void): HTMLElement {
+/**
+ * Full-card state of an RFC-0092 refusal (`access.reason`): title by code, text with
+ * the company name, the entitlement's `statusReason` under it, and a re-check button.
+ */
+export function renderDenied(
+  t: Translator,
+  code: string,
+  customer: { name?: string; statusReason?: string | null } | null,
+  onRetry: () => void
+): HTMLElement {
+  const { title, text } = t.access(code, customer?.name ? { customer: customer.name } : undefined);
+  return h('div', { class: 'state', 'data-state': 'denied', 'data-code': code },
+    h('h3', null, title),
+    h('p', null, text),
+    customer?.statusReason ? h('p', { 'data-part': 'status-reason' }, customer.statusReason) : null,
+    h('button', { type: 'button', class: 'btn', 'data-action': 'retry', onclick: onRetry }, t('checkAgain')));
+}
+
+export function renderState(t: Translator, phase: Exclude<AccessPhase, 'denied'>, message: string | null, onRetry: () => void): HTMLElement {
   const [title, text] = TITLES[phase];
   return h('div', { class: 'state', 'data-state': phase },
     h('h3', null, t(title)),

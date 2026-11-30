@@ -6,6 +6,16 @@
     "version": "1.0.0"
   },
   "components": {
+    "BotAccess": {
+      "properties": [
+        "available",
+        "customer",
+        "permissions",
+        "quota",
+        "reason"
+      ],
+      "required": []
+    },
     "BotAskRequest": {
       "properties": [
         "attachments",
@@ -16,6 +26,27 @@
       ],
       "required": [
         "message"
+      ]
+    },
+    "BotCapabilities": {
+      "properties": [
+        "allowWrite",
+        "channels",
+        "memory",
+        "quotaAlertEmails",
+        "tiers",
+        "tools"
+      ],
+      "required": []
+    },
+    "BotChannel": {
+      "enum": [
+        "WEB",
+        "SLACK",
+        "WHATSAPP",
+        "TELEGRAM",
+        "API",
+        "THINGSBOARD"
       ]
     },
     "BotConversation": {
@@ -37,6 +68,14 @@
       ],
       "required": []
     },
+    "BotEntitlementStatus": {
+      "enum": [
+        "INACTIVE",
+        "TRIAL",
+        "ACTIVE",
+        "SUSPENDED"
+      ]
+    },
     "BotImagePart": {
       "properties": [
         "data",
@@ -48,6 +87,15 @@
         "mediaType",
         "type"
       ]
+    },
+    "BotLimits": {
+      "properties": [
+        "billingUnit",
+        "operational",
+        "quota",
+        "userCaps"
+      ],
+      "required": []
     },
     "BotMemory": {
       "properties": [
@@ -138,8 +186,20 @@
       "properties": [
         "curate",
         "curateAll",
+        "execute",
         "operate",
         "use"
+      ],
+      "required": []
+    },
+    "BotPlan": {
+      "properties": [
+        "active",
+        "capabilities",
+        "key",
+        "limits",
+        "name",
+        "updatedAt"
       ],
       "required": []
     },
@@ -177,6 +237,31 @@
       ],
       "required": []
     },
+    "BotQuotaLimit": {
+      "properties": [
+        "hardCap",
+        "included"
+      ],
+      "required": []
+    },
+    "BotQuotaUse": {
+      "properties": [
+        "hardCap",
+        "included",
+        "overage",
+        "percent",
+        "used"
+      ],
+      "required": []
+    },
+    "BotQuotaView": {
+      "properties": [
+        "messages",
+        "tokens",
+        "usd"
+      ],
+      "required": []
+    },
     "BotScopeType": {
       "enum": [
         "COMPANY",
@@ -185,6 +270,25 @@
         "USER",
         "CONVERSATION"
       ]
+    },
+    "BotSession": {
+      "properties": [
+        "apiKeyId",
+        "channel",
+        "client",
+        "clientInfo",
+        "endReason",
+        "endedAt",
+        "id",
+        "lastActivityAt",
+        "messages",
+        "startedAt",
+        "tokensIn",
+        "tokensOut",
+        "userEmail",
+        "userId"
+      ],
+      "required": []
     },
     "BotTier": {
       "enum": [
@@ -215,10 +319,22 @@
         "usage"
       ],
       "required": []
+    },
+    "BotUsageTotals": {
+      "properties": [
+        "costUsd",
+        "messages",
+        "sessions",
+        "tokensIn",
+        "tokensOut",
+        "toolCalls"
+      ],
+      "required": []
     }
   },
   "inline": {
     "GET /bot/status": [
+      "access",
       "enabled",
       "kind",
       "master",
@@ -271,6 +387,12 @@
     "/bot/memories/{id}/events": [
       "get"
     ],
+    "/bot/plans": [
+      "get"
+    ],
+    "/bot/plans/{key}": [
+      "put"
+    ],
     "/bot/prices": [
       "get",
       "put"
@@ -282,6 +404,9 @@
       "post"
     ],
     "/bot/status": [
+      "get"
+    ],
+    "/bot/usage": [
       "get"
     ]
   },
@@ -341,6 +466,12 @@
     "DELETE /bot/memories/{id}": [
       "reason"
     ],
+    "PUT /bot/plans/{key}": [
+      "active",
+      "capabilities",
+      "limits",
+      "name"
+    ],
     "GET /bot/prices ?query": [
       "history"
     ],
@@ -354,6 +485,14 @@
     ],
     "POST /bot/providers/{name}/probe": [
       "model"
+    ],
+    "GET /bot/status ?query": [
+      "customerId"
+    ],
+    "GET /bot/usage ?query": [
+      "customerId",
+      "from",
+      "to"
     ]
   }
 }

@@ -1,0 +1,16 @@
+{
+  "_meta": {
+    "central": "Goiabeiras Shopping (Soul Malls)",
+    "table": "environment",
+    "rowCount": 4,
+    "capturedAt": "2026-11-25T18:40:00Z",
+    "source": "psql -U hubot (somente leitura) via healthchecks box",
+    "note": "Valores de chaves sensíveis (KEY|SECRET|TOKEN|PASS) mascarados NA CENTRAL antes de sair — nunca versionar o valor real. CENTRAL_API_KEY preenchida = auth X-API-Key LIGADA nas rotas do node-red-contrib-myio-api-flows 0.2.2 (/api/state etc.). CENTRAL_UUID inserido em 2026-11-25 via mqtt-sync/05-set-central-uuid-environment.sql (antes ausente → bootstrap GCDR falhava de hora em hora)."
+  },
+  "rows": [
+    { "key": "CENTRAL_API_KEY", "value": "<redacted>" },
+    { "key": "CENTRAL_ID", "value": "[197,20,86,102]" },
+    { "key": "CENTRAL_UUID", "value": "9a99a1e2-b6de-47b7-962e-8675c8e81721" },
+    { "key": "FREQUENCY", "value": "102" }
+  ]
+}

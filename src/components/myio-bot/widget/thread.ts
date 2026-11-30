@@ -59,9 +59,15 @@ export function renderStreaming(t: Translator, text: string): { el: HTMLElement;
   return { el: h('div', { class: 'msg assistant' }, bubble), set };
 }
 
-export function renderAlert(kind: 'error' | 'info' | 'warn', text: string, onDismiss?: () => void, dismissLabel?: string): HTMLElement {
-  return h('div', { class: `alert ${kind}`, role: kind === 'error' ? 'alert' : 'status', 'data-part': `alert-${kind}` },
-    h('span', null, text),
+export function renderAlert(
+  kind: 'error' | 'info' | 'warn',
+  text: string,
+  onDismiss?: () => void,
+  dismissLabel?: string,
+  extra?: { title?: string; code?: string; part?: string }
+): HTMLElement {
+  return h('div', { class: `alert ${kind}`, role: kind === 'error' ? 'alert' : 'status', 'data-part': extra?.part || `alert-${kind}`, 'data-code': extra?.code || undefined },
+    h('span', null, extra?.title ? h('b', null, `${extra.title}: `) : null, text),
     onDismiss ? h('button', { type: 'button', 'aria-label': dismissLabel || '×', onclick: onDismiss }, '×') : null);
 }
 
