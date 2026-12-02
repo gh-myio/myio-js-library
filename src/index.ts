@@ -593,6 +593,16 @@ export type {
   DeviceSettingsChangedDetail,
   AnnotationsDocument as DeviceSettingsAnnotationsDocument,
 } from './components/premium-modals/settings/deviceSettingsEvents';
+// RFC-0243 A2: identifier (LUC) compartilhado pelos sensores do espaço
+export {
+  findSpaceSiblings,
+  confirmIdentifierChange,
+} from './components/premium-modals/settings/spaceSiblings';
+export type {
+  SpaceSibling,
+  SpaceSiblingsResolver,
+  IdentifierChangeScope,
+} from './components/premium-modals/settings/spaceSiblings';
 // Campos comerciais do Settings (ABL / Contrato / Segmento / Atividade — só @myio)
 export { DEFAULT_STORE_SEGMENTS } from './components/premium-modals/settings/commercialCatalog';
 export type { StoreSegment, StoreSegmentCatalogSource } from './components/premium-modals/settings/commercialCatalog';
