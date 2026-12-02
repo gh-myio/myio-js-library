@@ -25,6 +25,20 @@
  */
 
 import { TariffApiClient, type WireTariffCategory } from '../../../pricing-panel/tariffApiClient';
+import { openMessageDialog } from '../../dialog';
+import {
+  addFieldChange,
+  emitDeviceSettingsChanged,
+  resolveDashboardCustomerId,
+  type DeviceFieldChanges,
+} from '../deviceSettingsEvents';
+import {
+  getActiveProfile,
+  resolveCategory,
+  resolveGroup,
+  type ClassificationDomain,
+} from '../../../../utils/devices/deviceClassificationProfile';
+import { getDomainFromProfile } from '../../../../utils/devices/deviceItem.js';
 
 export interface DeviceProfileTabConfig {
   container: HTMLElement;
@@ -43,7 +57,41 @@ export interface DeviceProfileTabConfig {
     /** Default: atributo SERVER_SCOPE `gcdrDeviceId` */
     deviceId?: string;
   };
+  /** RFC-0243: domain of the opener — hint for the event and base of the inline "card movido" notice. */
+  domain?: 'energy' | 'water' | 'temperature';
+  /** RFC-0243: TB customer of the dashboard (default `MyIOUtils.customerTB_ID`). */
+  dashboardCustomerId?: string;
+  /** RFC-0243: mount target of `openMessageDialog` (the Settings overlay; default document.body). */
+  dialogContainer?: HTMLElement;
 }
+
+/** RFC-0243: inline message under a row (destination of the card, or the error of a write). */
+interface RowNotice {
+  text: string;
+  tone: 'info' | 'warn' | 'error';
+}
+
+/** RFC-0243: human names of the classification groups/categories used in the inline notice. */
+const GROUP_LABELS: Record<string, string> = {
+  lojas: 'Lojas',
+  entrada: 'Entrada',
+  areacomum: 'Área Comum',
+  transformadores: 'Transformadores',
+  ocultos: 'Ocultos',
+  banheiros: 'Banheiros',
+  caixadagua: "Caixa d'Água",
+  climatizavel: 'Climatizável',
+  nao_climatizavel: 'Não climatizável',
+};
+const CATEGORY_LABELS: Record<string, string> = {
+  climatizacao: 'Climatização',
+  elevadores: 'Elevadores',
+  escadas_rolantes: 'Escadas Rolantes',
+  outros: 'Outros',
+};
+const DOMAIN_LABELS: Record<string, string> = { energy: 'Energia', water: 'Água', temperature: 'Temperatura' };
+
+const DEVICE_PROFILE_UNDEFINED_TOOLTIP = 'Sem perfil: este device é contabilizado como Área Comum';
 
 /** Estado da categoria de tarifa (GCDR) do device. */
 interface TariffCategoryState {
@@ -155,6 +203,8 @@ export class DeviceProfileTab {
   private deviceProfileOptions: DeviceProfileOption[] | null = null;
   private customerOptions: CustomerOption[] | null = null;
   private tariff: TariffCategoryState = { status: 'loading', current: null, categories: [] };
+  /** RFC-0243: inline notice per row field — survives the re-render after a save. */
+  private rowNotices = new Map<string, RowNotice>();
 
   constructor(config: DeviceProfileTabConfig) {
     this.config = config;
@@ -472,8 +522,112 @@ export class DeviceProfileTab {
       return { ok: false, message: `Nenhum device na Ingestion API com centralId=${centralId} e slaveId=${slaveIdNum}.` };
     }
 
+    const previousIngestionId = this.attrValue('ingestionId');
     await this.saveAttribute('ingestionId', match.id);
+    // RFC-0243: the sync is a write outside commitEdit — publish it too
+    this.emitChange('ingestionId', previousIngestionId, match.id);
     return { ok: true, message: `ingestionId atualizado: ${match.id}` };
+  }
+
+  // --------------------------------------------------------------------------
+  // RFC-0243 — live update of the dashboard + inline feedback
+  // --------------------------------------------------------------------------
+
+  /** Emits `myio:device-settings-changed` for one confirmed write (no-op when nothing changed). */
+  private emitChange(key: string, from: unknown, to: unknown, extra?: (changes: Partial<DeviceFieldChanges>) => void): void {
+    try {
+      const changes: Partial<DeviceFieldChanges> = {};
+      addFieldChange(changes, key, from, to);
+      extra?.(changes);
+      emitDeviceSettingsChanged({
+        source: 'device-profile',
+        domain: this.config.domain,
+        dashboardCustomerId: resolveDashboardCustomerId(this.config.dashboardCustomerId),
+        entities: [{ deviceId: this.config.deviceId, changes }],
+      });
+    } catch (e) {
+      console.warn('[DeviceProfileTab] RFC-0243: failed to emit device-settings-changed:', e);
+    }
+  }
+
+  /**
+   * Where the card goes after a `deviceProfile` change (same active classification
+   * profile the dashboard uses). Cross-domain moves are applied by the dashboard only
+   * after a reload until RFC-0243 Slice B ships.
+   */
+  private describeProfileMove(fromProfile: string, toProfile: string): RowNotice | null {
+    try {
+      const baseDomain = (this.config.domain || 'energy') as ClassificationDomain;
+      const fromDomain = (fromProfile ? getDomainFromProfile(fromProfile) : baseDomain) as ClassificationDomain;
+      const toDomain = (toProfile ? getDomainFromProfile(toProfile) : fromDomain) as ClassificationDomain;
+      if (toProfile && toDomain !== fromDomain) {
+        return {
+          tone: 'warn',
+          text: `Perfil de ${DOMAIN_LABELS[toDomain] || toDomain}. A mudança de domínio aparece após recarregar a página`,
+        };
+      }
+      const identifier = String(this.attrValue('identifier') ?? '');
+      const profile = getActiveProfile();
+      const before = resolveGroup({ deviceProfile: fromProfile, identifier }, profile, baseDomain).group;
+      const after = resolveGroup({ deviceProfile: toProfile, identifier }, profile, baseDomain).group;
+      if (after === 'ocultos') {
+        return before === 'ocultos'
+          ? null
+          : { tone: 'warn', text: 'Card oculto do dashboard (perfil classificado como Ocultos)' };
+      }
+      const groupLabel = GROUP_LABELS[after] || after;
+      let destination = groupLabel;
+      let categoryChanged = false;
+      if (baseDomain === 'energy' && after === 'areacomum') {
+        const category = resolveCategory({ deviceProfile: toProfile, identifier }, profile, 'energy').category;
+        const previous = resolveCategory({ deviceProfile: fromProfile, identifier }, profile, 'energy').category;
+        categoryChanged = category !== previous;
+        if (category && category !== 'lojas') destination = `${groupLabel} → ${CATEGORY_LABELS[category] || category}`;
+      }
+      if (after === before && !categoryChanged) return null;
+      return { tone: 'info', text: `Card movido para ${destination}` };
+    } catch (e) {
+      console.warn('[DeviceProfileTab] RFC-0243: could not resolve the destination group:', e);
+      return null;
+    }
+  }
+
+  /** Inline error on the row; `openMessageDialog` when the row is not on screen. */
+  private showRowError(field: string, message: string): void {
+    this.rowNotices.set(field, { tone: 'error', text: message });
+    const row = this.findRow(field);
+    if (row) {
+      this.paintRowNotice(row, field);
+      return;
+    }
+    void openMessageDialog({
+      title: 'Perfil do dispositivo',
+      message,
+      severity: 'error',
+      container: this.config.dialogContainer,
+    });
+  }
+
+  private findRow(field: string): HTMLElement | null {
+    const rows = this.config.container.querySelectorAll<HTMLElement>('.dpt-row[data-field]');
+    for (const row of Array.from(rows)) if (row.dataset.field === field) return row;
+    return null;
+  }
+
+  private rowNoticeHtml(field: string): string {
+    const n = this.rowNotices.get(field);
+    if (!n) return '';
+    return `<div class="dpt-row-notice dpt-row-notice--${n.tone}" data-notice-for="${this.esc(field)}" role="${
+      n.tone === 'error' ? 'alert' : 'status'
+    }">${this.esc(n.text)}</div>`;
+  }
+
+  /** Repaints the notice of one row without re-rendering the tab (keeps an open editor). */
+  private paintRowNotice(row: HTMLElement, field: string): void {
+    const next = row.nextElementSibling as HTMLElement | null;
+    if (next?.dataset?.noticeFor === field) next.remove();
+    const html = this.rowNoticeHtml(field);
+    if (html) row.insertAdjacentHTML('afterend', html);
   }
 
   private async fetchCustomerAttrs(customerId: string): Promise<TbAttribute[]> {
@@ -545,7 +699,7 @@ export class DeviceProfileTab {
         <div class="dpt-row" data-field="${this.esc(field)}">
           <span class="dpt-label">${this.esc(label)}</span>
           ${valueHtml}
-        </div>`;
+        </div>${this.rowNoticeHtml(field)}`;
     }
 
     const syncBtn =
@@ -553,15 +707,24 @@ export class DeviceProfileTab {
         ? `<button type="button" class="dpt-icon-btn" data-action="sync-ingestion" title="Buscar ingestionId na Ingestion API">🔄</button>`
         : '';
 
+    // RFC-0243 §5: an absent deviceProfile is shown (amber) — the device counts as Área Comum; ✏️ creates it.
+    const profileUndefined =
+      field === 'deviceProfile' && kind === 'attr-text' && (value === undefined || value === null || String(value).trim() === '');
+    const viewHtml = profileUndefined
+      ? `<span class="dpt-value dpt-undefined" data-view data-testid="dpt-profile-undefined" title="${this.esc(
+          DEVICE_PROFILE_UNDEFINED_TOOLTIP
+        )}">— (não definido)</span>`
+      : `<span class="dpt-value" data-view>${text}</span>`;
+
     return `
       <div class="dpt-row dpt-row--editable" data-field="${this.esc(field)}" data-kind="${kind}">
         <span class="dpt-label">${this.esc(label)}</span>
         <span class="dpt-value-wrap">
-          <span class="dpt-value" data-view>${text}</span>
+          ${viewHtml}
           ${syncBtn}
-          <button type="button" class="dpt-icon-btn" data-action="edit" title="Editar">✏️</button>
+          <button type="button" class="dpt-icon-btn" data-action="edit" title="${profileUndefined ? 'Definir' : 'Editar'}">✏️</button>
         </span>
-      </div>`;
+      </div>${this.rowNoticeHtml(field)}`;
   }
 
   private renderTab(): string {
@@ -678,18 +841,22 @@ export class DeviceProfileTab {
   }
 
   private async handleSyncIngestion(row: HTMLElement, btn: HTMLButtonElement): Promise<void> {
+    const field = row.dataset.field || 'ingestionId';
     btn.disabled = true;
     const original = btn.textContent;
     btn.textContent = '⏳';
+    this.rowNotices.delete(field);
+    this.paintRowNotice(row, field);
     try {
       const result = await this.syncIngestionId();
       if (result.ok) {
         this.renderAndAttach();
       } else {
-        alert(result.message);
+        // RFC-0243 §5: no alert() — inline row error
+        this.showRowError(field, result.message);
       }
     } catch (e) {
-      alert('Erro ao sincronizar ingestionId: ' + (e instanceof Error ? e.message : String(e)));
+      this.showRowError(field, 'Erro ao sincronizar ingestionId: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       btn.disabled = false;
       btn.textContent = original;
@@ -699,6 +866,8 @@ export class DeviceProfileTab {
   private async beginEdit(row: HTMLElement, field: string, kind: string): Promise<void> {
     const wrap = row.querySelector('.dpt-value-wrap') as HTMLElement;
     if (!wrap) return;
+    // RFC-0243: a new edit clears the previous notice of this row
+    if (this.rowNotices.delete(field)) this.paintRowNotice(row, field);
 
     if (kind === 'tariff-category') {
       // ativas (+ a atual, mesmo inativa); um device tem no máximo uma categoria
@@ -763,7 +932,17 @@ export class DeviceProfileTab {
     if (!editEl) return;
     const value = editEl.value.trim();
     const saveBtn = row.querySelector('button[data-action="save"]') as HTMLButtonElement | null;
-    if (saveBtn) saveBtn.disabled = true;
+    const cancelBtn = row.querySelector('button[data-action="cancel"]') as HTMLButtonElement | null;
+    const saveBtnHtml = saveBtn?.innerHTML ?? '';
+    // RFC-0243 §5: spinner on ✔️ while the TB write is in flight (✔️/✖️ disabled)
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.setAttribute('aria-busy', 'true');
+      saveBtn.innerHTML = '<span class="dpt-spinner" aria-hidden="true"></span>';
+    }
+    if (cancelBtn) cancelBtn.disabled = true;
+    this.rowNotices.delete(field);
+    this.paintRowNotice(row, field);
 
     try {
       if (kind === 'tariff-category') {
@@ -782,21 +961,45 @@ export class DeviceProfileTab {
           /* sem window (testes/SSR) */
         }
       } else if (kind === 'entity-label') {
+        const previousLabel = this.entity?.label ?? '';
         await this.saveEntityField({ label: value });
+        this.emitChange('label', previousLabel, value);
       } else if (kind === 'entity-profile') {
         if (!value) throw new Error('Selecione um Device Profile.');
+        const previousId = this.entity?.deviceProfileId?.id ?? '';
+        const previousName = this.entity?.deviceProfileName ?? this.entity?.type ?? '';
         await this.saveEntityField({ deviceProfileId: { id: value, entityType: 'DEVICE_PROFILE' } });
+        const nextName = this.deviceProfileOptions?.find((o) => o.id === value)?.name;
+        if (nextName) this.entity = { ...this.entity, type: nextName, deviceProfileName: nextName } as TbDeviceEntity;
+        // Informational only — "Type (TB)" never feeds classification (RFC-0207)
+        this.emitChange('tbDeviceProfileId', previousId, value, (changes) => {
+          if (nextName) addFieldChange(changes, 'tbDeviceProfileName', previousName, nextName);
+        });
       } else if (kind === 'owner') {
         if (!value) throw new Error('Selecione um Owner.');
+        const previousOwner = this.entity?.customerId?.id ?? '';
         await this.saveOwner(value);
+        this.emitChange('ownerCustomerId', previousOwner, value);
       } else {
+        const previousValue = this.attrValue(field);
         await this.saveAttribute(field, value);
+        // Identifier: only the open device for now (space siblings = RFC-0243 Slice A2)
+        this.emitChange(field, previousValue, value);
+        if (field === 'deviceProfile' && String(previousValue ?? '').trim() !== value) {
+          const notice = this.describeProfileMove(String(previousValue ?? '').trim(), value);
+          if (notice) this.rowNotices.set(field, notice);
+        }
       }
       this.renderAndAttach();
     } catch (e) {
-      alert('Erro ao salvar: ' + (e instanceof Error ? e.message : String(e)));
-    } finally {
-      if (saveBtn) saveBtn.disabled = false;
+      // RFC-0243 §5: no alert() — the error stays on the row, the editor stays open
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.removeAttribute('aria-busy');
+        saveBtn.innerHTML = saveBtnHtml;
+      }
+      if (cancelBtn) cancelBtn.disabled = false;
+      this.showRowError(field, 'Erro ao salvar: ' + (e instanceof Error ? e.message : String(e)));
     }
   }
 
@@ -841,6 +1044,20 @@ export class DeviceProfileTab {
         font-size: 12px; padding: 4px 6px; border: 1px solid #d1d5db; border-radius: 6px;
         max-width: 220px;
       }
+      .dpt-icon-btn:disabled { cursor: default; opacity: 0.7; }
+      .dpt-undefined { color: #b45309; font-weight: 600; cursor: help; }
+      .dpt-spinner {
+        display: inline-block; width: 12px; height: 12px; vertical-align: middle;
+        border: 2px solid #d1d5db; border-top-color: #7c3aed; border-radius: 50%;
+        animation: dpt-spin 0.8s linear infinite;
+      }
+      @keyframes dpt-spin { to { transform: rotate(360deg); } }
+      .dpt-row-notice {
+        font-size: 12px; line-height: 1.4; margin: -4px 0 8px; padding: 6px 10px; border-radius: 6px;
+      }
+      .dpt-row-notice--info { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
+      .dpt-row-notice--warn { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
+      .dpt-row-notice--error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
     `;
     document.head.appendChild(style);
   }

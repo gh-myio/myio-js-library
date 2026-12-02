@@ -1,4 +1,17 @@
-import { OpenDashboardPopupSettingsParams, PersistResult, SaveMeta, SettingsEvent } from './types';
+import {
+  OpenDashboardPopupSettingsParams,
+  PersistedEntityWrites,
+  PersistResult,
+  SaveMeta,
+  SettingsEvent,
+} from './types';
+import {
+  addFieldChange,
+  emitDeviceSettingsChanged,
+  resolveDashboardCustomerId,
+  type DeviceFieldChanges,
+  type DeviceSettingsEntityResult,
+} from './deviceSettingsEvents';
 import { SettingsModalView } from './SettingsModalView';
 import { DefaultSettingsPersister } from './SettingsPersister';
 import { DefaultSettingsFetcher } from './SettingsFetcher';
@@ -25,6 +38,11 @@ export class SettingsController {
   private params: OpenDashboardPopupSettingsParams;
   /** ED-1413: GCDR device id — from params or, like the view, the SERVER_SCOPE attribute. */
   private gcdrDeviceId: string | null = null;
+  /**
+   * RFC-0243: the device's values as loaded (TB label + SERVER_SCOPE attributes),
+   * refreshed after each successful write — the baseline for "only real changes".
+   */
+  private loadedState: Record<string, unknown> = {};
 
   constructor(params: OpenDashboardPopupSettingsParams) {
     this.params = params;
@@ -55,6 +73,7 @@ export class SettingsController {
       deviceProfile: params.deviceProfile, // RFC-0076: Pass deviceProfile for 3F_MEDIDOR fallback
       customerName: params.customerName, // RFC-0077: Pass customer/shopping name for display
       customerId: params.customerId || (window as any).MyIOUtils?.customerTB_ID || undefined, // Shared customer context for settings tabs
+      dashboardCustomerId: resolveDashboardCustomerId(params.dashboardCustomerId), // RFC-0243
       deviceId: params.deviceId, // RFC-0077: Pass deviceId for Power Limits feature
       jwtToken: params.jwtToken, // RFC-0077: Pass jwtToken for API calls
       tbBaseUrl: params.api?.tbBaseUrl, // Pass tbBaseUrl for superAdmin API calls
@@ -128,6 +147,8 @@ export class SettingsController {
 
     // Always fetch current settings; seed provides fallback values for missing attributes
     let initialData: Record<string, any> = this.params.seed ? { ...this.params.seed } : {};
+    // RFC-0243: every SERVER_SCOPE attribute as fetched (sanitize keeps only the form's fields)
+    let rawLoaded: Record<string, any> = {};
     try {
       const fetchedData = await this.fetcher.fetchCurrentSettings(
         this.params.deviceId,
@@ -137,6 +158,7 @@ export class SettingsController {
 
       // Merge: seed is the base, fetched entity/attributes override it
       initialData = DefaultSettingsFetcher.mergeWithSeed(fetchedData, this.params.seed);
+      rawLoaded = { ...initialData };
 
       // Sanitize the data
       initialData = DefaultSettingsFetcher.sanitizeFetchedData(initialData);
@@ -151,6 +173,10 @@ export class SettingsController {
         });
       }
     }
+
+    // RFC-0243: baseline BEFORE the twin's commercial data is merged into the form
+    // (a value inherited from the twin and written to this device is a real change).
+    this.loadedState = { ...rawLoaded, ...initialData };
 
     initialData = await this.loadCommercialTwins(initialData);
 
@@ -323,6 +349,10 @@ export class SettingsController {
         this.recordLabelChange(meta);
       }
 
+      // RFC-0243: built from what was actually written, BEFORE choosing the
+      // success/error message — a partial save still publishes what reached TB.
+      this.emitSettingsChanged(result);
+
       if (result.ok) {
         console.info('[SettingsModal] Settings saved successfully', result);
         this.emitEvent('save_completed', { result });
@@ -374,11 +404,20 @@ export class SettingsController {
       ok: true,
       timestamp: new Date().toISOString(),
     };
+    // RFC-0243: per-entity values actually written (device first, then twins)
+    const deviceWrites: PersistedEntityWrites = { deviceId: this.params.deviceId, failed: [] };
+    const writes: PersistedEntityWrites[] = [deviceWrites];
+    result.written = writes;
 
     // 1. Update device label if provided
     if (formData.label) {
       try {
         const labelResult = await this.persister.saveEntityLabel(this.params.deviceId, formData.label);
+        if (labelResult.ok) {
+          deviceWrites.label = labelResult.written?.label ?? String(formData.label).trim();
+        } else {
+          deviceWrites.failed!.push('label');
+        }
 
         result.entity = {
           ok: labelResult.ok,
@@ -405,6 +444,7 @@ export class SettingsController {
           },
         };
         result.ok = false;
+        if (!deviceWrites.failed!.includes('label')) deviceWrites.failed!.push('label');
       }
     }
 
@@ -420,6 +460,11 @@ export class SettingsController {
           this.params.deviceId,
           attributes
         );
+        if (attributesResult.ok) {
+          deviceWrites.attributes = attributesResult.written ?? { ...attributes };
+        } else {
+          deviceWrites.failed!.push(...(attributesResult.failedKeys ?? Object.keys(attributes)));
+        }
 
         result.serverScope = {
           ok: attributesResult.ok,
@@ -446,6 +491,7 @@ export class SettingsController {
           },
         };
         result.ok = false;
+        deviceWrites.failed!.push(...Object.keys(attributes));
       }
     }
 
@@ -455,14 +501,18 @@ export class SettingsController {
       result.commercialTwins = [];
       for (const twin of this.commercialTwins) {
         const twinName = twin.label || twin.name;
+        const twinPayload = { ...commercial, lastUpdatedTime: Date.now() };
         try {
-          const twinResult = await this.persister.saveServerScopeAttributes(twin.id, {
-            ...commercial,
-            lastUpdatedTime: Date.now(),
-          });
+          const twinResult = await this.persister.saveServerScopeAttributes(twin.id, twinPayload);
           result.commercialTwins.push({ deviceId: twin.id, name: twinName, ok: twinResult.ok, error: twinResult.error });
           if (!twinResult.ok) result.ok = false;
+          writes.push(
+            twinResult.ok
+              ? { deviceId: twin.id, attributes: twinResult.written ?? twinPayload }
+              : { deviceId: twin.id, failed: twinResult.failedKeys ?? Object.keys(twinPayload) }
+          );
         } catch (error) {
+          writes.push({ deviceId: twin.id, failed: Object.keys(twinPayload) });
           result.commercialTwins.push({
             deviceId: twin.id,
             name: twinName,
@@ -476,6 +526,55 @@ export class SettingsController {
 
     return result;
   }
+
+  /**
+   * RFC-0243 §1/§4: publishes `myio:device-settings-changed` with the values that
+   * reached ThingsBoard and differ from the loaded state, per entity. Then the
+   * loaded state is refreshed, so a retry of a partial save emits only what is new.
+   * Nothing written → no event.
+   */
+  private emitSettingsChanged(result: PersistResult): void {
+    try {
+      const entities: DeviceSettingsEntityResult[] = [];
+      for (const w of result.written || []) {
+        const isDevice = w.deviceId === this.params.deviceId;
+        const twin = isDevice ? null : this.commercialTwins.find((t) => t.id === w.deviceId);
+        const loaded: Record<string, unknown> = isDevice
+          ? this.loadedState
+          : (twin?.attrs as Record<string, unknown> | undefined) || {};
+        const changes: Partial<DeviceFieldChanges> = {};
+
+        if (w.label !== undefined) addFieldChange(changes, 'label', loaded.label, w.label);
+        for (const [key, value] of Object.entries(w.attributes || {})) {
+          if (SettingsController.EVENT_IGNORED_KEYS.has(key)) continue;
+          addFieldChange(changes, key, loaded[key], value);
+        }
+
+        entities.push({
+          deviceId: w.deviceId,
+          changes,
+          ...(w.failed && w.failed.length ? { failed: [...w.failed] } : {}),
+        });
+
+        // Refresh the baseline with what TB now holds
+        if (w.label !== undefined) loaded.label = w.label;
+        for (const [key, value] of Object.entries(w.attributes || {})) loaded[key] = value;
+      }
+
+      emitDeviceSettingsChanged({
+        source: 'general',
+        domain: this.params.domain,
+        dashboardCustomerId: resolveDashboardCustomerId(this.params.dashboardCustomerId),
+        entities,
+      });
+    } catch (error) {
+      // Never let the live-update signal break the save flow
+      console.warn('[SettingsModal] RFC-0243: failed to emit device-settings-changed:', error);
+    }
+  }
+
+  /** RFC-0243: keys stamped on every save — never a user change. */
+  private static readonly EVENT_IGNORED_KEYS = new Set(['lastUpdatedTime']);
 
   private extractAttributes(formData: Record<string, any>): Record<string, unknown> {
     const attributes: Record<string, unknown> = {};

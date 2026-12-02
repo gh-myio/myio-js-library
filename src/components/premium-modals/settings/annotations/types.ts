@@ -213,6 +213,10 @@ export interface AnnotationsTabConfig {
     /** Injectable for tests; default `globalThis.fetch`. */
     fetchImpl?: typeof fetch;
   };
+  /** RFC-0243: domain of the opener (hint for `myio:device-settings-changed`). */
+  domain?: 'energy' | 'water' | 'temperature';
+  /** RFC-0243: TB customer of the dashboard that opened the modal. */
+  dashboardCustomerId?: string;
 }
 
 export interface AnnotationFormConfig {
