@@ -4,11 +4,13 @@ import {
   DEVICE_CHANGES_MAX_QUEUE,
   DEVICE_CHANGES_QUEUE_KEY,
   DEVICE_CHANGES_TTL_MS,
+  DEVICE_CHANGE_MAX_AUTH_FAILURES,
   DEVICE_CHANGE_RETRY_DELAYS_MS,
   LABEL_CHANGE_FATAL_WARNING,
   LABEL_CHANGE_RETRY_WARNING,
   buildLabelChangeEntry,
   flushPendingDeviceChanges,
+  pruneDeviceChangesQueue,
   readDeviceChangesQueue,
   recordDeviceChange,
   type DeviceChangesDeps,
@@ -139,11 +141,69 @@ describe('deviceChangesQueue — envio para o G-2', () => {
     expect(toast.warning).toHaveBeenCalledWith(LABEL_CHANGE_FATAL_WARNING, 8000);
   });
 
-  it('sem gcdrApiKey (nem no MyIOOrchestrator) → retentável, sem chamar a rede', async () => {
-    const { deps, fetchImpl } = setup([201], { api: { gcdrApiBaseUrl: 'https://gcdr.test' } });
-    expect(await recordDeviceChange(entry(), deps)).toBe('retryable');
+  it('sem gcdrApiKey (nem no MyIOOrchestrator) → "sem GCDR": só console.warn, nada na fila, sem aviso', async () => {
+    const { deps, fetchImpl, toast, timers, logger } = setup([201], { api: { gcdrApiBaseUrl: 'https://gcdr.test' } });
+    expect(await recordDeviceChange(entry(), deps)).toBe('skipped');
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(readDeviceChangesQueue(localStorage)).toHaveLength(1);
+    expect(readDeviceChangesQueue(localStorage)).toHaveLength(0);
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(timers).toHaveLength(0);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('sem gcdrApiKey'), expect.anything());
+  });
+
+  it.each([401, 403])('%i repetido → retenta até DEVICE_CHANGE_MAX_AUTH_FAILURES e então descarta', async (status) => {
+    const first = setup([status]);
+    const e = entry();
+    expect(await recordDeviceChange(e, first.deps)).toBe('retryable');
+    expect(first.toast.warning).toHaveBeenCalledWith(LABEL_CHANGE_RETRY_WARNING, 8000);
+    for (let i = 0; i < DEVICE_CHANGE_RETRY_DELAYS_MS.length; i++) await first.runNextTimer();
+
+    // Fim da sessão: 1 + 3 tentativas, ainda na fila.
+    const sessionAttempts = 1 + DEVICE_CHANGE_RETRY_DELAYS_MS.length;
+    expect(readDeviceChangesQueue(localStorage)[0].authFailures).toBe(sessionAttempts);
+
+    // Próxima abertura: atinge o limite → descartado com console.error.
+    const later = setup([status]);
+    for (let n = sessionAttempts; n < DEVICE_CHANGE_MAX_AUTH_FAILURES; n++) await flushPendingDeviceChanges(later.deps);
+    expect(readDeviceChangesQueue(localStorage)).toHaveLength(0);
+    expect(later.logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('dropped'),
+      expect.objectContaining({ changeId: e.changeId, status })
+    );
+    expect(first.fetchImpl.mock.calls.length + later.fetchImpl.mock.calls.length).toBe(DEVICE_CHANGE_MAX_AUTH_FAILURES);
+  });
+
+  it('5xx não conta como falha de autenticação', async () => {
+    const { deps } = setup([503]);
+    await recordDeviceChange(entry(), deps);
+    expect(readDeviceChangesQueue(localStorage)[0].authFailures).toBeUndefined();
+  });
+});
+
+describe('deviceChangesQueue — retries com a fila alterada por outra aba', () => {
+  it('fila sobrescrita por outra aba durante o retry → o retry seguinte ainda envia e recoloca a entrada', async () => {
+    const { deps, fetchImpl, runNextTimer } = setup([500]);
+    const e = entry();
+    await recordDeviceChange(e, deps);
+    localStorage.removeItem(DEVICE_CHANGES_QUEUE_KEY); // read-modify-write de outra aba perdeu a entrada
+
+    await runNextTimer();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sentBody(fetchImpl, 1).changeId).toBe(e.changeId);
+    expect(readDeviceChangesQueue(localStorage).map((q) => q.changeId)).toEqual([e.changeId]);
+  });
+
+  it('entrada já enviada por um flush desta aba → o timer de retry não reenvia', async () => {
+    const failing = setup([500]);
+    await recordDeviceChange(entry(), failing.deps);
+
+    const later = setup([201]);
+    expect(await flushPendingDeviceChanges(later.deps)).toEqual({ sent: 1, remaining: 0 });
+
+    await failing.runNextTimer();
+    expect(failing.fetchImpl).toHaveBeenCalledTimes(1);
+    expect(readDeviceChangesQueue(localStorage)).toHaveLength(0);
   });
 });
 
@@ -166,6 +226,36 @@ describe('deviceChangesQueue — reenvio na próxima abertura (flush)', () => {
     const { deps, fetchImpl } = setup([201]);
     expect(await flushPendingDeviceChanges(deps)).toEqual({ sent: 0, remaining: 1 });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('entrada sem scope não é reenviada pelo flush (não dá para provar de qual customer é)', async () => {
+    localStorage.setItem(DEVICE_CHANGES_QUEUE_KEY, JSON.stringify([entry({ scope: undefined })]));
+    const { deps, fetchImpl } = setup([201]);
+    expect(await flushPendingDeviceChanges(deps)).toEqual({ sent: 0, remaining: 1 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('dashboard sem scope atual não reenvia nada', async () => {
+    localStorage.setItem(DEVICE_CHANGES_QUEUE_KEY, JSON.stringify([entry()]));
+    const { deps, fetchImpl } = setup([201], { scope: undefined });
+    expect(await flushPendingDeviceChanges(deps)).toEqual({ sent: 0, remaining: 1 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('sem gcdrApiKey → não envia e não mexe nas entradas (nem conta tentativa)', async () => {
+    const e = entry();
+    localStorage.setItem(DEVICE_CHANGES_QUEUE_KEY, JSON.stringify([e]));
+    const { deps, fetchImpl } = setup([201], { api: { gcdrApiBaseUrl: 'https://gcdr.test' } });
+    expect(await flushPendingDeviceChanges(deps)).toEqual({ sent: 0, remaining: 1 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(readDeviceChangesQueue(localStorage)).toEqual([e]);
+  });
+
+  it('createdAt inválido é descartado (senão nunca expiraria)', () => {
+    const now = Date.parse('2026-11-25T12:00:00Z');
+    const ok = entry({ now: () => now });
+    const broken = { ...entry(), createdAt: 'not-a-date' };
+    expect(pruneDeviceChangesQueue([broken, ok], now).map((q) => q.changeId)).toEqual([ok.changeId]);
   });
 
   it('descarta entradas além do TTL e mantém no máximo DEVICE_CHANGES_MAX_QUEUE', async () => {

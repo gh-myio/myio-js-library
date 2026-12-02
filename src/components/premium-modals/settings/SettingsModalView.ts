@@ -47,6 +47,8 @@ export class SettingsModalView {
   // ED-1413: label as loaded (normalized by labelCase) — a save with a different
   // label asks for confirmation and is registered in GCDR.
   private loadedLabel = '';
+  // ED-1413: the same label exactly as stored in ThingsBoard — the change's "from".
+  private loadedLabelRaw = '';
   private saveConfirmPending = false;
   // RFC-0190: Exclude Groups Totals
   private excludeGroupsEnabled = false;
@@ -4462,20 +4464,29 @@ export class SettingsModalView {
       }
     }
     // ED-1413: baseline for label-change detection (same normalization as getFormData)
+    // and the label exactly as ThingsBoard has it (the "from" of the change).
     this.loadedLabel = this.labelCase(data.label ?? '').trim();
+    this.loadedLabelRaw = String(data.label ?? '').trim();
   }
 
   /** ED-1413: the controller calls this once ThingsBoard saved the new label. */
   setLoadedLabel(label: string): void {
     this.loadedLabel = this.labelCase(label ?? '').trim();
+    this.loadedLabelRaw = String(label ?? '').trim();
   }
 
-  /** ED-1413: label changed vs. the loaded value? Centrals (host-owned save) are out of scope. */
+  /**
+   * ED-1413: label changed vs. the loaded value? Centrals (host-owned save) are
+   * out of scope. Compared normalized (a case-only difference is not a change),
+   * but `from` is the label as stored in ThingsBoard. Clearing the label is not
+   * a change: getFormData drops an empty label and the controller only saves a
+   * non-empty one, so ThingsBoard keeps the old label too.
+   */
   private detectLabelChange(formData: Record<string, any>): LabelChange | null {
     if (this.config.isGateway) return null;
     const to = typeof formData.label === 'string' ? formData.label : '';
     if (!to || to === this.loadedLabel) return null;
-    return { from: this.loadedLabel, to };
+    return { from: this.loadedLabelRaw, to };
   }
 
   /** ED-1413: who changed it — the customer GCDR API key carries no user. */

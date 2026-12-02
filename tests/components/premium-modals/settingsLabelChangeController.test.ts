@@ -110,7 +110,8 @@ describe('SettingsController — troca de etiqueta registrada no GCDR (ED-1413)'
     const body = JSON.parse(call[1].body as string);
     expect(body).toMatchObject({
       source: 'tb-settings-modal',
-      changes: [{ field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' }],
+      // "de" = como o TB tinha a etiqueta (fetcher: 'outback'), não a versão em maiúsculas
+      changes: [{ field: 'label', from: 'outback', to: 'NOVA LOJA' }],
       changedBy: { email: 'operador@example.com' },
     });
     expect(body.changeId).toMatch(/^[0-9a-f-]{36}$/);
@@ -168,8 +169,24 @@ describe('SettingsController — troca de etiqueta registrada no GCDR (ED-1413)'
     await vi.waitFor(() => expect(toastSpy).toHaveBeenCalledWith(LABEL_CHANGE_RETRY_WARNING, 8000));
     expect(persister.saveEntityLabel).toHaveBeenCalledTimes(1);
     const [queued] = readDeviceChangesQueue(localStorage);
-    expect(queued.body.changes).toEqual([{ field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' }]);
+    expect(queued.body.changes).toEqual([{ field: 'label', from: 'outback', to: 'NOVA LOJA' }]);
     expect(JSON.parse(g2Calls(fetchMock)[0].call[1].body as string).changeId).toBe(queued.changeId);
+  });
+
+  it('sem gcdrApiKey (params nem orchestrator) → salva no TB, só console.warn, sem aviso e nada na fila', async () => {
+    delete (window as any).MyIOOrchestrator.gcdrApiKey;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const toastSpy = vi.spyOn(MyIOToast, 'warning').mockImplementation(() => ({}) as any);
+    const { fetchMock, persister, saveWithLabel } = await openModal();
+    await saveWithLabel('nova loja');
+
+    await vi.waitFor(() => expect(persister.saveEntityLabel).toHaveBeenCalledWith('tb-dev-1', 'NOVA LOJA'));
+    await vi.waitFor(() =>
+      expect(warn.mock.calls.some((c) => String(c[0]).includes('sem gcdrApiKey'))).toBe(true)
+    );
+    expect(g2Calls(fetchMock)).toHaveLength(0);
+    expect(toastSpy).not.toHaveBeenCalled();
+    expect(readDeviceChangesQueue(localStorage)).toHaveLength(0);
   });
 
   it('abrir a modal com troca pendente na fila → reenvia com o mesmo changeId (sem duplicar)', async () => {

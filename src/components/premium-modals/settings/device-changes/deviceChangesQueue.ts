@@ -8,10 +8,14 @@
  *     re-sent with the SAME id, so GCDR can deduplicate (2xx or 409 = done);
  *   - the entry is persisted in localStorage BEFORE the first attempt, so a
  *     closed modal/tab never loses it — `flushPendingDeviceChanges` re-sends
- *     the queue the next time the Settings modal opens;
- *   - retryable failures (network, timeout, 401/403, 408, 429, 5xx, missing
- *     credentials) are retried in-session with backoff; other 4xx are fatal
- *     and dropped.
+ *     the queue (only entries of the current customer `scope`) the next time
+ *     the Settings modal opens;
+ *   - retryable failures (network, timeout, 408, 429, 5xx) are retried
+ *     in-session with backoff; 401/403 too, but only up to
+ *     `DEVICE_CHANGE_MAX_AUTH_FAILURES` times (a key without permission is
+ *     permanent); other 4xx are fatal and dropped;
+ *   - no GCDR API key = no GCDR on this dashboard: nothing is queued or sent,
+ *     no toast — only a console warning (`'skipped'`).
  *
  * Auth is the same as the modal's other GCDR tabs (X-API-Key + X-Tenant-ID,
  * see `resolveApi`). The customer API key carries no user, hence `changedBy`.
@@ -26,6 +30,8 @@ export const DEVICE_CHANGE_SOURCE = 'tb-settings-modal';
 export const DEVICE_CHANGE_RETRY_DELAYS_MS: readonly number[] = [2000, 8000, 30000];
 export const DEVICE_CHANGES_MAX_QUEUE = 50;
 export const DEVICE_CHANGES_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** 401/403 answers tolerated per entry (4 in-session attempts + 1 on the next open), then dropped. */
+export const DEVICE_CHANGE_MAX_AUTH_FAILURES = 5;
 const REQUEST_TIMEOUT_MS = 10000;
 
 export const LABEL_CHANGE_RETRY_WARNING =
@@ -55,11 +61,14 @@ export interface DeviceChangeEntry {
   /** ISO 8601 */
   createdAt: string;
   attempts: number;
+  /** 401/403 answers so far — dropped at `DEVICE_CHANGE_MAX_AUTH_FAILURES`. */
+  authFailures?: number;
   lastError?: string;
   body: DeviceChangeBody;
 }
 
-export type DeviceChangeOutcome = 'ok' | 'retryable' | 'fatal';
+/** `skipped` = no GCDR API key configured: nothing was sent and nothing is queued. */
+export type DeviceChangeOutcome = 'ok' | 'retryable' | 'fatal' | 'skipped';
 
 export interface DeviceChangesDeps {
   /** Credentials/roots; unset fields fall back to `window.MyIOOrchestrator` (see `resolveApi`). */
@@ -82,6 +91,21 @@ export interface RecordMessages {
 
 /** changeIds currently being sent — avoids parallel duplicates from retry timers + flush. */
 const inFlight = new Set<string>();
+/**
+ * changeIds this tab already settled (ok/fatal) — stops the retry timers. Kept
+ * in memory instead of checking the localStorage queue: another tab's
+ * read-modify-write may drop an entry it never sent, and the next retry must
+ * then still run (and re-queue it on failure). A duplicate send is harmless:
+ * same changeId, 409 = ok.
+ */
+const settled = new Set<string>();
+
+function hasGcdrApiKey(deps: DeviceChangesDeps): boolean {
+  return !!resolveApi({ ...(deps.api || {}), gcdrDeviceId: '' }).headers['X-API-Key'];
+}
+
+const MISSING_API_KEY_WARNING =
+  '[DeviceChanges] ED-1413: sem gcdrApiKey — troca salva só no ThingsBoard (sem registro no GCDR)';
 
 function newChangeId(): string {
   const c = (globalThis as { crypto?: Crypto }).crypto;
@@ -128,11 +152,14 @@ function writeQueue(storage: Storage | null, entries: DeviceChangeEntry[]): void
   }
 }
 
-/** Drops entries past the TTL and keeps only the newest `DEVICE_CHANGES_MAX_QUEUE`. */
+/**
+ * Drops entries past the TTL (or with an unparsable `createdAt`, which would
+ * otherwise never expire) and keeps only the newest `DEVICE_CHANGES_MAX_QUEUE`.
+ */
 export function pruneDeviceChangesQueue(entries: DeviceChangeEntry[], now: number): DeviceChangeEntry[] {
   const fresh = entries.filter((e) => {
     const t = Date.parse(e.createdAt);
-    return Number.isNaN(t) || now - t <= DEVICE_CHANGES_TTL_MS;
+    return !Number.isNaN(t) && now - t <= DEVICE_CHANGES_TTL_MS;
   });
   return fresh.length > DEVICE_CHANGES_MAX_QUEUE ? fresh.slice(fresh.length - DEVICE_CHANGES_MAX_QUEUE) : fresh;
 }
@@ -147,11 +174,6 @@ function removeEntry(storage: Storage | null, changeId: string): void {
     storage,
     readDeviceChangesQueue(storage).filter((e) => e.changeId !== changeId)
   );
-}
-
-function isQueued(storage: Storage | null, changeId: string): boolean {
-  // Without storage there is nothing to compare against — keep retrying in-session.
-  return !storage || readDeviceChangesQueue(storage).some((e) => e.changeId === changeId);
 }
 
 // ─── Entry + transport ───────────────────────────────────────────────────────
@@ -188,7 +210,7 @@ export async function postDeviceChange(
   deps: DeviceChangesDeps = {}
 ): Promise<{ outcome: DeviceChangeOutcome; status?: number; error?: string }> {
   const api = resolveApi({ ...(deps.api || {}), gcdrDeviceId: entry.gcdrDeviceId });
-  if (!api.headers['X-API-Key']) return { outcome: 'retryable', error: 'missing gcdrApiKey' };
+  if (!api.headers['X-API-Key']) return { outcome: 'skipped', error: 'missing gcdrApiKey' };
 
   const url = `${api.gcdrRoot}/api/v1/devices/${encodeURIComponent(entry.gcdrDeviceId)}/changes`;
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -219,21 +241,33 @@ async function sendEntry(entry: DeviceChangeEntry, deps: DeviceChangesDeps): Pro
   inFlight.add(entry.changeId);
   try {
     const result = await postDeviceChange(entry, deps);
+    // No API key: nothing was sent — leave the entry (and its counters) as they are.
+    if (result.outcome === 'skipped') return result.outcome;
+
     entry.attempts += 1;
-    if (result.outcome === 'retryable') {
+    let outcome = result.outcome;
+    if (outcome === 'retryable' && (result.status === 401 || result.status === 403)) {
+      entry.authFailures = (entry.authFailures ?? 0) + 1;
+      // A key without permission doesn't heal by retrying — give up after a few answers.
+      if (entry.authFailures >= DEVICE_CHANGE_MAX_AUTH_FAILURES) outcome = 'fatal';
+    }
+
+    if (outcome === 'retryable') {
       entry.lastError = result.error;
       upsertEntry(storage, entry, now);
     } else {
+      settled.add(entry.changeId);
       removeEntry(storage, entry.changeId);
-      if (result.outcome === 'fatal') {
+      if (outcome === 'fatal') {
         (deps.logger ?? console).error('[DeviceChanges] ED-1413: GCDR rejected the change — dropped', {
           changeId: entry.changeId,
           gcdrDeviceId: entry.gcdrDeviceId,
           status: result.status,
+          attempts: entry.attempts,
         });
       }
     }
-    return result.outcome;
+    return outcome;
   } finally {
     inFlight.delete(entry.changeId);
   }
@@ -242,13 +276,24 @@ async function sendEntry(entry: DeviceChangeEntry, deps: DeviceChangesDeps): Pro
 /**
  * Queues the change, sends it and keeps retrying in the background on
  * retryable failures (same changeId). Resolves with the FIRST attempt's
- * outcome — retries continue after it resolves. Never throws.
+ * outcome — retries continue after it resolves. Without a GCDR API key it
+ * only warns on the console and resolves `'skipped'` (nothing queued, no
+ * toast). Never throws.
  */
 export async function recordDeviceChange(
   entry: DeviceChangeEntry,
   deps: DeviceChangesDeps = {},
   messages: RecordMessages = { retry: LABEL_CHANGE_RETRY_WARNING, fatal: LABEL_CHANGE_FATAL_WARNING }
 ): Promise<DeviceChangeOutcome> {
+  if (!hasGcdrApiKey(deps)) {
+    (deps.logger ?? console).warn(MISSING_API_KEY_WARNING, {
+      gcdrDeviceId: entry.gcdrDeviceId,
+      tbDeviceId: entry.tbDeviceId,
+      changes: entry.body.changes,
+    });
+    return 'skipped';
+  }
+
   const storage = storageOf(deps);
   const toast = deps.toast ?? MyIOToast;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
@@ -259,7 +304,8 @@ export async function recordDeviceChange(
     if (index >= DEVICE_CHANGE_RETRY_DELAYS_MS.length) return; // stays queued → next modal open
     setTimer(() => {
       void (async () => {
-        if (!isQueued(storage, entry.changeId) || inFlight.has(entry.changeId)) return;
+        // Settled here (e.g. by a flush) or being sent right now → nothing to do.
+        if (settled.has(entry.changeId) || inFlight.has(entry.changeId)) return;
         const outcome = await sendEntry(entry, deps);
         if (outcome === 'retryable') scheduleRetry(index + 1);
       })();
@@ -279,6 +325,11 @@ export async function recordDeviceChange(
 /**
  * Re-sends every queued change of the current scope (same changeId). Called
  * when the Settings modal opens. Silent — no toast. Never throws.
+ *
+ * Only entries whose `scope` matches the current customer are re-sent: an
+ * entry without scope (or a dashboard without one) can't prove it belongs to
+ * this customer's key, so it stays queued until the TTL drops it. Without a
+ * GCDR API key nothing is sent and the queue is left untouched.
  */
 export async function flushPendingDeviceChanges(
   deps: DeviceChangesDeps = {}
@@ -288,10 +339,11 @@ export async function flushPendingDeviceChanges(
 
   const pruned = pruneDeviceChangesQueue(readDeviceChangesQueue(storage), (deps.now ?? Date.now)());
   writeQueue(storage, pruned);
+  if (!hasGcdrApiKey(deps)) return { sent: 0, remaining: pruned.length };
 
   let sent = 0;
   for (const entry of pruned) {
-    if (deps.scope && entry.scope && entry.scope !== deps.scope) continue;
+    if (!deps.scope || !entry.scope || entry.scope !== deps.scope) continue;
     if (inFlight.has(entry.changeId)) continue;
     const outcome = await sendEntry(entry, deps);
     if (outcome === 'ok') sent += 1;

@@ -57,7 +57,8 @@ describe('SettingsModalView — confirmação da troca de etiqueta (ED-1413)', (
     // montado dentro do overlay da Settings (z-index 9999999), senão ficaria atrás dela
     expect(overlay.contains(d)).toBe(true);
     const message = d!.querySelector('.myio-dialog__message')!.textContent!;
-    expect(message).toContain('Trocar a etiqueta de "OUTBACK" para "NOVA LOJA"?');
+    // "de" = etiqueta como está no ThingsBoard (não normalizada); "para" = o que será gravado
+    expect(message).toContain('Trocar a etiqueta de "outback" para "NOVA LOJA"?');
     expect(message).toContain('Essa alteração fica registrada no histórico do dispositivo.');
     expect(dialogButton('secondary').textContent).toBe('Cancelar');
     expect(dialogButton('primary').textContent).toBe('Confirmar');
@@ -105,9 +106,65 @@ describe('SettingsModalView — confirmação da troca de etiqueta (ED-1413)', (
     expect(formData.label).toBe('NOVA LOJA');
     expect(formData.floor).toBe('L3');
     expect(meta).toEqual({
-      labelChange: { from: 'OUTBACK', to: 'NOVA LOJA' },
+      labelChange: { from: 'outback', to: 'NOVA LOJA' },
       changedBy: { id: '', email: 'operador@example.com', name: '' },
     });
+  });
+
+  it('"de" vem exatamente como no TB (Loja 101), inclusive no diálogo', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })));
+    const onSave = vi.fn(async () => undefined);
+    const view = new SettingsModalView({
+      deviceId: 'dev-1',
+      jwtToken: 'jwt',
+      tbBaseUrl: 'https://thingsboard.test',
+      domain: 'energy',
+      themeMode: 'light',
+      deviceLabel: 'Loja 101',
+      userEmail: 'operador@example.com',
+      onSave,
+      onClose: () => undefined,
+    } as any);
+    view.render({ label: '  Loja 101 ' });
+    const label = document.querySelector<HTMLInputElement>('#label')!;
+    label.value = 'loja 102';
+    label.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector<HTMLButtonElement>('.btn-save')!.click();
+    await flush();
+
+    expect(dialog()!.querySelector('.myio-dialog__message')!.textContent).toContain(
+      'Trocar a etiqueta de "Loja 101" para "LOJA 102"?'
+    );
+    dialogButton('primary').click();
+    await flush();
+    const [, meta] = onSave.mock.calls[0] as unknown as [unknown, { labelChange: unknown }];
+    expect(meta.labelChange).toEqual({ from: 'Loja 101', to: 'LOJA 102' });
+  });
+
+  it('etiqueta apagada → sem confirmação e sem labelChange (o TB também mantém a antiga)', async () => {
+    const { saveBtn, onSave, typeLabel } = make();
+    typeLabel('');
+    saveBtn.click();
+    await flush();
+
+    expect(dialog()).toBeNull();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [formData, meta] = onSave.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
+    expect(formData.label).toBeUndefined();
+    expect(meta).toBeUndefined();
+  });
+
+  it('depois do TB salvar, a próxima troca usa a etiqueta gravada como "de"', async () => {
+    const { view, saveBtn, onSave, typeLabel } = make();
+    view.setLoadedLabel('NOVA LOJA');
+    typeLabel('outra loja');
+    saveBtn.click();
+    await flush();
+    dialogButton('primary').click();
+    await flush();
+
+    const [, meta] = onSave.mock.calls[0] as unknown as [unknown, { labelChange: unknown }];
+    expect(meta.labelChange).toEqual({ from: 'NOVA LOJA', to: 'OUTRA LOJA' });
   });
 
   it('o submit do formulário passa pela mesma confirmação', async () => {
