@@ -172,10 +172,15 @@ export interface PersistResult {
     updatedKeys?: string[]; 
     error?: { code: string; message: string; cause?: unknown } 
   };
-  /** Dados comerciais replicados no device gêmeo da loja (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier). */
+  /**
+   * Dados comerciais replicados, um resultado por TB id. RFC-0243 O-11: alvos = união do gêmeo
+   * do TB (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier) + irmãos do espaço neste painel.
+   */
   commercialTwins?: Array<{
     deviceId: string;
     name: string;
+    /** RFC-0243 O-11: 'twin' (TB), 'sibling' (painel) ou 'both'. */
+    source?: 'twin' | 'sibling' | 'both';
     ok: boolean;
     error?: { code: string; message: string; cause?: unknown };
   }>;

@@ -21,6 +21,8 @@ import {
   isCommercialProfile,
   mergeTwinCommercial,
   pickCommercial,
+  resolveCommercialTargets,
+  unionCommercialTargets,
 } from './commercialTwin';
 import {
   buildLabelChangeEntry,
@@ -32,14 +34,23 @@ import {
 } from './device-changes/deviceChangesQueue';
 import {
   describeSiblingFailures,
+  findSpaceSiblings,
   formatSiblingLine,
   newIdentifierBatchId,
+  normalizeIdentifier,
   writeIdentifierToSiblings,
+  type SpaceSibling,
 } from './spaceSiblings';
 
 export class SettingsController {
   /** Device(s) gêmeo(s) da loja (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier) — recebem os dados comerciais no save. */
   private commercialTwins: CommercialTwin[] = [];
+  /** RFC-0243 O-11: identifier with which `commercialTwins` was resolved (at open). */
+  private commercialLookupIdentifier = '';
+  /** RFC-0243 O-11: the TB twin query failed at open → retried on save. */
+  private commercialTwinsFailed = false;
+  /** RFC-0243 O-11: commercial values known before the last sync, per target TB id (event `from`). */
+  private commercialBaseline = new Map<string, Record<string, unknown>>();
   private view: SettingsModalView;
   private persister: DefaultSettingsPersister;
   private fetcher: DefaultSettingsFetcher;
@@ -254,30 +265,98 @@ export class SettingsController {
    */
   private async loadCommercialTwins(initialData: Record<string, any>): Promise<Record<string, any>> {
     this.commercialTwins = [];
+    this.commercialTwinsFailed = false;
+    this.commercialLookupIdentifier = String(initialData.identifier ?? '').trim();
     if (!isCommercialProfile(this.params.deviceProfile) || !initialData.identifier) return initialData;
     try {
-      this.commercialTwins = await findCommercialTwins({
-        tbBaseUrl: this.params.api?.tbBaseUrl || window.location.origin,
-        jwtToken: this.params.jwtToken,
-        customerId: this.params.customerId || (window as any).MyIOUtils?.customerTB_ID || null,
-        deviceId: this.params.deviceId,
-        deviceProfile: this.params.deviceProfile,
-        identifier: initialData.identifier,
-      });
+      this.commercialTwins = await this.findTwinsFor(initialData.identifier);
     } catch (error) {
       console.warn('[SettingsModal] Busca do device gêmeo (dados comerciais) falhou:', error);
-      return initialData;
+      this.commercialTwinsFailed = true;
     }
-    if (this.commercialTwins.length === 0) return initialData;
+    // RFC-0243 O-11: the space siblings on this panel also receive the data on save (note only;
+    // the inherited values still come from the TB twin). No resolver / older MAIN → [].
+    const siblings = await findSpaceSiblings({
+      identifier: initialData.identifier,
+      deviceId: this.params.deviceId,
+      resolver: this.params.spaceSiblingsResolver,
+    });
+    const targets = unionCommercialTargets({ deviceId: this.params.deviceId, twins: this.commercialTwins, siblings });
+
+    let merged: Record<string, any> = initialData;
     if (this.commercialTwins.length > 1) {
       console.warn(
         '[SettingsModal] Mais de um device gêmeo com o mesmo identifier — herda do primeiro, salva em todos:',
         this.commercialTwins.map((t) => t.name)
       );
     }
-    const merged = mergeTwinCommercial(initialData, this.commercialTwins[0].attrs, this.params.deviceProfile);
-    merged._commercialTwinLabel = this.commercialTwins.map((t) => t.label || t.name).join(', ');
+    if (this.commercialTwins.length > 0) {
+      merged = mergeTwinCommercial(initialData, this.commercialTwins[0].attrs, this.params.deviceProfile);
+    }
+    if (targets.length > 0) {
+      merged = { ...merged, _commercialTwinLabel: targets.map((t) => t.name).join(', ') };
+    }
     return merged;
+  }
+
+  /** TB twin query (opposite store profile, same identifier + customer). Throws on HTTP failure. */
+  private findTwinsFor(identifier: unknown): Promise<CommercialTwin[]> {
+    return findCommercialTwins({
+      tbBaseUrl: this.params.api?.tbBaseUrl || window.location.origin,
+      jwtToken: this.params.jwtToken,
+      customerId: this.params.customerId || (window as any).MyIOUtils?.customerTB_ID || null,
+      deviceId: this.params.deviceId,
+      deviceProfile: this.params.deviceProfile,
+      identifier: String(identifier ?? ''),
+    });
+  }
+
+  /**
+   * RFC-0243 O-11 — targets of the commercial sync = union of (a) the TB twin(s) and (b) the space
+   * siblings on this panel, de-duplicated by TB id, without the open device.
+   *
+   * Lookup identifier = the one the device holds AFTER this save: the new LUC when it reached TB in
+   * this same save (A2 writes the identifier — device, then "atualizar todos" siblings — BEFORE the
+   * commercial sync), otherwise the loaded one. So with "apenas este" the old space no longer
+   * receives the data; with "todos" the siblings that got the new LUC do.
+   *  - (a): reuses the twins resolved at open when the identifier is unchanged (no extra request,
+   *    exactly today); re-queries TB with the new identifier, or when the open query failed.
+   *  - (b): `findSpaceSiblings(identifier)` + the siblings just written by "atualizar todos" (the
+   *    MAIN index only sees their new LUC after the event).
+   */
+  private async resolveCommercialSyncTargets(
+    deviceWrites: PersistedEntityWrites,
+    result: PersistResult,
+    idChange: SaveMeta['identifierChange']
+  ) {
+    const written = deviceWrites.attributes?.identifier;
+    const savedIdentifier = String(written ?? this.loadedState.identifier ?? '').trim();
+    const changed = normalizeIdentifier(savedIdentifier) !== normalizeIdentifier(this.commercialLookupIdentifier);
+    const reuseTwins = !changed && !this.commercialTwinsFailed;
+
+    const extraSiblings: SpaceSibling[] = [];
+    if (changed && idChange?.scope === 'all') {
+      const okIds = new Set((result.identifierSiblings || []).filter((s) => s.ok).map((s) => s.deviceId));
+      for (const s of idChange.siblings) {
+        if (okIds.has(s.tbId)) extraSiblings.push({ ...s, identifier: savedIdentifier });
+      }
+    }
+
+    return resolveCommercialTargets({
+      deviceId: this.params.deviceId,
+      findTwins: async () => {
+        if (reuseTwins) return this.commercialTwins;
+        if (!savedIdentifier) return [];
+        return this.findTwinsFor(savedIdentifier);
+      },
+      findSiblings: () =>
+        findSpaceSiblings({
+          identifier: savedIdentifier,
+          deviceId: this.params.deviceId,
+          resolver: this.params.spaceSiblingsResolver,
+        }),
+      extraSiblings,
+    });
   }
 
   /**
@@ -599,27 +678,37 @@ export class SettingsController {
       }
     }
 
-    // 3. Lojas: replica os dados comerciais no device gêmeo (energia ↔ água, mesmo identifier)
+    // 3. Lojas: replica os dados comerciais — RFC-0243 O-11: união do gêmeo do TB (energia ↔ água,
+    //    mesmo identifier) + irmãos do espaço neste painel, um resultado por TB id (sem diálogo).
     const commercial = pickCommercial(formData);
-    if (this.commercialTwins.length > 0 && Object.keys(commercial).length > 0) {
-      result.commercialTwins = [];
-      for (const twin of this.commercialTwins) {
-        const twinName = twin.label || twin.name;
-        const twinPayload = { ...commercial, lastUpdatedTime: Date.now() };
+    if (isCommercialProfile(this.params.deviceProfile) && Object.keys(commercial).length > 0) {
+      const resolved = await this.resolveCommercialSyncTargets(deviceWrites, result, idChange);
+      if (!resolved.twinsFailed) {
+        // the twins now match the identifier as saved (a retry reuses them)
+        this.commercialTwins = resolved.twins;
+        this.commercialTwinsFailed = false;
+        this.commercialLookupIdentifier = String(
+          deviceWrites.attributes?.identifier ?? this.loadedState.identifier ?? ''
+        ).trim();
+      }
+      if (resolved.targets.length > 0) result.commercialTwins = [];
+      for (const target of resolved.targets) {
+        const payload = { ...commercial, lastUpdatedTime: Date.now() };
+        if (!this.commercialBaseline.has(target.id)) this.commercialBaseline.set(target.id, { ...target.attrs });
+        const base = { deviceId: target.id, name: target.name, source: target.source };
         try {
-          const twinResult = await this.persister.saveServerScopeAttributes(twin.id, twinPayload);
-          result.commercialTwins.push({ deviceId: twin.id, name: twinName, ok: twinResult.ok, error: twinResult.error });
-          if (!twinResult.ok) result.ok = false;
+          const res = await this.persister.saveServerScopeAttributes(target.id, payload);
+          result.commercialTwins!.push({ ...base, ok: res.ok, error: res.error });
+          if (!res.ok) result.ok = false;
           writes.push(
-            twinResult.ok
-              ? { deviceId: twin.id, attributes: twinResult.written ?? twinPayload }
-              : { deviceId: twin.id, failed: twinResult.failedKeys ?? Object.keys(twinPayload) }
+            res.ok
+              ? { deviceId: target.id, attributes: res.written ?? payload }
+              : { deviceId: target.id, failed: res.failedKeys ?? Object.keys(payload) }
           );
         } catch (error) {
-          writes.push({ deviceId: twin.id, failed: Object.keys(twinPayload) });
-          result.commercialTwins.push({
-            deviceId: twin.id,
-            name: twinName,
+          writes.push({ deviceId: target.id, failed: Object.keys(payload) });
+          result.commercialTwins!.push({
+            ...base,
             ok: false,
             error: { code: 'UNKNOWN_ERROR', message: error.message || 'Failed to save twin device', cause: error },
           });
@@ -643,13 +732,12 @@ export class SettingsController {
       const byId = new Map<string, DeviceSettingsEntityResult>();
       for (const w of result.written || []) {
         const isDevice = w.deviceId === this.params.deviceId;
-        const twin = isDevice ? null : this.commercialTwins.find((t) => t.id === w.deviceId);
-        // A2 sibling write (identifier) → its own baseline; twin write (commercial) → twin attrs
+        // RFC-0243 O-11: commercial target (TB twin and/or panel sibling) → values known before the sync
+        const commercialBase = isDevice ? undefined : this.commercialBaseline.get(w.deviceId);
+        // A2 sibling write (identifier) → its own baseline; commercial write → target's baseline
         const sibling =
           !isDevice && w.attributes?.identifier !== undefined ? this.siblingBaseline.get(w.deviceId) : undefined;
-        const loaded: Record<string, unknown> = isDevice
-          ? this.loadedState
-          : sibling || (twin?.attrs as Record<string, unknown> | undefined) || {};
+        const loaded: Record<string, unknown> = isDevice ? this.loadedState : sibling || commercialBase || {};
         let entity = byId.get(w.deviceId);
         if (!entity) {
           entity = { deviceId: w.deviceId, changes: {} };

@@ -1355,7 +1355,7 @@ export class SettingsModalView {
     const twinNote = this.modal.querySelector('#commercial-twin-note') as HTMLElement | null;
     const twinLabel = String(saved._commercialTwinLabel || '').trim();
     if (twinNote && twinLabel) {
-      twinNote.textContent = `Compartilhado com ${twinLabel} (mesmo identificador) — ao salvar, grava nos dois.`;
+      twinNote.textContent = `Compartilhado com ${twinLabel} (mesmo identificador) — ao salvar, grava em todos.`;
       twinNote.hidden = false;
     }
 
