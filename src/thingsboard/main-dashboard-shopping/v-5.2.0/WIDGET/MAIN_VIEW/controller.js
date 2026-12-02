@@ -8675,6 +8675,71 @@ function _settingsFindDevicesByIdentifier(rows, identifier, aliasesByDomain) {
   return out;
 }
 
+/**
+ * RFC-0243 fatia C (AC-14) — `MyIOOrchestrator.getObservedDeviceProfiles(domain)`.
+ * Valores de `deviceProfile` em uso NESTE painel, para as sugestões do combobox do Settings
+ * (lib `getDeviceProfileSuggestions`). Mesma fonte de `findDevicesByIdentifier`: as linhas cruas
+ * do `ctx.data` (todos os aliases) + os itens já hidratados; o overlay de settings vence (perfil
+ * trocado agora, device movido de domínio, owner removido). Domínio do device: movimento do
+ * overlay → alias → regra única `_settingsProfileDomain`. Sem `domain` → todos os domínios.
+ * Sem linhas nem cache → []. Lib antiga simplesmente não chama.
+ * @param {Array} rows - self.ctx.data
+ * @param {string} [domain] - 'energy' | 'water' | 'temperature'
+ * @param {Object} aliasesByDomain - ALLOWED_ALIASES_BY_DOMAIN
+ * @returns {Array<{profile: string, count: number}>} mais usados primeiro
+ */
+function _settingsObservedDeviceProfiles(rows, domain, aliasesByDomain) {
+  const domainByAlias = {};
+  for (const [dom, alias] of Object.entries(aliasesByDomain || {})) {
+    domainByAlias[String(alias).toLowerCase()] = dom;
+  }
+
+  const byId = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const ds = row?.datasource;
+    const tbId = ds?.entityId?.id || ds?.entityId;
+    if (!tbId || typeof tbId !== 'string') continue;
+    if (ds.entityType && ds.entityType !== 'DEVICE') continue;
+    let entry = byId.get(tbId);
+    if (!entry) {
+      entry = { domain: domainByAlias[String(ds.aliasName || ds.name || '').toLowerCase()] || null };
+      byId.set(tbId, entry);
+    }
+    if (String(row?.dataKey?.name || '').toLowerCase() === 'deviceprofile') {
+      entry.deviceProfile = row?.data?.[0]?.[1] ?? null;
+    }
+  }
+  for (const dom of SETTINGS_LIVE_DOMAINS) {
+    const cached = window.MyIOOrchestratorData?.[dom];
+    const list = cached?.allItems || cached?.items;
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const tbId = _settingsItemKey(item);
+      if (!tbId) continue;
+      const entry = byId.get(tbId) || { domain: dom };
+      if (!entry.deviceProfile) entry.deviceProfile = item.deviceProfile;
+      if (!entry.domain) entry.domain = dom;
+      byId.set(tbId, entry);
+    }
+  }
+
+  const overrides = _settingsCustomerOverrides(_settingsCurrentCustomer(), false);
+  const counts = new Map();
+  for (const [tbId, entry] of byId) {
+    const ov = overrides?.get(tbId);
+    if (ov?.get(SETTINGS_TOMBSTONE)?.reason === 'owner') continue; // saiu deste dashboard
+    const profile = String((ov?.get('deviceProfile') ? ov.get('deviceProfile').value : entry.deviceProfile) ?? '').trim();
+    if (!profile) continue;
+    const dom = ov?.get(SETTINGS_MOVE)?.to || entry.domain || _settingsProfileDomain(profile) || null;
+    if (domain && dom !== domain) continue;
+    const key = profile.toUpperCase();
+    const hit = counts.get(key);
+    if (hit) hit.count += 1;
+    else counts.set(key, { profile, count: 1 });
+  }
+  return Array.from(counts.values()).sort((a, b) => b.count - a.count || a.profile.localeCompare(b.profile));
+}
+
 /** O orquestrador liga a publicação (reemitLoadedDomains / hydrateDomain / requestSummary). */
 function _settingsLiveBind(hooks) {
   _settingsLive.hooks = hooks || null;
@@ -12573,6 +12638,16 @@ const MyIOOrchestrator = (() => {
         return _settingsFindDevicesByIdentifier(self?.ctx?.data, identifier, ALLOWED_ALIASES_BY_DOMAIN);
       } catch (err) {
         LogHelper.warn('[Orchestrator] RFC-0243: findDevicesByIdentifier falhou:', err);
+        return [];
+      }
+    },
+    // RFC-0243 C: deviceProfiles em uso neste painel (sugestões do combobox do Settings,
+    // lib `getDeviceProfileSuggestions`); lib antiga simplesmente não chama.
+    getObservedDeviceProfiles: (domain) => {
+      try {
+        return _settingsObservedDeviceProfiles(self?.ctx?.data, domain, ALLOWED_ALIASES_BY_DOMAIN);
+      } catch (err) {
+        LogHelper.warn('[Orchestrator] RFC-0243: getObservedDeviceProfiles falhou:', err);
         return [];
       }
     },
