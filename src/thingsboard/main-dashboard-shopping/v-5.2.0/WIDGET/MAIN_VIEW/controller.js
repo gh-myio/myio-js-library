@@ -4157,6 +4157,7 @@ Object.assign(window.MyIOUtils, {
     if (window.MyIOOrchestrator) {
       window.MyIOOrchestrator.gcdrDeviceNameMap = new Map();
       window.MyIOOrchestrator.entityNameToLabelMap = new Map();
+      window.MyIOOrchestrator.filterAlarmsToOrchestratedDevices = _filterAlarmsToOrchestratedDevices;
       // RFC-0194: reset to avoid stale config when switching customers
       window.MyIOOrchestrator.defaultDashboardId = null;
       window.MyIOOrchestrator.defaultDashboardCfg = null;
@@ -4885,6 +4886,10 @@ Object.assign(window.MyIOUtils, {
       if (gcdrChanged) {
         window.MyIOOrchestrator.gcdrDeviceNameMap = gcdrMap;
         LogHelper.log(`[MAIN_VIEW] gcdrDeviceNameMap updated: ${gcdrMap.size} entries`);
+        // O conjunto de devices orquestrados mudou: o widget ALARM refiltra a lista.
+        window.dispatchEvent(
+          new CustomEvent('myio:orchestrated-devices-updated', { detail: { count: gcdrMap.size } })
+        );
       }
       if (nameChanged) {
         window.MyIOOrchestrator.entityNameToLabelMap = nameMap;
@@ -5535,6 +5540,23 @@ async function _prefetchCustomerAlarms(gcdrCustomerId, gcdrTenantId, alarmsBaseU
   } catch (err) {
     LogHelper.warn('[MAIN_VIEW] _prefetchCustomerAlarms error:', err);
   }
+}
+
+// Alarmes só de devices orquestrados por esta MAIN (os do datasource, indexados no
+// gcdrDeviceNameMap pelo gcdrDeviceId). O GCDR devolve alarmes de TODOS os devices do
+// customer — inclusive os que não estão neste dashboard.
+// - alarme sem deviceId nem source opaco (UUID / gcdr:xxxxxxxx) não é de device → mantém;
+// - mapa vazio (datasource ainda não carregou) → não filtra, evita lista vazia no load;
+//   quando o mapa é preenchido a MAIN dispara myio:orchestrated-devices-updated.
+function _filterAlarmsToOrchestratedDevices(alarms) {
+  const list = Array.isArray(alarms) ? alarms : [];
+  const gcdrMap = window.MyIOOrchestrator?.gcdrDeviceNameMap;
+  if (!(gcdrMap instanceof Map) || gcdrMap.size === 0) return list;
+  const OPAQUE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|gcdr:[0-9a-f]{8})$/i;
+  return list.filter((a) => {
+    const id = a?.deviceId || (OPAQUE_RE.test(a?.source || '') ? a.source : '');
+    return !id || gcdrMap.has(String(id));
+  });
 }
 
 // RFC-0183: Build window.AlarmServiceOrchestrator — device-keyed alarm maps.
