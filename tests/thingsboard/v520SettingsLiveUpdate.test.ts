@@ -241,7 +241,7 @@ describe('RFC-0243 MAIN — RELABEL + publicação coalescida', () => {
     expect(resolveGroup(moved).group).toBe('areacomum');
   });
 
-  it('deviceProfile de outro domínio: só o overlay (fatia B), o card não é reclassificado aqui', () => {
+  it('deviceProfile de outro domínio (fatia B): sai de energia (1 → 0) e não volta numa nova hidratação', () => {
     const api = evaluate();
     const h = wire(api);
     seed([item()]);
@@ -252,13 +252,13 @@ describe('RFC-0243 MAIN — RELABEL + publicação coalescida', () => {
       entities: [{ deviceId: 'tb-1', changes: { deviceProfile: { from: '3F_MEDIDOR', to: 'HIDROMETRO' } } }],
     });
     vi.advanceTimersByTime(150);
-    expect(h.published).toHaveLength(0);
-    expect((window as any).MyIOOrchestratorData.energy.allItems[0].deviceProfile).toBe('3F_MEDIDOR');
+    expect(h.published).toHaveLength(1);
+    expect(h.published[0]).toMatchObject({ domain: 'energy', items: [] });
     const ov = api._settingsLive.overrides.get(CUST)?.get('tb-1')?.get('deviceProfile') as any;
     expect(ov).toMatchObject({ value: 'HIDROMETRO', targetDomain: 'water' });
-    // nova hidratação de energia também não aplica o perfil de água
-    h.emitProvide('energy', PKEY, [item()]);
-    expect(h.published.at(-1)!.items[0].deviceProfile).toBe('3F_MEDIDOR');
+    // nova hidratação de energia (linha antiga do alias): tombstone mantém o device fora
+    h.emitProvide('energy', PKEY, [item()], { allowEmpty: true });
+    expect(h.published.at(-1)!.items).toHaveLength(0);
   });
 });
 

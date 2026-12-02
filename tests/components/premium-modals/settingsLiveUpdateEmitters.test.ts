@@ -300,7 +300,12 @@ describe('DeviceProfileTab — evento por ✔️ + UX (AC-3/4/10/12)', () => {
 
   const open = async (
     attrs: Array<{ key: string; value: unknown }>,
-    opts: { attrStatus?: number; gate?: Promise<void> } = {}
+    opts: {
+      attrStatus?: number;
+      gate?: Promise<void>;
+      openDialog?: (p: any) => Promise<string | null>;
+      dashboardCustomerId?: string;
+    } = {}
   ) => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -319,6 +324,8 @@ describe('DeviceProfileTab — evento por ✔️ + UX (AC-3/4/10/12)', () => {
       jwtToken: 'jwt',
       tbBaseUrl: 'https://tb.test',
       domain: 'energy',
+      openDialog: opts.openDialog,
+      dashboardCustomerId: opts.dashboardCustomerId,
     });
     await tab.init();
     const edit = async (field: string, value: string) => {
@@ -355,36 +362,61 @@ describe('DeviceProfileTab — evento por ✔️ + UX (AC-3/4/10/12)', () => {
     expect(container.querySelector('[data-notice-for="deviceProfile"]')!.textContent).toMatch(/oculto/i);
   });
 
-  it('perfil de outro domínio → aviso provisório "aparece após recarregar a página"', async () => {
-    const { container, edit } = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+  it('fatia B: perfil de outro domínio pede confirmação "sai de Energia e passa para Água" e avisa o destino', async () => {
+    const openDialog = vi.fn(async () => 'confirm');
+    const { container, fetchMock, edit } = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
     await edit('deviceProfile', 'HIDROMETRO');
     await tick();
     await tick();
-    expect(container.querySelector('[data-notice-for="deviceProfile"]')!.textContent).toBe(
-      'Perfil de Água. A mudança de domínio aparece após recarregar a página'
-    );
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(openDialog.mock.calls[0][0].message).toBe('Este device vai sair de Energia e passar para Água.');
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit)?.method === 'POST')).toBe(true);
+    expect(events[0].entities[0].changes.deviceProfile).toEqual({ from: '3F_MEDIDOR', to: 'HIDROMETRO' });
+    const notice = container.querySelector('[data-notice-for="deviceProfile"]')!.textContent!;
+    expect(notice).toMatch(/^Card movido para Água/);
+    expect(notice).not.toMatch(/recarregar/); // aviso provisório da fatia A saiu
   });
 
-  it('aviso de domínio usa a regra da MAIN: CISTERNA é água, SOLENOIDE/SENSOR_TEMP seguem em energia', async () => {
-    const a = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+  it('fatia B: Cancelar a troca de domínio não grava, não emite e mantém o editor aberto', async () => {
+    const openDialog = vi.fn(async () => null); // Esc / × = cancelar
+    const { container, fetchMock, edit } = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
+    await edit('deviceProfile', 'HIDROMETRO');
+    await tick();
+    await tick();
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit)?.method === 'POST')).toBe(false);
+    expect(events).toHaveLength(0);
+    const input = container.querySelector('[data-field="deviceProfile"] [data-edit]') as HTMLInputElement;
+    expect(input.value).toBe('HIDROMETRO');
+    const save = container.querySelector('[data-field="deviceProfile"] [data-action="save"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+  });
+
+  it('regra única de domínio: CISTERNA é água (pede confirmação); SOLENOIDE/SENSOR_TEMP seguem em energia (sem diálogo)', async () => {
+    const openDialog = vi.fn(async () => 'confirm');
+    const a = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
     await a.edit('deviceProfile', 'CISTERNA');
     await tick();
     await tick();
-    expect(a.container.querySelector('[data-notice-for="deviceProfile"]')!.textContent).toBe(
-      'Perfil de Água. A mudança de domínio aparece após recarregar a página'
-    );
+    expect(openDialog).toHaveBeenCalledTimes(1);
 
     for (const profile of ['SOLENOIDE', 'SENSOR_TEMP']) {
       document.body.innerHTML = '';
-      const b = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+      openDialog.mockClear();
+      const b = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
       await b.edit('deviceProfile', profile);
       await tick();
       await tick();
-      // a MAIN aplica como PATCH dentro de energia: o modal não pode mandar recarregar
+      expect(openDialog).not.toHaveBeenCalled(); // PATCH dentro de energia
       expect(b.container.querySelector('[data-notice-for="deviceProfile"]')?.textContent ?? '').not.toMatch(
-        /recarregar/
+        /Água|Temperatura/
       );
     }
+  });
+
+  it('settingsProfileDomain é a regra exportada pela lib (bridge LIB_SYMBOLS da MAIN)', () => {
+    expect(typeof (lib as any).settingsProfileDomain).toBe('function');
+    expect((lib as any).settingsProfileDomain('CISTERNA')).toBe('water');
+    expect((lib as any).SETTINGS_MODAL_CLOSED_EVENT).toBe('myio:settings-modal-closed');
   });
 
   it('deviceProfile ausente → "— (não definido)" em âmbar com tooltip; ✏️ cria o atributo', async () => {
