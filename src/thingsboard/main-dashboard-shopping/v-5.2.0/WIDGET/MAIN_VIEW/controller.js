@@ -262,6 +262,7 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'openTelemetryImportModal', // "Importar dados" dos widgets de dispositivos manuais
     'openDashboardPopupReport',
     'openDashboardPopupSettings',
+    'DEVICE_SETTINGS_CHANGED_EVENT', // RFC-0243 — nome do evento do Settings ao vivo
     'openSettingsHubModal',
     // RFC-0241 — Metas e Tarifas (MENU usa só via MyIOUtils.openGoalsTariffs; demais widgets
     // podem ler os símbolos de valoração em R$ pelo bridge)
@@ -4907,6 +4908,8 @@ Object.assign(window.MyIOUtils, {
     // ED-1354: para o polling das bombas/solenoide dos poços
     clearInterval(_wellEquipment.timer);
     _wellEquipment.timer = null;
+    // RFC-0243: listeners do Settings ao vivo + janelas pendentes; respostas tardias descartadas
+    _settingsLiveDispose();
     // Limpa event listeners se necessário
     if (typeof window !== 'undefined') {
       // Remove custom event listeners se foram adicionados
@@ -7703,6 +7706,485 @@ function periodKey(domain, period) {
     'default';
   return `${customerTbId}:${domain}:${period.startISO}:${period.endISO}:${period.granularity}`;
 }
+
+// ── RFC-0243: Settings → dashboard ao vivo (ED-1453, fatia A) ─────────────────────
+// O modal de Settings (lib) emite `myio:device-settings-changed` com os valores que
+// CHEGARAM ao ThingsBoard, por device. A MAIN é a ÚNICA consumidora que muta estado:
+//  1. aplica o efeito por device e campo no item em cache (fatia A: PATCH e RELABEL;
+//     REMOVE / RESTATUS / MOVE-DOMAIN ficam para a fatia B);
+//  2. grava o valor no overlay `_settingsLive.overrides` (por customer + device, com
+//     revisão), reaplicado na FRONTEIRA DE PUBLICAÇÃO (emitProvide: skeleton, cache e
+//     resposta final) — uma hidratação que começou antes do save não reverte o valor;
+//  3. republica cada domínio afetado UMA vez (timer de 150 ms por domínio, sobre
+//     allItems, via reemitLoadedDomains), com no máximo um requestSummary() por janela.
+// O STATE.itemsBase é do TELEMETRY (reconstruído a partir do window.STATE): nunca é tocado.
+const SETTINGS_LIVE_EVENT_FALLBACK = 'myio:device-settings-changed';
+const SETTINGS_LIVE_PUBLISH_MS = 150;
+const SETTINGS_LIVE_DOMAINS = ['energy', 'water', 'temperature'];
+// campo canônico do evento → propriedade do item orquestrado
+const SETTINGS_LIVE_FIELD_PROPS = {
+  gcdrDeviceId: 'gcdrDeviceId',
+  identifier: 'identifier',
+  deviceProfile: 'deviceProfile',
+  deviceType: 'deviceType',
+  ingestionId: 'ingestionId',
+  deviceMapInstaneousPower: 'deviceMapInstaneousPower',
+  log_annotations: 'log_annotations',
+  exclude_groups_totals: 'excludeGroupsTotals',
+  label: 'label', // por último: RELABEL reindexa com o gcdrDeviceId já atualizado
+};
+
+const _settingsLive = {
+  overrides: new Map(), // customerTbId → Map<deviceId, Map<field, { value, rev, ts, targetDomain }>>
+  rev: 0, // revisão global (monotônica) dos valores gravados no overlay
+  contextRev: 0, // sobe no destroy: respostas assíncronas do contexto anterior são descartadas
+  timers: new Map(), // domain → timeout da publicação coalescida
+  dirty: new Map(), // domain → { summary }
+  rehydrate: new Set(), // domínios sem o item em cache (no máx. 1 hidratação por janela)
+  seen: new Map(), // `${deviceId}|${field}|${valor}` → ts (evento novo + legado = aplica uma vez)
+  relabel: false,
+  summaryPending: false,
+  hooks: null, // { reemit, hydrate, requestSummary, currentCustomerId } — ligados pelo orquestrador
+  handlers: null,
+};
+
+function _settingsLiveEventName() {
+  // Lib antiga sem o símbolo → nome literal (mesmo valor)
+  return window.MyIOLibrary?.DEVICE_SETTINGS_CHANGED_EVENT || SETTINGS_LIVE_EVENT_FALLBACK;
+}
+
+function _settingsStable(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? '';
+  if (Array.isArray(value)) return `[${value.map(_settingsStable).join(',')}]`;
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${_settingsStable(value[k])}`).join(',')}}`;
+}
+
+/** Mesma normalização da lib (normalizeSettingValue): JSON objeto ≡ string, strings aparadas. */
+function _settingsNorm(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if ((s.startsWith('{') && s.endsWith('}')) || (s.startsWith('[') && s.endsWith(']'))) {
+      try {
+        return _settingsStable(JSON.parse(s));
+      } catch {
+        return s;
+      }
+    }
+    return s;
+  }
+  if (typeof value === 'object') return _settingsStable(value);
+  return String(value);
+}
+
+function _settingsCurrentCustomer() {
+  try {
+    const fromHook = _settingsLive.hooks?.currentCustomerId?.();
+    if (fromHook) return String(fromHook);
+  } catch {
+    // hook opcional
+  }
+  return String(window.MyIOOrchestrator?.customerTB_ID || window.__myioCustomerTB_ID || '');
+}
+
+/** Contexto capturado no início de uma operação assíncrona (hidratação). */
+function _settingsCaptureContext() {
+  return { contextRev: _settingsLive.contextRev, customer: _settingsCurrentCustomer(), rev: _settingsLive.rev };
+}
+
+/** Resposta de outro contexto (destroy / troca de shopping) → descartar. */
+function _settingsContextValid(ctx) {
+  if (!ctx) return true;
+  if (ctx.contextRev !== _settingsLive.contextRev) return false;
+  const current = _settingsCurrentCustomer();
+  return !(ctx.customer && current && ctx.customer !== current);
+}
+
+/** Mesma regra de domínio do createOrchestratorItem (só deviceProfile — RFC-0207). */
+function _settingsProfileDomain(profile) {
+  const p = String(profile || '').toLowerCase();
+  if (!p) return null;
+  const isWater =
+    p.includes('hidrometro') ||
+    p.includes('water') ||
+    p.includes('tank') ||
+    ((p.includes('cisterna') || p.includes('caixa')) && !p.includes('bomba'));
+  if (isWater) return 'water';
+  if (p.includes('termostato') || p.includes('temperature')) return 'temperature';
+  return 'energy';
+}
+
+function _settingsItemKey(item) {
+  return String(item?.tbId || item?.id || '');
+}
+
+/** Overlay do customer atual. Troca de shopping encerra o contexto: os demais são descartados. */
+function _settingsCustomerOverrides(customer, create) {
+  if (customer) {
+    for (const key of Array.from(_settingsLive.overrides.keys())) {
+      if (key !== customer) _settingsLive.overrides.delete(key);
+    }
+  }
+  let map = _settingsLive.overrides.get(customer);
+  if (!map && create) {
+    map = new Map();
+    _settingsLive.overrides.set(customer, map);
+  }
+  return map || null;
+}
+
+function _settingsRecordOverrides(customer, deviceId, changes, crossDomainTarget) {
+  const map = _settingsCustomerOverrides(customer, true);
+  let device = map.get(deviceId);
+  if (!device) {
+    device = new Map();
+    map.set(deviceId, device);
+  }
+  const rev = ++_settingsLive.rev;
+  for (const field of Object.keys(SETTINGS_LIVE_FIELD_PROPS)) {
+    if (!changes[field]) continue;
+    device.set(field, {
+      value: changes[field].to,
+      rev,
+      ts: Date.now(),
+      // Perfil de outro domínio: o card só muda de domínio na fatia B — não reclassifica aqui
+      targetDomain: field === 'deviceProfile' ? crossDomainTarget || null : null,
+    });
+  }
+}
+
+/** Itens em cache do device (tbId || id) — domínio sugerido primeiro, depois os demais. */
+function _settingsFindCachedItems(deviceId, domainHint, strictDomain) {
+  const hint = SETTINGS_LIVE_DOMAINS.includes(domainHint) ? domainHint : null;
+  const order = strictDomain
+    ? [hint].filter(Boolean)
+    : [hint, ...SETTINGS_LIVE_DOMAINS.filter((d) => d !== hint)].filter(Boolean);
+  for (const domain of order) {
+    const cached = window.MyIOOrchestratorData?.[domain];
+    const list = cached?.allItems || cached?.items;
+    if (!Array.isArray(list)) continue;
+    const hits = list.filter((item) => _settingsItemKey(item) === deviceId || item?.id === deviceId);
+    if (hits.length) return hits.map((item) => ({ domain, item }));
+  }
+  return [];
+}
+
+function _settingsReadField(item, field) {
+  if (field === 'label') return item?.label;
+  return item?.[SETTINGS_LIVE_FIELD_PROPS[field]];
+}
+
+/** PATCH de um campo canônico (label: campos derivados; o `name` técnico é mantido). */
+function _settingsApplyField(item, field, value) {
+  if (!item) return;
+  if (field === 'label') {
+    const label = String(value ?? '');
+    item.label = label;
+    item.labelOrName = label;
+    item.entityLabel = label;
+    return;
+  }
+  if (field === 'deviceProfile') {
+    // deviceType/effectiveDeviceType são espelhos legados do profile (createOrchestratorItem)
+    const previous = item.deviceProfile;
+    if (!item.deviceType || item.deviceType === previous) item.deviceType = value;
+    if (!item.effectiveDeviceType || item.effectiveDeviceType === previous) item.effectiveDeviceType = value;
+  }
+  item[SETTINGS_LIVE_FIELD_PROPS[field]] = value;
+}
+
+function _settingsGcdrMap() {
+  const orch = window.MyIOOrchestrator;
+  if (!orch) return null;
+  if (!(orch.gcdrDeviceNameMap instanceof Map)) orch.gcdrDeviceNameMap = new Map();
+  return orch.gcdrDeviceNameMap;
+}
+
+/** gcdrDeviceId trocou: remove as chaves antigas do índice do ALARM e indexa as novas. */
+function _settingsReindexGcdr(item, oldId, newId) {
+  const map = _settingsGcdrMap();
+  if (!map) return;
+  if (oldId) {
+    map.delete(String(oldId));
+    map.delete('gcdr:' + String(oldId).substring(0, 8));
+  }
+  const label = item?.label || item?.entityLabel || '';
+  if (newId && label) {
+    map.set(String(newId), label);
+    map.set('gcdr:' + String(newId).substring(0, 8), label);
+  }
+  _settingsLive.relabel = true;
+}
+
+/** RELABEL: campos derivados + índices de nome (ALARM / tooltip de alarmes do HEADER). */
+function _settingsRelabel(item, newLabel) {
+  const label = String(newLabel ?? '');
+  _settingsApplyField(item, 'label', label);
+  const orch = window.MyIOOrchestrator;
+  if (orch && item?.entityName) {
+    if (!(orch.entityNameToLabelMap instanceof Map)) orch.entityNameToLabelMap = new Map();
+    orch.entityNameToLabelMap.set(item.entityName, label);
+  }
+  const gcdrId = item?.gcdrDeviceId;
+  const map = gcdrId ? _settingsGcdrMap() : null;
+  if (map && label) {
+    // set explícito — o build a partir do ctx.data só grava chaves ausentes (!has)
+    map.set(String(gcdrId), label);
+    map.set('gcdr:' + String(gcdrId).substring(0, 8), label);
+  }
+  _settingsLive.relabel = true;
+}
+
+/**
+ * Fronteira de publicação: TODA lista que chega ao emitProvide passa por aqui.
+ *  - sem `ctx` (cache / re-emissão): aplica o overlay;
+ *  - com `ctx` (resposta de hidratação, autoritativa): contexto antigo → null (descartar);
+ *    um campo só sai do overlay quando o eco do TB traz o MESMO valor e a hidratação
+ *    começou depois da gravação (rev); senão o overlay vence.
+ */
+function _applySettingsOverrides(domain, items, ctx) {
+  if (ctx && !_settingsContextValid(ctx)) return null;
+  if (!Array.isArray(items) || items.length === 0) return items;
+  const map = _settingsCustomerOverrides(_settingsCurrentCustomer(), false);
+  if (!map || map.size === 0) return items;
+  for (const item of items) {
+    const key = _settingsItemKey(item);
+    const device = map.get(key);
+    if (!device) continue;
+    for (const [field, ov] of Array.from(device.entries())) {
+      if (ov.targetDomain && ov.targetDomain !== domain) continue;
+      if (ctx && ov.rev <= ctx.rev && _settingsNorm(_settingsReadField(item, field)) === _settingsNorm(ov.value)) {
+        device.delete(field); // TB confirmou o valor
+        continue;
+      }
+      _settingsApplyField(item, field, ov.value);
+    }
+    if (device.size === 0) map.delete(key);
+  }
+  return items;
+}
+
+function _settingsSchedule(domain) {
+  if (_settingsLive.timers.has(domain)) return;
+  _settingsLive.timers.set(
+    domain,
+    setTimeout(() => _settingsFlush(domain), SETTINGS_LIVE_PUBLISH_MS)
+  );
+}
+
+function _settingsMarkDirty(domain, summary) {
+  const dirty = _settingsLive.dirty.get(domain) || { summary: false };
+  dirty.summary = dirty.summary || !!summary;
+  _settingsLive.dirty.set(domain, dirty);
+  _settingsSchedule(domain);
+}
+
+function _settingsMarkRehydrate(domain) {
+  if (!SETTINGS_LIVE_DOMAINS.includes(domain)) return;
+  _settingsLive.rehydrate.add(domain);
+  _settingsSchedule(domain);
+}
+
+/** Fim da janela de um domínio: uma publicação; ao fechar a última, ALARM + requestSummary uma vez. */
+function _settingsFlush(domain) {
+  _settingsLive.timers.delete(domain);
+  const hooks = _settingsLive.hooks || {};
+  const dirty = _settingsLive.dirty.get(domain);
+  _settingsLive.dirty.delete(domain);
+  const needsRehydrate = _settingsLive.rehydrate.delete(domain);
+  if (dirty) {
+    try {
+      const customer = _settingsCurrentCustomer();
+      hooks.reemit?.([domain], customer || undefined, { allowEmpty: true });
+    } catch (err) {
+      LogHelper.warn(`[MAIN_VIEW] RFC-0243: falha ao republicar ${domain}:`, err);
+    }
+    if (dirty.summary) _settingsLive.summaryPending = true;
+  } else if (needsRehydrate) {
+    try {
+      hooks.hydrate?.(domain);
+    } catch (err) {
+      LogHelper.warn(`[MAIN_VIEW] RFC-0243: falha ao hidratar ${domain}:`, err);
+    }
+  }
+  if (_settingsLive.timers.size > 0) return;
+  if (_settingsLive.relabel) {
+    _settingsLive.relabel = false;
+    // O ALARM reenriquece a lista já aberta com os índices de nome (sem novo fetch)
+    window.dispatchEvent(
+      new CustomEvent('myio:orchestrated-devices-updated', {
+        detail: { source: 'settings', count: window.MyIOOrchestrator?.gcdrDeviceNameMap?.size || 0 },
+      })
+    );
+  }
+  if (_settingsLive.summaryPending) {
+    _settingsLive.summaryPending = false;
+    try {
+      hooks.requestSummary?.();
+    } catch {
+      // ENERGY summary é opcional neste dashboard
+    }
+  }
+}
+
+/** Campos ainda não aplicados nesta janela (o mesmo valor do evento novo + legado = uma vez). */
+function _settingsFreshChanges(deviceId, changes) {
+  const now = Date.now();
+  for (const [key, ts] of Array.from(_settingsLive.seen.entries())) {
+    if (now - ts >= SETTINGS_LIVE_PUBLISH_MS) _settingsLive.seen.delete(key);
+  }
+  const fresh = {};
+  for (const field of Object.keys(changes || {})) {
+    const change = changes[field];
+    if (!change || typeof change !== 'object') continue;
+    if (field === 'attributes') {
+      fresh.attributes = change;
+      continue;
+    }
+    const key = `${deviceId}|${field}|${_settingsNorm(change.to)}`;
+    if (_settingsLive.seen.has(key)) continue;
+    _settingsLive.seen.set(key, now);
+    fresh[field] = change;
+  }
+  return fresh;
+}
+
+function _onDeviceSettingsChanged(detail) {
+  if (!detail || !Array.isArray(detail.entities) || detail.entities.length === 0) return;
+  const customer = _settingsCurrentCustomer();
+  if (detail.dashboardCustomerId && customer && String(detail.dashboardCustomerId) !== customer) {
+    LogHelper.log(`[MAIN_VIEW] RFC-0243: evento de outro shopping (${detail.dashboardCustomerId}) ignorado`);
+    return;
+  }
+  const customerKey = customer || String(detail.dashboardCustomerId || '');
+
+  for (const entity of detail.entities) {
+    const deviceId = String(entity?.deviceId || '');
+    if (!deviceId) continue;
+    const changes = _settingsFreshChanges(deviceId, entity.changes);
+    const fields = Object.keys(changes).filter((f) => SETTINGS_LIVE_FIELD_PROPS[f]);
+    if (fields.length === 0) continue; // só informativo (attributes / Type TB / owner — fatia B)
+
+    const hits = _settingsFindCachedItems(deviceId, detail.domain, detail._strictDomain === true);
+
+    // Perfil de outro domínio (MOVE-DOMAIN = fatia B): só o overlay, sem reclassificar aqui
+    let crossDomainTarget = null;
+    if (changes.deviceProfile) {
+      const toDomain = _settingsProfileDomain(changes.deviceProfile.to);
+      const fromDomain = changes.deviceProfile.from
+        ? _settingsProfileDomain(changes.deviceProfile.from)
+        : hits[0]?.domain || detail.domain || null;
+      if (toDomain && fromDomain && toDomain !== fromDomain) crossDomainTarget = toDomain;
+    }
+
+    _settingsRecordOverrides(customerKey, deviceId, changes, crossDomainTarget);
+
+    if (hits.length === 0) {
+      if (detail.domain) _settingsMarkRehydrate(detail.domain);
+      continue;
+    }
+
+    // Ordem do mapa de campos: gcdrDeviceId antes do label
+    const ordered = Object.keys(SETTINGS_LIVE_FIELD_PROPS).filter((f) => fields.includes(f));
+    for (const { domain, item } of hits) {
+      let applied = false;
+      let summary = false;
+      for (const field of ordered) {
+        const to = changes[field].to;
+        if (field === 'deviceProfile' && crossDomainTarget) continue;
+        if (field === 'exclude_groups_totals') {
+          if (domain !== 'energy') continue; // água: sem regra de exclusão no summary (RFC-0243 §7)
+          summary = true;
+        }
+        if (field === 'label') {
+          _settingsRelabel(item, to);
+        } else if (field === 'gcdrDeviceId') {
+          const oldId = item.gcdrDeviceId;
+          _settingsApplyField(item, field, to);
+          _settingsReindexGcdr(item, oldId, to);
+        } else {
+          _settingsApplyField(item, field, to);
+        }
+        applied = true;
+      }
+      if (applied) _settingsMarkDirty(domain, summary);
+    }
+  }
+}
+
+function _settingsLiveRegister() {
+  // Remount (controller avaliado de novo): solta os handlers da avaliação anterior
+  const previous = window.__myioSettingsLiveHandlers;
+  if (previous) {
+    window.removeEventListener(previous.eventName, previous.onSettings);
+    window.removeEventListener('myio:device-exclusion-updated', previous.onLegacyExclusion);
+  }
+  const handlers = {
+    eventName: _settingsLiveEventName(),
+    onSettings: (ev) => {
+      try {
+        _onDeviceSettingsChanged(ev && ev.detail);
+      } catch (err) {
+        LogHelper.error('[MAIN_VIEW] RFC-0243: erro ao aplicar device-settings-changed:', err);
+      }
+    },
+    // Emissor legado (ExclusionGroupsTab antigo / outras telas): adaptador do handler novo —
+    // só energia, busca por tbId || id, sem mutar o periodKey do cache.
+    onLegacyExclusion: (ev) => {
+      const d = ev && ev.detail;
+      if (!d || !d.deviceId) return;
+      LogHelper.log(`[MAIN_VIEW] Configuração de exclusão atualizada para o device ${d.deviceId}.`);
+      try {
+        _onDeviceSettingsChanged({
+          source: 'exclusion',
+          domain: 'energy',
+          _strictDomain: true,
+          entities: [
+            { deviceId: String(d.deviceId), changes: { exclude_groups_totals: { to: d.exclude_groups_totals } } },
+          ],
+        });
+      } catch (err) {
+        LogHelper.error('[MAIN_VIEW] RFC-0243: erro ao aplicar device-exclusion-updated:', err);
+      }
+    },
+  };
+  window.addEventListener(handlers.eventName, handlers.onSettings);
+  window.addEventListener('myio:device-exclusion-updated', handlers.onLegacyExclusion);
+  _settingsLive.handlers = handlers;
+  window.__myioSettingsLiveHandlers = handlers;
+}
+
+/** onDestroy: tira os listeners, cancela as janelas e sobe a revisão do contexto. */
+function _settingsLiveDispose() {
+  const handlers = _settingsLive.handlers;
+  if (handlers) {
+    window.removeEventListener(handlers.eventName, handlers.onSettings);
+    window.removeEventListener('myio:device-exclusion-updated', handlers.onLegacyExclusion);
+    if (window.__myioSettingsLiveHandlers === handlers) window.__myioSettingsLiveHandlers = null;
+    _settingsLive.handlers = null;
+  }
+  for (const timer of _settingsLive.timers.values()) clearTimeout(timer);
+  _settingsLive.timers.clear();
+  _settingsLive.dirty.clear();
+  _settingsLive.rehydrate.clear();
+  _settingsLive.seen.clear();
+  _settingsLive.relabel = false;
+  _settingsLive.summaryPending = false;
+  _settingsLive.overrides.clear();
+  _settingsLive.contextRev += 1;
+}
+
+/** O orquestrador liga a publicação (reemitLoadedDomains / hydrateDomain / requestSummary). */
+function _settingsLiveBind(hooks) {
+  _settingsLive.hooks = hooks || null;
+}
+
+// Módulo (antes de qualquer await do onInit — CLAUDE.md padrão 1)
+_settingsLiveRegister();
+// ── fim RFC-0243 ──────────────────────────────────────────────────────────────────
 
 let SHORT_DELAY_IN_MINS_TO_BYPASS_OFFLINE_STATUS = 60; // overridden in onInit from settingsSchema
 // ========== ORCHESTRATOR SINGLETON ==========
@@ -10642,6 +11124,10 @@ const MyIOOrchestrator = (() => {
       return inFlight.get(key);
     }
 
+    // RFC-0243: contexto/revisão do overlay do Settings no início da run — a resposta
+    // (skeleton e final) é reconciliada com o que foi salvo enquanto ela voava.
+    const settingsCtx = _settingsCaptureContext();
+
     // Busy global só se nada aparecer em BUSY_GRACE_MS; os cards provisórios (cadastro + spinner
     // por card) e o resultado final o cancelam/fecham.
     let busyTimer = null;
@@ -10675,7 +11161,7 @@ const MyIOOrchestrator = (() => {
       : (items) => {
           if (hydrateLatestKey.get(domain) !== key) return;
           skeletonItems = items;
-          emitProvide(domain, `${key}:loading`, items);
+          emitProvide(domain, `${key}:loading`, items, { settingsCtx });
           stopBusy(true);
           releaseContractBusy();
           openLoadingToast(domain);
@@ -10700,7 +11186,7 @@ const MyIOOrchestrator = (() => {
         emitHydrated(domain, key, items.length);
 
         // Emit data to widgets
-        emitProvide(domain, key, items);
+        emitProvide(domain, key, items, { settingsCtx });
         LogHelper.log(`[Orchestrator] 📡 Emitted provide-data for ${domain} with ${items.length} items`);
         if (items.length > 0) markDomainBuilt(domain, period);
 
@@ -10722,7 +11208,8 @@ const MyIOOrchestrator = (() => {
             emitProvide(
               domain,
               `${key}:failed`,
-              skeletonItems.map((it) => ({ ...it, _loading: false }))
+              skeletonItems.map((it) => ({ ...it, _loading: false })),
+              { settingsCtx }
             );
             toast('error', `Não foi possível carregar os dados de ${DOMAIN_LABEL[domain]}.`, 5000);
           }
@@ -10781,12 +11268,23 @@ const MyIOOrchestrator = (() => {
   }
 
   // Emit data to widgets
-  function emitProvide(domain, pKey, items) {
+  // opts.settingsCtx: contexto capturado no início da hidratação (resposta autoritativa — RFC-0243)
+  // opts.allowEmpty: domínio JÁ carregado que ficou vazio é publicado (RFC-0243 §3.3)
+  function emitProvide(domain, pKey, items, opts = {}) {
     const now = Date.now();
     const key = `${domain}_${pKey}`;
 
-    // Don't emit empty arrays
-    if (!items || items.length === 0) {
+    // RFC-0243: fronteira de publicação — overlay do Settings sobre toda lista emitida
+    // (skeleton, cache e resposta final); resposta de outro contexto é descartada.
+    const reconciled = _applySettingsOverrides(domain, items, opts.settingsCtx);
+    if (reconciled === null) {
+      LogHelper.warn(`[Orchestrator] ⏭️ RFC-0243: resposta obsoleta de ${domain} (contexto mudou) — não emitida`);
+      return;
+    }
+    items = reconciled;
+
+    // Don't emit empty arrays — exceto "carregado e agora vazio" (RFC-0243)
+    if (!items || (items.length === 0 && !opts.allowEmpty)) {
       LogHelper.warn(`[Orchestrator] ⚠️ Skipping emitProvide for ${domain} - no items to emit`);
       return;
     }
@@ -10877,14 +11375,17 @@ const MyIOOrchestrator = (() => {
   // (mesmo truque do `myio:device-exclusion-updated`: fura o dedup de 100ms e os guards
   // de periodKey do TELEMETRY / TELEMETRY_INFO). Com `customerId`, só o cache desse
   // customer (periodKey = "customerTB_ID:domain:…") — nunca republica outro shopping.
-  function reemitLoadedDomains(domains, customerId) {
+  // opts.allowEmpty (RFC-0243): um domínio JÁ carregado cujo allItems ficou vazio é publicado
+  // vazio (grupos/totais zeram); sem cache ("ainda sem dados") continua pulando.
+  function reemitLoadedDomains(domains, customerId, opts = {}) {
     domains.forEach((domain) => {
       const cached = window.MyIOOrchestratorData?.[domain];
       const source = cached?.allItems || cached?.items;
-      if (!source || source.length === 0) return;
+      if (!source) return;
+      if (source.length === 0 && !(opts.allowEmpty && Array.isArray(cached.allItems))) return;
       const baseKey = String(cached.periodKey || '').split('_recalc_')[0];
       if (customerId && baseKey.split(':')[0] !== String(customerId)) return;
-      emitProvide(domain, `${baseKey}_recalc_${Date.now()}`, source);
+      emitProvide(domain, `${baseKey}_recalc_${Date.now()}`, source, { allowEmpty: !!opts.allowEmpty });
     });
   }
 
@@ -11311,48 +11812,19 @@ const MyIOOrchestrator = (() => {
     }
   });
 
-  // Fired by ExclusionGroupsTab after saving per-device exclude_groups_totals to TB SERVER_SCOPE.
-  // Updates the in-memory cache immediately so the dashboard reflects the change without waiting
-  // for the next TB onDataUpdated push.
-  window.addEventListener('myio:device-exclusion-updated', (ev) => {
-    if (!ev.detail) return; // guard against malformed CustomEvent
-    const { deviceId, exclude_groups_totals } = ev.detail;
-    LogHelper.log(`[MAIN_VIEW] Configuração de exclusão atualizada para o device ${deviceId}.`);
-
-    const cachedEnergy = window.MyIOOrchestratorData?.energy;
-
-    if (cachedEnergy && (cachedEnergy.allItems || cachedEnergy.items || []).length > 0) {
-      // Energy items use item.id = TB entityId (UUID). item.tbId is only present on water items.
-      const itemToUpdate = (cachedEnergy.allItems || cachedEnergy.items).find((i) => i.id === deviceId);
-
-      if (itemToUpdate) {
-        // Patch the cached item so getValorEfetivo picks up the new rule immediately.
-        itemToUpdate.excludeGroupsTotals = exclude_groups_totals;
-        LogHelper.log(
-          `[MAIN_VIEW] Item ${itemToUpdate.label} atualizado no cache. Forçando re-renderização...`
-        );
-
-        // Re-emit with a fresh periodKey to bypass the 100ms duplicate-emission guard in
-        // emitProvide. The _recalc_ suffix is stripped on the next real onDataUpdated so
-        // the key never accumulates across multiple saves.
-        // NOTE: cachedEnergy.periodKey is mutated here intentionally; it will be overwritten
-        // with a clean key on the next TB data push.
-        const baseKey = cachedEnergy.periodKey.split('_recalc_')[0];
-        const novaChave = baseKey + '_recalc_' + Date.now();
-
-        cachedEnergy.periodKey = novaChave;
-
-        // Clear the emission lock for the new key (it doesn't exist yet, but be explicit).
-        delete OrchestratorState.lastEmission[`energy_${novaChave}`];
-
-        // allItems: re-emitir só o subconjunto do filtro "Status Disp." perderia os demais
-        emitProvide('energy', novaChave, cachedEnergy.allItems || cachedEnergy.items);
-      } else if (currentPeriod) {
-        hydrateDomain('energy', currentPeriod, { force: true });
-      }
-    } else if (currentPeriod) {
-      hydrateDomain('energy', currentPeriod, { force: true });
-    }
+  // RFC-0243: `myio:device-exclusion-updated` (legado) e `myio:device-settings-changed` são
+  // ouvidos no bloco RFC-0243 (escopo de módulo, removíveis no onDestroy). O legado virou
+  // adaptador do handler novo: sem mutar o periodKey do cache, busca por tbId || id, só energia,
+  // aplicado uma vez mesmo quando os dois eventos chegam. Aqui só ligamos a publicação.
+  _settingsLiveBind({
+    reemit: (domains, customerId, opts) => reemitLoadedDomains(domains, customerId, opts),
+    hydrate: (domain) => {
+      if (!currentPeriod) return;
+      hydrateDomain(domain, currentPeriod, { force: true }).catch((err) =>
+        LogHelper.warn(`[Orchestrator] RFC-0243: hidratação de ${domain} falhou:`, err)
+      );
+    },
+    requestSummary: () => window.MyIOOrchestrator?.requestSummary?.(),
   });
 
   // Request-data listener with pending listeners support

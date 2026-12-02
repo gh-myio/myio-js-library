@@ -6,6 +6,8 @@
  * Config is stored as `exclude_groups_totals` on the DEVICE SERVER_SCOPE.
  */
 
+import { emitDeviceSettingsChanged, resolveDashboardCustomerId, settingValuesEqual } from '../deviceSettingsEvents';
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -18,6 +20,10 @@ export interface ExclusionGroupsTabConfig {
   tbBaseUrl: string;
   /** Optional pre-loaded value; if null the tab fetches it from TB on init */
   initialData?: ExcludeGroupsTotals | null;
+  /** RFC-0243: domain of the opener (hint for `myio:device-settings-changed`). */
+  domain?: 'energy' | 'water' | 'temperature';
+  /** RFC-0243: TB customer of the dashboard that opened the modal. */
+  dashboardCustomerId?: string;
 }
 
 export interface ExcludeGroupsTotals {
@@ -175,6 +181,7 @@ export class ExclusionGroupsTab {
         localStorage.setItem(this.localStorageKey(), JSON.stringify(newState));
       } catch { /* ignore quota/private-mode errors */ }
 
+      const previousState = this.currentState;
       this.currentState = newState;
       this.showMsg(
         msgEl,
@@ -186,10 +193,26 @@ export class ExclusionGroupsTab {
         new CustomEvent('myio:device-exclusion-updated', {
           detail: { 
             deviceId: this.config.deviceId,
-            exclude_groups_totals: newState 
+            exclude_groups_totals: newState
           },
         })
       );
+
+      // RFC-0243: only a value that reached TB and actually changed. MAIN applies it
+      // once even though the legacy event above also fires (dedup by device+field+value).
+      if (savedToTB && !settingValuesEqual(previousState, newState)) {
+        emitDeviceSettingsChanged({
+          source: 'exclusion',
+          domain: this.config.domain ?? 'energy',
+          dashboardCustomerId: resolveDashboardCustomerId(this.config.dashboardCustomerId),
+          entities: [
+            {
+              deviceId: this.config.deviceId,
+              changes: { exclude_groups_totals: { from: previousState, to: newState } },
+            },
+          ],
+        });
+      }
     } catch (err) {
       this.showMsg(msgEl, 'Erro ao salvar. Tente novamente.', '#dc2626');
       console.error('[ExclusionGroupsTab] Save failed:', err);

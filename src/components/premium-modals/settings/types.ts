@@ -23,6 +23,12 @@ export interface OpenDashboardPopupSettingsParams {
   deviceProfile?: string; // RFC-0076: Device profile for 3F_MEDIDOR fallback (e.g., ELEVADOR, MOTOR)
   customerName?: string; // RFC-0077: Shopping center name to display above device label
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
+  /**
+   * RFC-0243: TB customer of the dashboard that opened the modal — sent in
+   * `myio:device-settings-changed` so MAIN ignores events of another shopping.
+   * Default: `window.MyIOUtils.customerTB_ID`.
+   */
+  dashboardCustomerId?: string;
   mapInstantaneousPower?: object
   deviceMapInstaneousPower?: object
 
@@ -167,7 +173,21 @@ export interface PersistResult {
     ok: boolean;
     error?: { code: string; message: string; cause?: unknown };
   }>;
+  /**
+   * RFC-0243: values actually written, per entity (the device + commercial twins),
+   * and the keys whose write failed. The `myio:device-settings-changed` event is
+   * built from this — never from the form.
+   */
+  written?: PersistedEntityWrites[];
   timestamp?: string;
+}
+
+/** RFC-0243: what one entity received in successful requests during a save. */
+export interface PersistedEntityWrites {
+  deviceId: string;
+  label?: string;
+  attributes?: Record<string, unknown>;
+  failed?: string[];
 }
 
 export interface SettingsError {
@@ -192,9 +212,29 @@ export interface SettingsFetcher {
   }>;
 }
 
+/** RFC-0243: result of a label write — `written` is the label actually sent to ThingsBoard. */
+export interface EntityLabelSaveResult {
+  ok: boolean;
+  written?: { label: string };
+  error?: SettingsError;
+}
+
+/**
+ * RFC-0243: result of a SERVER_SCOPE write. `written` is the payload actually sent
+ * (incl. the built `deviceMapInstaneousPower` JSON, never the flat limit fields);
+ * `failedKeys` lists the keys of a failed request.
+ */
+export interface ServerScopeSaveResult {
+  ok: boolean;
+  updatedKeys?: string[];
+  written?: Record<string, unknown>;
+  failedKeys?: string[];
+  error?: SettingsError;
+}
+
 export interface SettingsPersister {
-  saveEntityLabel(deviceId: string, label: string, jwtToken: string): Promise<{ ok: boolean; error?: SettingsError }>;
-  saveServerScopeAttributes(deviceId: string, attributes: Record<string, unknown>, jwtToken: string): Promise<{ ok: boolean; updatedKeys?: string[]; error?: SettingsError }>;
+  saveEntityLabel(deviceId: string, label: string, jwtToken: string): Promise<EntityLabelSaveResult>;
+  saveServerScopeAttributes(deviceId: string, attributes: Record<string, unknown>, jwtToken: string): Promise<ServerScopeSaveResult>;
 }
 
 export interface ModalConfig {
@@ -218,6 +258,8 @@ export interface ModalConfig {
   // RFC-0077: Add customer name, device ID, and JWT token for Power Limits feature
   customerName?: string; // Shopping center name to display above device label
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
+  /** RFC-0243: TB customer of the dashboard (forwarded to the tabs' `myio:device-settings-changed`). */
+  dashboardCustomerId?: string;
   mapInstantaneousPower: object; // Map of instantaneous power limits
   deviceMapInstaneousPower: object;
   deviceId?: string; // ThingsBoard device ID for fetching device-level attributes

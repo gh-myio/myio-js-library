@@ -1,4 +1,4 @@
-import { SettingsError, SettingsPersister } from './types';
+import { EntityLabelSaveResult, ServerScopeSaveResult, SettingsError, SettingsPersister } from './types';
 
 // RFC-0078: JSON Schema Types
 interface InstantaneousPowerLimits {
@@ -59,7 +59,9 @@ export class DefaultSettingsPersister implements SettingsPersister {
     return normalizedType || 'ELEVADOR';
   }
 
-  async saveEntityLabel(deviceId: string, label: string): Promise<{ ok: boolean; error?: SettingsError }> {
+  async saveEntityLabel(deviceId: string, label: string): Promise<EntityLabelSaveResult> {
+    // RFC-0243: the label actually sent (sanitized) — the event carries this, not the form value
+    const sanitized = this.sanitizeLabel(label);
     try {
       // 1. Get current device entity
       const getRes = await fetch(`${this.tbBaseUrl}/api/device/${deviceId}`, {
@@ -79,14 +81,14 @@ export class DefaultSettingsPersister implements SettingsPersister {
           'X-Authorization': `Bearer ${this.jwtToken}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ ...device, label: this.sanitizeLabel(label) })
+        body: JSON.stringify({ ...device, label: sanitized })
       });
 
       if (!postRes.ok) {
         throw this.createHttpError(postRes.status, await postRes.text().catch(() => ''));
       }
 
-      return { ok: true };
+      return { ok: true, written: { label: sanitized } };
 
     } catch (error) {
       console.error('[SettingsPersister] Entity label save failed:', error);
@@ -97,10 +99,10 @@ export class DefaultSettingsPersister implements SettingsPersister {
   async saveServerScopeAttributes(
     deviceId: string,
     attributes: Record<string, unknown>
-  ): Promise<{ ok: boolean; updatedKeys?: string[]; error?: SettingsError }> {
+  ): Promise<ServerScopeSaveResult> {
+    // 1. Cria uma cópia dos atributos para manipular o payload sem alterar o original
+    const payload: Record<string, any> = { ...attributes };
     try {
-      // 1. Cria uma cópia dos atributos para manipular o payload sem alterar o original
-      const payload: Record<string, any> = { ...attributes };
 
       // 2. Resolve o tipo de dispositivo efetivo (ex: trata o caso 3F_MEDIDOR -> ELEVADOR)
       const effectiveDeviceType = this.getEffectiveDeviceType();
@@ -147,12 +149,14 @@ export class DefaultSettingsPersister implements SettingsPersister {
 
       return {
         ok: true,
-        updatedKeys: Object.keys(payload)
+        updatedKeys: Object.keys(payload),
+        // RFC-0243: exactly what was sent (deviceMapInstaneousPower = the built JSON object)
+        written: { ...payload },
       };
 
     } catch (error) {
       console.error('[SettingsPersister] Attributes save failed:', error);
-      return { ok: false, error: this.mapError(error) };
+      return { ok: false, failedKeys: Object.keys(payload), error: this.mapError(error) };
     }
   }
 

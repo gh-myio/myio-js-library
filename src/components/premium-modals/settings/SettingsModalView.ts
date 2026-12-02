@@ -296,6 +296,9 @@ export class SettingsModalView {
         permissions: this.permissions,
         enableAnnotationsOnboarding: this.config.enableAnnotationsOnboarding ?? false, // RFC-0144
         gcdrSystem: this.resolveAnnotationsGcdrSystem(), // ED-1413
+        // RFC-0243: context of myio:device-settings-changed
+        domain: this.config.domain,
+        dashboardCustomerId: this.config.dashboardCustomerId,
       });
 
       await this.annotationsTab.init();
@@ -531,6 +534,9 @@ export class SettingsModalView {
         deviceId,
         jwtToken,
         tbBaseUrl: tbBaseUrl ?? window.location.origin,
+        // RFC-0243: context of myio:device-settings-changed
+        domain: this.config.domain,
+        dashboardCustomerId: this.config.dashboardCustomerId,
       });
       await this.exclusionGroupsTab.init();
       this.updateTabBadge('exclusion-groups', this.exclusionGroupsTab.getExcludedCount());
@@ -585,6 +591,10 @@ export class SettingsModalView {
           tenantId: cfg.gcdrTenantId || orch.gcdrTenantId,
           deviceId: this.config.gcdrDeviceId,
         },
+        // RFC-0243: context of myio:device-settings-changed + inline notices
+        domain: this.config.domain,
+        dashboardCustomerId: this.config.dashboardCustomerId,
+        dialogContainer: this.container,
       });
       await this.deviceProfileTab.init();
       console.log('[SettingsModalView] DeviceProfileTab initialized');

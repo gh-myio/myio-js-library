@@ -578,6 +578,21 @@ export type {
   SettingsEvent,
   TbScope,
 } from './components/premium-modals/settings/types';
+// RFC-0243: Settings → dashboard ao vivo (evento tipado consumido pela MAIN_VIEW)
+export {
+  DEVICE_SETTINGS_CHANGED_EVENT,
+  emitDeviceSettingsChanged,
+  normalizeSettingValue as normalizeDeviceSettingValue,
+} from './components/premium-modals/settings/deviceSettingsEvents';
+export type {
+  DeviceSettingsSource,
+  DeviceSettingsDomain,
+  FieldChange as DeviceSettingsFieldChange,
+  DeviceFieldChanges,
+  DeviceSettingsEntityResult,
+  DeviceSettingsChangedDetail,
+  AnnotationsDocument as DeviceSettingsAnnotationsDocument,
+} from './components/premium-modals/settings/deviceSettingsEvents';
 // Campos comerciais do Settings (ABL / Contrato / Segmento / Atividade — só @myio)
 export { DEFAULT_STORE_SEGMENTS } from './components/premium-modals/settings/commercialCatalog';
 export type { StoreSegment, StoreSegmentCatalogSource } from './components/premium-modals/settings/commercialCatalog';

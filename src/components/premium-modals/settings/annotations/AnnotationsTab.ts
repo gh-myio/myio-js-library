@@ -44,6 +44,7 @@ import { ModalHeader } from '../../../../utils/ModalHeader';
 import { escapeHtml } from '../../../../utils/HTMLBuilder';
 import { createGcdrAnnotationsClient } from '../../../gcdr-annotations/v1.0.0/GcdrAnnotationsClient';
 import { version as LIB_VERSION } from '../../../../index';
+import { emitDeviceSettingsChanged, resolveDashboardCustomerId } from '../deviceSettingsEvents';
 
 // ============================================
 // UUID GENERATOR
@@ -3184,6 +3185,9 @@ export class AnnotationsTab {
   // ED-1413: GCDR access for read-only `system` annotations + ids that must not be persisted in TB
   private gcdrSystem?: AnnotationsTabConfig['gcdrSystem'];
   private gcdrReadOnlyIds: Set<string> = new Set();
+  // RFC-0243: context of myio:device-settings-changed
+  private eventDomain?: AnnotationsTabConfig['domain'];
+  private dashboardCustomerId?: string;
 
   // Onboarding Tour State (RFC-0144)
   private tourCurrentStep: number = 0;
@@ -3207,6 +3211,8 @@ export class AnnotationsTab {
     this.onAnnotationChange = config.onAnnotationChange;
     this.enableAnnotationsOnboarding = config.enableAnnotationsOnboarding ?? false; // RFC-0144
     this.gcdrSystem = config.gcdrSystem; // ED-1413
+    this.eventDomain = config.domain; // RFC-0243
+    this.dashboardCustomerId = config.dashboardCustomerId; // RFC-0243
   }
 
   /** Non-archived annotations currently listed (TB + GCDR `system`) — used for the tab badge. */
@@ -4052,6 +4058,15 @@ export class AnnotationsTab {
           detail: { deviceId: this.deviceId, action: 'save', timestamp: Date.now() },
         })
       );
+
+      // RFC-0243: the confirmed TB document (TB-only, the shape the card reads) → MAIN
+      // patches item.log_annotations and re-publishes the domain.
+      emitDeviceSettingsChanged({
+        source: 'annotations',
+        domain: this.eventDomain,
+        dashboardCustomerId: resolveDashboardCustomerId(this.dashboardCustomerId),
+        entities: [{ deviceId: this.deviceId, changes: { log_annotations: { to: data } } }],
+      });
 
       return true;
     } catch (error) {
