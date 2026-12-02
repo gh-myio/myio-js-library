@@ -583,6 +583,10 @@ export {
   DEVICE_SETTINGS_CHANGED_EVENT,
   emitDeviceSettingsChanged,
   normalizeSettingValue as normalizeDeviceSettingValue,
+  // RFC-0243 fatia B: regra ÚNICA de domínio por deviceProfile (modal + MAIN_VIEW via LIB_SYMBOLS)
+  settingsProfileDomain,
+  SETTINGS_MODAL_CLOSED_EVENT,
+  emitSettingsModalClosed,
 } from './components/premium-modals/settings/deviceSettingsEvents';
 export type {
   DeviceSettingsSource,
