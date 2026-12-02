@@ -76,6 +76,8 @@ describe('deviceChangesQueue — envio para o G-2', () => {
     expect(sentBody(fetchImpl)).toEqual({
       changeId: e.changeId,
       source: 'tb-settings-modal',
+      // RecordDeviceChangesSchema (GCDR) exige occurredAt — vem do createdAt da entrada
+      occurredAt: e.createdAt,
       changes: [{ field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' }],
       changedBy: AUTHOR,
     });

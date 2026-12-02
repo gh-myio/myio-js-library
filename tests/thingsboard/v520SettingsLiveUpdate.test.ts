@@ -29,6 +29,7 @@ type Api = {
   _settingsLiveBind: (hooks: unknown) => void;
   _settingsLiveDispose: () => void;
   _settingsLive: { overrides: Map<string, Map<string, Map<string, unknown>>>; handlers: unknown };
+  _settingsFindDevicesByIdentifier: (rows: unknown, identifier: string, aliases: Record<string, string>) => any[];
 };
 
 type Publication = { domain: string; pKey: string; items: any[] };
@@ -42,7 +43,7 @@ function evaluate(): Api {
   const api = new Function(
     'window',
     'LogHelper',
-    `${extractBlock()}\nreturn { _applySettingsOverrides, _settingsCaptureContext, _settingsLiveBind, _settingsLiveDispose, _settingsLive };`
+    `${extractBlock()}\nreturn { _applySettingsOverrides, _settingsCaptureContext, _settingsLiveBind, _settingsLiveDispose, _settingsLive, _settingsFindDevicesByIdentifier };`
   )(window, LogHelper) as Api;
   evaluations.push(api);
   return api;
@@ -505,5 +506,118 @@ describe('RFC-0243 MAIN — wiring no fonte', () => {
 
   it('LIB_SYMBOLS expõe o nome do evento aos widgets filhos', () => {
     expect(MAIN_SRC).toMatch(/'DEVICE_SETTINGS_CHANGED_EVENT'/);
+  });
+
+  it('A2: findDevicesByIdentifier exposto no MyIOOrchestrator sobre o ctx.data + ALLOWED_ALIASES_BY_DOMAIN', () => {
+    expect(MAIN_SRC).toMatch(
+      /findDevicesByIdentifier: \(identifier\) => \{[\s\S]*?_settingsFindDevicesByIdentifier\(self\?\.ctx\?\.data, identifier, ALLOWED_ALIASES_BY_DOMAIN\)/
+    );
+  });
+});
+
+// ─── Fatia A2 — LUC compartilhado pelos sensores do espaço ─────────────────────
+const ALIASES = { energy: 'all3fs', water: 'allhidrosdevices', temperature: 'alltempdevices' };
+
+/** Linhas cruas do ctx.data: uma por dataKey, como o TB entrega. */
+function rowsOf(
+  alias: string,
+  tbId: string,
+  name: string,
+  label: string,
+  keys: Record<string, unknown>,
+  entityType = 'DEVICE'
+) {
+  return Object.entries(keys).map(([key, value]) => ({
+    datasource: { aliasName: alias, entityId: { id: tbId }, entityType, entityName: name, entityLabel: label },
+    dataKey: { name: key },
+    data: [[1, value]],
+  }));
+}
+
+describe('RFC-0243 A2 MAIN — findDevicesByIdentifier', () => {
+  const ctxData = [
+    ...rowsOf('All3Fs', 'tb-3f1', '3F-0001', 'Loja 101', { identifier: 'LOJA-101', deviceProfile: '3F_MEDIDOR', gcdrDeviceId: 'g-3f1' }),
+    ...rowsOf('All3Fs', 'tb-3f2', '3F-0042', 'Loja 101 E2', { identifier: ' loja-101 ', deviceProfile: '3F_MEDIDOR' }),
+    ...rowsOf('AllHidrosDevices', 'tb-hid', 'HID-0017', 'Loja 101 Água', { identifier: 'Loja-101', deviceProfile: 'HIDROMETRO' }),
+    ...rowsOf('AllTempDevices', 'tb-tmp', 'TMP-01', 'Loja 101 Temp', { identifier: 'LOJA-101', deviceProfile: 'TERMOSTATO' }),
+    ...rowsOf('All3Fs', 'tb-other', '3F-0099', 'Loja 999', { identifier: 'LOJA-999', deviceProfile: '3F_MEDIDOR' }),
+    // linha de outra entidade (asset/customer) com o mesmo identifier: não é sensor
+    ...rowsOf('Shopping', 'asset-1', 'Bloco A', 'Bloco A', { identifier: 'LOJA-101' }, 'ASSET'),
+  ];
+
+  it('todos os aliases (energia, água, temperatura), domínio não hidratado incluído, sem diferenciar maiúsculas', () => {
+    const api = evaluate();
+    delete (window as any).MyIOOrchestratorData; // nada hidratado
+    const out = api._settingsFindDevicesByIdentifier(ctxData, 'loja-101', ALIASES);
+    expect(out.map((d) => d.tbId).sort()).toEqual(['tb-3f1', 'tb-3f2', 'tb-hid', 'tb-tmp']);
+    const hid = out.find((d) => d.tbId === 'tb-hid');
+    expect(hid).toMatchObject({ name: 'HID-0017', label: 'Loja 101 Água', deviceProfile: 'HIDROMETRO', domain: 'water' });
+    expect(out.find((d) => d.tbId === 'tb-tmp').domain).toBe('temperature');
+    expect(out.find((d) => d.tbId === 'tb-3f1').gcdrDeviceId).toBe('g-3f1');
+  });
+
+  it('alias sem o dataKey identifier → complemento pelos itens já hidratados; nada disponível → []', () => {
+    const api = evaluate();
+    const rowsNoId = rowsOf('AllHidrosDevices', 'tb-hid', 'HID-0017', 'Loja 101 Água', { deviceProfile: 'HIDROMETRO' });
+    seed([], {
+      water: { allItems: [{ id: 'tb-hid', tbId: 'tb-hid', identifier: 'LOJA-101', label: 'Loja 101 Água' }] },
+    });
+    expect(api._settingsFindDevicesByIdentifier(rowsNoId, 'LOJA-101', ALIASES).map((d) => d.tbId)).toEqual(['tb-hid']);
+    delete (window as any).MyIOOrchestratorData;
+    expect(api._settingsFindDevicesByIdentifier(undefined, 'LOJA-101', ALIASES)).toEqual([]);
+    expect(api._settingsFindDevicesByIdentifier(ctxData, '  ', ALIASES)).toEqual([]);
+  });
+
+  it('o overlay vence: um LUC trocado agora já não é irmão do antigo', () => {
+    const api = evaluate();
+    wire(api);
+    seed([]);
+    dispatch({
+      domain: 'energy',
+      dashboardCustomerId: CUST,
+      entities: [{ deviceId: 'tb-3f2', changes: { identifier: { from: 'loja-101', to: 'LOJA-102' } } }],
+    });
+    const ids = api._settingsFindDevicesByIdentifier(ctxData, 'LOJA-101', ALIASES).map((d) => d.tbId);
+    expect(ids).not.toContain('tb-3f2');
+    expect(api._settingsFindDevicesByIdentifier(ctxData, 'LOJA-102', ALIASES).map((d) => d.tbId)).toEqual(['tb-3f2']);
+  });
+});
+
+describe('RFC-0243 A2 MAIN — evento multi-entidade ("atualizar todos")', () => {
+  it('PATCH do identifier em TODAS as entities (energia + água), overlay por device, 1 publicação por domínio', () => {
+    const api = evaluate();
+    const h = wire(api);
+    const e1 = item({ identifier: 'LOJA-101' });
+    const e2 = item({ id: 'tb-2', tbId: 'tb-2', label: 'LOJA 101 E2', identifier: 'loja-101' });
+    const w1 = item({ id: 'tb-hid', tbId: 'tb-hid', label: 'LOJA 101 ÁGUA', deviceProfile: 'HIDROMETRO', identifier: 'LOJA-101' });
+    seed([e1, e2], { water: { periodKey: PKEY, items: [w1], allItems: [w1] } });
+
+    dispatch({
+      domain: 'energy',
+      dashboardCustomerId: CUST,
+      batchId: 'batch-1',
+      entities: [
+        { deviceId: 'tb-1', changes: { identifier: { from: 'LOJA-101', to: 'LOJA-102' } } },
+        { deviceId: 'tb-2', changes: { identifier: { from: 'loja-101', to: 'LOJA-102' } } },
+        { deviceId: 'tb-hid', changes: { identifier: { from: 'LOJA-101', to: 'LOJA-102' } } },
+      ],
+    });
+    vi.advanceTimersByTime(150);
+
+    const byDomain = (d: string) => h.published.filter((p) => p.domain === d);
+    expect(byDomain('energy')).toHaveLength(1);
+    expect(byDomain('water')).toHaveLength(1);
+    expect(byDomain('energy')[0].items.map((i) => i.identifier)).toEqual(['LOJA-102', 'LOJA-102']);
+    expect(byDomain('water')[0].items[0].identifier).toBe('LOJA-102');
+
+    const overlay = api._settingsLive.overrides.get(CUST)!;
+    for (const id of ['tb-1', 'tb-2', 'tb-hid']) {
+      expect((overlay.get(id)!.get('identifier') as { value: string }).value).toBe('LOJA-102');
+    }
+
+    // Hidratação que começou ANTES do save não reverte nenhum dos três
+    const ctxBefore = { ...(api._settingsCaptureContext() as object), rev: 0 }; // capturado antes do save
+    const out = api._applySettingsOverrides('water', [{ ...w1, identifier: 'LOJA-101' }], ctxBefore)!;
+    expect(out[0].identifier).toBe('LOJA-102');
   });
 });
