@@ -607,6 +607,17 @@ export type {
   SpaceSiblingsResolver,
   IdentifierChangeScope,
 } from './components/premium-modals/settings/spaceSiblings';
+// RFC-0243 C (AC-14): combobox de deviceProfile — sugestões (regras ativas + observados) e prévia do destino
+export {
+  getDeviceProfileSuggestions,
+  previewDeviceProfileDestination,
+} from './components/premium-modals/settings/device-profile/deviceProfileSuggestions';
+export type {
+  DeviceProfileSuggestion,
+  DeviceProfileDestination,
+  ObservedDeviceProfile,
+  ObservedProfilesResolver,
+} from './components/premium-modals/settings/device-profile/deviceProfileSuggestions';
 // Campos comerciais do Settings (ABL / Contrato / Segmento / Atividade — só @myio)
 export { DEFAULT_STORE_SEGMENTS } from './components/premium-modals/settings/commercialCatalog';
 export type { StoreSegment, StoreSegmentCatalogSource } from './components/premium-modals/settings/commercialCatalog';

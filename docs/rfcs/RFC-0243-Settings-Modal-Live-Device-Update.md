@@ -4,7 +4,8 @@
 - **Start date:** 2026-12-02
 - **Status:** **rev. 4 (2026-12-02) — in implementation.**
   - **Slice A** implemented (PR #182 + adjustments in PR #183); **Slice A2** implemented (PR #184); **Slice B**
-    in the PR "fatia B — owner, status do card, troca de domínio e anotações ao vivo" (ED-1462). Slice C pending.
+    in the PR "fatia B — owner, status do card, troca de domínio e anotações ao vivo" (ED-1462, PR #185); **Slice C**
+    implemented in the PR "fatia C — combobox de deviceProfile com prévia do destino" (based on PR #185; AC-14).
   - **Rev. 4** folds in the code review of rev. 3 (feedback v1) and Rodrigo's decisions on these topics:
     - partial-save semantics;
     - empty-domain publication;
@@ -585,8 +586,34 @@ their own PRs if the review is easier.
 | **Slice A — MVP** (ED-1453) | <ul><li>**Library:** per-entity persister result; `deviceSettingsEvents.ts`; emitters; inline notice + spinner; "não definido" styling; `alert()` removal.</li><li>**MAIN:** removable handler; per-field effects; overlay with revisions applied at the publication boundary; empty-domain publication; per-domain coalesced publication; label indexes + ALARM re-render; exclusion adapter (energy); interim notice for cross-domain profile changes.</li><li>**ACs:** 1, 3, 4, 7, 9–12, 15.</li></ul> |
 | **Slice A2 — identifier & space siblings** (ticket to create; needs ED-1457) | `findSpaceSiblings` + `MyIOOrchestrator.findDevicesByIdentifier`; 3-option dialog; multi-entity write + event; `buildIdentifierChangeEntry` + `batchId`; commercial data via siblings; `onAnnotationChange` TB-only. AC-2. |
 | **Slice B** | Owner (confirm + REMOVE + tombstone + toast); RESTATUS from the base status; MOVE-DOMAIN (§3.5); annotations document (AC-6); `myio:settings-modal-closed` scroll + highlight. ACs 5, 6, 8, 13. |
-| **Slice C** | `deviceProfile` combobox with destination preview (O-3 resolved). AC-14. |
+| **Slice C** — implemented | `deviceProfile` combobox with destination preview (O-3 resolved). AC-14. See [Slice C — implementation](#slice-c--implementation). |
 | **Validation** | See below; then publish the library and sync the widgets. |
+
+### Slice C — implementation
+
+AC-14 is covered. What was built:
+
+- **Library, pure** (`settings/device-profile/deviceProfileSuggestions.ts`, exported from `index.ts`):
+  - `getDeviceProfileSuggestions({ domain, customerProfile, observedProfiles, query?, limit? })` takes the profiles
+    referenced by the active rules of the domain (`groups.rules[].deviceProfiles`, `categories.storeDeviceProfile`,
+    `categories.rules[].deviceProfiles`, `conditional.deviceProfiles`; never the `ocultos` substring patterns) and the
+    observed profiles. It de-duplicates case-insensitively and ranks observed + rule-backed first, then observed only,
+    then rule only (most used first, then alphabetical).
+  - `previewDeviceProfileDestination` runs `resolveGroup` and `resolveCategory` on a copy of the item with the edited
+    `deviceProfile` (so `ELV-` / `ESC-` / `CAG` identifiers count), with the rules of the **target** domain (single
+    domain rule `settingsProfileDomain`, Slice B). Labels: `Área Comum › Elevadores`, `ocultos ⚠`,
+    `Área Comum (não reconhecido)` (free text with no rule and not observed, flagged in amber),
+    `Área Comum (sem regra explícita)` (observed but no rule), `Água › Lojas` (cross-domain).
+- **Modal** (`DeviceProfileTab`): the ✏️ of `deviceProfile` is an accessible combobox (`role="combobox"` /
+  `listbox`, ↑↓ / Enter / Esc, `aria-activedescendant`, focus stays on the input). Free text is allowed. Each
+  suggestion shows its destination and tags (`atual`, `N no painel`, `regra`); a live line under the row shows the
+  destination of the typed value **before saving**. Enter with the list closed saves through the existing Slice A/B
+  flow (cross-domain confirmation, inline notice, event). Esc with the list open only closes the list.
+- **Active profile**: config → `MyIOUtils.deviceClassificationProfile` (MAIN) → library `getActiveProfile()`.
+- **MAIN v-5.2.0**: `MyIOOrchestrator.getObservedDeviceProfiles(domain)` returns `{ profile, count }[]` from the raw
+  `ctx.data` rows (all aliases) plus hydrated items, with the settings overlay applied.
+- **Degradation**: without a classification profile the combobox lists only the observed values and the preview says
+  "destino indisponível"; without MAIN (or with an older MAIN) the observed list is `[]`.
 
 ### Test plan
 

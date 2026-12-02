@@ -52,7 +52,19 @@ import {
   resolveCategory,
   resolveGroup,
   type ClassificationDomain,
+  type DeviceClassificationProfile,
 } from '../../../../utils/devices/deviceClassificationProfile';
+import {
+  DEVICE_PROFILE_CATEGORY_LABELS,
+  DEVICE_PROFILE_DOMAIN_LABELS,
+  DEVICE_PROFILE_GROUP_LABELS,
+  getDeviceProfileSuggestions,
+  previewDeviceProfileDestination,
+  resolveObservedDeviceProfiles,
+  type DeviceProfileDestination,
+  type ObservedDeviceProfile,
+  type ObservedProfilesResolver,
+} from './deviceProfileSuggestions';
 
 export interface DeviceProfileTabConfig {
   container: HTMLElement;
@@ -88,6 +100,17 @@ export interface DeviceProfileTabConfig {
   gcdrScope?: string;
   /** RFC-0243 B: confirmation dialog (owner leaves / domain move). Default `openConfirmDialog` (RFC-0205). */
   openDialog?: (params: ConfirmDialogParams) => Promise<string | null>;
+  /**
+   * RFC-0243 C (AC-14): `deviceProfile` values observed on this dashboard, per domain.
+   * Default: `window.MyIOOrchestrator.getObservedDeviceProfiles`; older MAIN / none → `[]`.
+   */
+  observedProfilesResolver?: ObservedProfilesResolver | null;
+  /**
+   * RFC-0243 C (AC-14): active classification profile of the dashboard (combobox rules + preview).
+   * Default: `MyIOUtils.deviceClassificationProfile` (MAIN) → `getActiveProfile()`.
+   * `null` → no rules: suggestions from observed values only, preview "destino indisponível".
+   */
+  classificationProfile?: DeviceClassificationProfile | null;
 }
 
 /** RFC-0243: inline message under a row (destination of the card, or the error of a write). */
@@ -97,24 +120,13 @@ interface RowNotice {
 }
 
 /** RFC-0243: human names of the classification groups/categories used in the inline notice. */
-const GROUP_LABELS: Record<string, string> = {
-  lojas: 'Lojas',
-  entrada: 'Entrada',
-  areacomum: 'Área Comum',
-  transformadores: 'Transformadores',
-  ocultos: 'Ocultos',
-  banheiros: 'Banheiros',
-  caixadagua: "Caixa d'Água",
-  climatizavel: 'Climatizável',
-  nao_climatizavel: 'Não climatizável',
-};
-const CATEGORY_LABELS: Record<string, string> = {
-  climatizacao: 'Climatização',
-  elevadores: 'Elevadores',
-  escadas_rolantes: 'Escadas Rolantes',
-  outros: 'Outros',
-};
-const DOMAIN_LABELS: Record<string, string> = { energy: 'Energia', water: 'Água', temperature: 'Temperatura' };
+const GROUP_LABELS = DEVICE_PROFILE_GROUP_LABELS;
+const CATEGORY_LABELS = DEVICE_PROFILE_CATEGORY_LABELS;
+const DOMAIN_LABELS = DEVICE_PROFILE_DOMAIN_LABELS;
+
+/** RFC-0243 C: max suggestions rendered in the `deviceProfile` combobox. */
+const PROFILE_SUGGESTIONS_LIMIT = 50;
+let comboSeq = 0;
 
 const DEVICE_PROFILE_UNDEFINED_TOOLTIP = 'Sem perfil: este device é contabilizado como Área Comum';
 
@@ -230,6 +242,8 @@ export class DeviceProfileTab {
   private tariff: TariffCategoryState = { status: 'loading', current: null, categories: [] };
   /** RFC-0243: inline notice per row field — survives the re-render after a save. */
   private rowNotices = new Map<string, RowNotice>();
+  /** RFC-0243 C: observed `deviceProfile` values per domain (read once per tab). */
+  private observedCache = new Map<string, ObservedDeviceProfile[]>();
 
   constructor(config: DeviceProfileTabConfig) {
     this.config = config;
@@ -759,7 +773,7 @@ export class DeviceProfileTab {
       const fromDomain = (settingsProfileDomain(fromProfile) || baseDomain) as ClassificationDomain;
       const toDomain = (settingsProfileDomain(toProfile) || fromDomain) as ClassificationDomain;
       const identifier = String(this.attrValue('identifier') ?? '');
-      const profile = getActiveProfile();
+      const profile = this.classificationProfile() ?? getActiveProfile();
       if (toProfile && toDomain !== fromDomain) {
         // Fatia B: o dashboard move o card de domínio ao vivo (MAIN MOVE-DOMAIN)
         const group = resolveGroup({ deviceProfile: toProfile, identifier }, profile, toDomain).group;
@@ -788,6 +802,197 @@ export class DeviceProfileTab {
       console.warn('[DeviceProfileTab] RFC-0243: could not resolve the destination group:', e);
       return null;
     }
+  }
+
+  // --------------------------------------------------------------------------
+  // RFC-0243 fatia C (AC-14) — deviceProfile combobox + destination preview
+  // --------------------------------------------------------------------------
+
+  /** Active classification profile of the dashboard: config → MAIN (`MyIOUtils`) → library active one. */
+  private classificationProfile(): DeviceClassificationProfile | null {
+    if (this.config.classificationProfile !== undefined) return this.config.classificationProfile;
+    try {
+      const fromMain = (window as unknown as { MyIOUtils?: { deviceClassificationProfile?: unknown } }).MyIOUtils
+        ?.deviceClassificationProfile as DeviceClassificationProfile | undefined;
+      if (fromMain && typeof fromMain === 'object' && fromMain.domains?.energy) return fromMain;
+    } catch {
+      // sem window (testes/SSR)
+    }
+    try {
+      return getActiveProfile() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Domain of the device as it is now (profile rule, else the opener's domain). */
+  private currentProfileDomain(): string {
+    return settingsProfileDomain(String(this.attrValue('deviceProfile') ?? '').trim()) || this.config.domain || 'energy';
+  }
+
+  private observedFor(domain: string): ObservedDeviceProfile[] {
+    let list = this.observedCache.get(domain);
+    if (!list) {
+      list = resolveObservedDeviceProfiles(domain, this.config.observedProfilesResolver);
+      this.observedCache.set(domain, list);
+    }
+    return list;
+  }
+
+  /** Where the card goes with `value` — same rules as the dashboard, target domain's rules. */
+  private profilePreview(value: string): DeviceProfileDestination {
+    const currentDomain = this.currentProfileDomain();
+    const target = settingsProfileDomain(value) || currentDomain;
+    return previewDeviceProfileDestination({
+      value,
+      item: { identifier: String(this.attrValue('identifier') ?? '') },
+      currentDomain,
+      customerProfile: this.classificationProfile(),
+      observedProfiles: this.observedFor(target),
+    });
+  }
+
+  /**
+   * ✏️ of `deviceProfile`: accessible combobox (free text allowed) with suggestions from the
+   * active rules + observed profiles and the destination of each one, plus a live preview of the
+   * typed value. ↑/↓ move, Enter picks (or saves when the list is closed), Esc closes the list.
+   */
+  private beginProfileCombobox(row: HTMLElement, wrap: HTMLElement): void {
+    const current = String(this.attrValue('deviceProfile') ?? '').trim();
+    const domain = this.currentProfileDomain();
+    const listId = `dpt-dp-list-${++comboSeq}`;
+    const previewId = `${listId}-preview`;
+    wrap.innerHTML = this.editorHtml(
+      `<span class="dpt-combo">
+        <input class="dpt-input dpt-combo-input" data-edit type="text" role="combobox" aria-autocomplete="list"
+          aria-haspopup="listbox" aria-expanded="false" aria-controls="${listId}" aria-describedby="${previewId}"
+          aria-label="Device Profile" autocomplete="off" spellcheck="false" value="${this.esc(current)}" />
+        <ul class="dpt-combo-list" id="${listId}" role="listbox" aria-label="Sugestões de Device Profile" hidden></ul>
+      </span>`
+    );
+    row.parentElement?.querySelector(`[data-preview-for="deviceProfile"]`)?.remove();
+    row.insertAdjacentHTML(
+      'afterend',
+      `<div class="dpt-row-notice dpt-combo-preview" id="${previewId}" data-preview-for="deviceProfile" data-testid="dpt-profile-preview" role="status" aria-live="polite"></div>`
+    );
+
+    const input = wrap.querySelector('input[data-edit]') as HTMLInputElement;
+    const list = wrap.querySelector('ul[role="listbox"]') as HTMLUListElement;
+    const preview = row.nextElementSibling as HTMLElement;
+    if (!input || !list || !preview) return;
+
+    let options: string[] = [];
+    let active = -1;
+    let dirty = false; // before typing, every suggestion is listed (the input holds the current value)
+
+    const updatePreview = (): void => {
+      const value = input.value.trim();
+      const p = this.profilePreview(value);
+      preview.className = `dpt-row-notice dpt-row-notice--${p.tone} dpt-combo-preview`;
+      preview.dataset.unknown = String(p.unknown);
+      preview.textContent = `Destino ao salvar: ${value || '(vazio)'} → ${p.text}`;
+    };
+    const setActive = (i: number): void => {
+      active = i;
+      list.querySelectorAll<HTMLElement>('[role="option"]').forEach((el, idx) => {
+        el.setAttribute('aria-selected', String(idx === i));
+        el.classList.toggle('dpt-combo-opt--active', idx === i);
+        if (idx === i) el.scrollIntoView?.({ block: 'nearest' });
+      });
+      if (i >= 0) input.setAttribute('aria-activedescendant', `${listId}-opt-${i}`);
+      else input.removeAttribute('aria-activedescendant');
+    };
+    const close = (): void => {
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      setActive(-1);
+    };
+    const open = (): void => {
+      const suggestions = getDeviceProfileSuggestions({
+        domain,
+        customerProfile: this.classificationProfile(),
+        observedProfiles: this.observedFor(domain),
+        query: dirty ? input.value : '',
+        limit: PROFILE_SUGGESTIONS_LIMIT,
+      });
+      options = suggestions.map((s) => s.value);
+      if (options.length === 0) {
+        list.innerHTML = '';
+        close();
+        return;
+      }
+      list.innerHTML = suggestions
+        .map((s, i) => {
+          const p = this.profilePreview(s.value);
+          const tags = [
+            s.value.toUpperCase() === current.toUpperCase() ? 'atual' : '',
+            s.observed ? `${s.count} no painel` : '',
+            s.ruleBacked ? 'regra' : '',
+          ].filter(Boolean);
+          return `<li role="option" id="${listId}-opt-${i}" class="dpt-combo-opt" data-index="${i}" aria-selected="false">
+            <span class="dpt-combo-val">${this.esc(s.value)}</span>
+            <span class="dpt-combo-dest dpt-combo-dest--${p.tone}">→ ${this.esc(p.text)}</span>
+            ${tags.length ? `<span class="dpt-combo-tags">${this.esc(tags.join(' · '))}</span>` : ''}
+          </li>`;
+        })
+        .join('');
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      setActive(-1);
+    };
+    const choose = (i: number): void => {
+      if (i < 0 || i >= options.length) return;
+      input.value = options[i];
+      dirty = true;
+      close();
+      updatePreview();
+      input.focus();
+    };
+
+    input.addEventListener('input', () => {
+      dirty = true;
+      updatePreview();
+      open();
+    });
+    input.addEventListener('keydown', (ev: KeyboardEvent) => {
+      const isOpen = !list.hidden;
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (!isOpen) open();
+        if (options.length) setActive(Math.min(active + 1, options.length - 1));
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (!isOpen) {
+          open();
+          if (options.length) setActive(options.length - 1);
+        } else if (options.length) setActive(Math.max(active - 1, 0));
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (isOpen && active >= 0) choose(active);
+        else (row.querySelector('button[data-action="save"]') as HTMLButtonElement | null)?.click();
+      } else if (ev.key === 'Escape') {
+        if (isOpen) {
+          // only closes the list — the Settings modal stays open
+          ev.preventDefault();
+          ev.stopPropagation();
+          close();
+        }
+      } else if (ev.key === 'Tab') {
+        close();
+      }
+    });
+    input.addEventListener('blur', () => close());
+    // mousedown keeps the focus on the input (no blur before the click)
+    list.addEventListener('mousedown', (ev) => ev.preventDefault());
+    list.addEventListener('click', (ev) => {
+      const li = (ev.target as HTMLElement).closest('[role="option"]') as HTMLElement | null;
+      if (li) choose(Number(li.dataset.index));
+    });
+
+    updatePreview();
+    input.focus();
+    input.select();
+    open();
   }
 
   /** Inline error on the row; `openMessageDialog` when the row is not on screen. */
@@ -1105,6 +1310,9 @@ export class DeviceProfileTab {
             .join('')}
         </select>`,
       );
+    } else if (field === 'deviceProfile' && kind === 'attr-text') {
+      // RFC-0243 C (AC-14): combobox with the destination preview
+      this.beginProfileCombobox(row, wrap);
     } else {
       const currentValue =
         kind === 'entity-label' ? this.entity?.label || '' : (this.attrValue(field) as string | undefined) || '';
@@ -1282,6 +1490,27 @@ export class DeviceProfileTab {
       .dpt-row-notice--info { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
       .dpt-row-notice--warn { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
       .dpt-row-notice--error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+      .dpt-combo { position: relative; display: inline-flex; }
+      .dpt-combo-input { width: 220px; font-family: inherit; }
+      .dpt-combo-input:focus { outline: 2px solid #c4b5fd; outline-offset: 1px; border-color: #7c3aed; }
+      .dpt-combo-list {
+        position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; margin: 0; padding: 4px;
+        list-style: none; width: 340px; max-height: 240px; overflow-y: auto; background: #fff;
+        border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 24px rgba(17, 24, 39, 0.14);
+        font-family: inherit; text-align: left;
+      }
+      .dpt-combo-list[hidden] { display: none; }
+      .dpt-combo-opt {
+        display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 8px;
+        border-radius: 6px; cursor: pointer; font-size: 12px;
+      }
+      .dpt-combo-opt:hover, .dpt-combo-opt--active { background: #f5f3ff; }
+      .dpt-combo-opt--active { box-shadow: inset 2px 0 0 #7c3aed; }
+      .dpt-combo-val { font-weight: 700; color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .dpt-combo-dest { color: #4b5563; }
+      .dpt-combo-dest--warn { color: #b45309; }
+      .dpt-combo-tags { flex-basis: 100%; color: #9ca3af; font-size: 11px; }
+      .dpt-combo-preview { margin-top: 0; }
     `;
     document.head.appendChild(style);
   }

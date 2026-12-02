@@ -30,6 +30,7 @@ type Api = {
   _settingsLiveDispose: () => void;
   _settingsLive: { overrides: Map<string, Map<string, Map<string, unknown>>>; handlers: unknown };
   _settingsFindDevicesByIdentifier: (rows: unknown, identifier: string, aliases: Record<string, string>) => any[];
+  _settingsObservedDeviceProfiles: (rows: unknown, domain: string | undefined, aliases: Record<string, string>) => any[];
 };
 
 type Publication = { domain: string; pKey: string; items: any[] };
@@ -43,7 +44,7 @@ function evaluate(): Api {
   const api = new Function(
     'window',
     'LogHelper',
-    `${extractBlock()}\nreturn { _applySettingsOverrides, _settingsCaptureContext, _settingsLiveBind, _settingsLiveDispose, _settingsLive, _settingsFindDevicesByIdentifier };`
+    `${extractBlock()}\nreturn { _applySettingsOverrides, _settingsCaptureContext, _settingsLiveBind, _settingsLiveDispose, _settingsLive, _settingsFindDevicesByIdentifier, _settingsObservedDeviceProfiles };`
   )(window, LogHelper) as Api;
   evaluations.push(api);
   return api;
@@ -580,6 +581,61 @@ describe('RFC-0243 A2 MAIN — findDevicesByIdentifier', () => {
     const ids = api._settingsFindDevicesByIdentifier(ctxData, 'LOJA-101', ALIASES).map((d) => d.tbId);
     expect(ids).not.toContain('tb-3f2');
     expect(api._settingsFindDevicesByIdentifier(ctxData, 'LOJA-102', ALIASES).map((d) => d.tbId)).toEqual(['tb-3f2']);
+  });
+});
+
+// ─── Fatia C — perfis observados (combobox de deviceProfile, AC-14) ─────────────
+describe('RFC-0243 C MAIN — getObservedDeviceProfiles', () => {
+  const ctxData = [
+    ...rowsOf('All3Fs', 'tb-a', '3F-1', 'Loja 1', { deviceProfile: '3F_MEDIDOR' }),
+    ...rowsOf('All3Fs', 'tb-b', '3F-2', 'Loja 2', { deviceProfile: '3f_medidor ' }),
+    ...rowsOf('All3Fs', 'tb-c', 'ELV-1', 'Elevador 1', { deviceProfile: 'ELEVADOR' }),
+    ...rowsOf('All3Fs', 'tb-d', 'X-1', 'Sem perfil', { deviceProfile: '' }),
+    ...rowsOf('AllHidrosDevices', 'tb-h', 'HID-1', 'Água 1', { deviceProfile: 'HIDROMETRO' }),
+    ...rowsOf('Shopping', 'asset-1', 'Bloco A', 'Bloco A', { deviceProfile: 'IGNORAR' }, 'ASSET'),
+  ];
+
+  it('perfis do domínio pedido, sem repetição (case-insensitive), mais usados primeiro; sem domínio → todos', () => {
+    const api = evaluate();
+    delete (window as any).MyIOOrchestratorData;
+    expect(api._settingsObservedDeviceProfiles(ctxData, 'energy', ALIASES)).toEqual([
+      { profile: '3F_MEDIDOR', count: 2 },
+      { profile: 'ELEVADOR', count: 1 },
+    ]);
+    expect(api._settingsObservedDeviceProfiles(ctxData, 'water', ALIASES)).toEqual([{ profile: 'HIDROMETRO', count: 1 }]);
+    expect(api._settingsObservedDeviceProfiles(ctxData, undefined, ALIASES).map((p) => p.profile)).toEqual([
+      '3F_MEDIDOR',
+      'ELEVADOR',
+      'HIDROMETRO',
+    ]);
+  });
+
+  it('complementa com os itens hidratados; nada disponível → []', () => {
+    const api = evaluate();
+    seed([{ id: 'tb-z', tbId: 'tb-z', deviceProfile: 'CHILLER' }]);
+    expect(api._settingsObservedDeviceProfiles([], 'energy', ALIASES)).toEqual([{ profile: 'CHILLER', count: 1 }]);
+    delete (window as any).MyIOOrchestratorData;
+    expect(api._settingsObservedDeviceProfiles(undefined, 'energy', ALIASES)).toEqual([]);
+  });
+
+  it('o overlay vence: perfil trocado agora já conta com o valor novo', () => {
+    const api = evaluate();
+    wire(api);
+    seed([]);
+    dispatch({
+      domain: 'energy',
+      dashboardCustomerId: CUST,
+      entities: [{ deviceId: 'tb-c', changes: { deviceProfile: { from: 'ELEVADOR', to: 'ESCADA_ROLANTE' } } }],
+    });
+    const energy = api._settingsObservedDeviceProfiles(ctxData, 'energy', ALIASES).map((p) => p.profile);
+    expect(energy).toContain('ESCADA_ROLANTE');
+    expect(energy).not.toContain('ELEVADOR');
+  });
+
+  it('exposto no MyIOOrchestrator sobre o ctx.data + ALLOWED_ALIASES_BY_DOMAIN, degradando para []', () => {
+    expect(MAIN_SRC).toMatch(
+      /getObservedDeviceProfiles: \(domain\) => \{[\s\S]*?_settingsObservedDeviceProfiles\(self\?\.ctx\?\.data, domain, ALLOWED_ALIASES_BY_DOMAIN\)[\s\S]*?return \[\];/
+    );
   });
 });
 
