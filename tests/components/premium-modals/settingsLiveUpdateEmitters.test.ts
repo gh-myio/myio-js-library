@@ -485,4 +485,34 @@ describe('ExclusionGroupsTab / AnnotationsTab', () => {
     expect(doc).toMatchObject({ schemaVersion: '1.0.0', deviceId: 'dev-1', annotations: [{ id: 'a1' }] });
     window.removeEventListener('myio:annotation-changed', legacy);
   });
+
+  it('anotações GCDR `system` nunca saem da aba: nem no onAnnotationChange nem no evento (§3.6)', async () => {
+    const fetchMock = vi.fn(async () => json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    const onAnnotationChange = vi.fn();
+    const tab = new AnnotationsTab({
+      container: document.createElement('div'),
+      deviceId: 'dev-1',
+      jwtToken: 'jwt',
+      tbBaseUrl: 'https://tb.test',
+      currentUser: { id: 'u1', email: 'a@b.c', name: 'A' } as any,
+      permissions: {} as any,
+      domain: 'energy',
+      onAnnotationChange,
+    });
+    (tab as any).annotations = [
+      { id: 'tb-1', text: 'nota TB', status: 'created' },
+      { id: 'sys-1', text: 'Etiqueta alterada de A para B', type: 'system', status: 'created' },
+    ];
+    (tab as any).gcdrReadOnlyIds = new Set(['sys-1']);
+    await expect((tab as any).saveAnnotations()).resolves.toBe(true);
+
+    const persisted = JSON.parse(String((fetchMock.mock.calls[0] as any[])[1].body)).log_annotations.annotations;
+    expect(persisted.map((a: any) => a.id)).toEqual(['tb-1']);
+    expect(onAnnotationChange).toHaveBeenCalledTimes(1);
+    expect(onAnnotationChange.mock.calls[0][0].map((a: any) => a.id)).toEqual(['tb-1']);
+    expect(events[0].entities[0].changes.log_annotations.to.annotations.map((a: any) => a.id)).toEqual(['tb-1']);
+    // a aba continua listando a anotação `system` (somente leitura)
+    expect((tab as any).annotations.map((a: any) => a.id)).toEqual(['tb-1', 'sys-1']);
+  });
 });
