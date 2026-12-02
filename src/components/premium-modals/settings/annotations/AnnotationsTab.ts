@@ -4048,7 +4048,9 @@ export class AnnotationsTab {
         return false;
       }
 
-      this.onAnnotationChange?.(this.annotations);
+      // ED-1413 / RFC-0243 §3.6: the callback gets the TB-only list (the persisted one) —
+      // GCDR `system` annotations never reach the v5 cards.
+      this.onAnnotationChange?.(data.annotations);
 
       // RFC-0203 / AC-52: notify global listeners (HeaderAnnotationsPanel,
       // AnnotationServiceOrchestrator) that this device's annotations changed.

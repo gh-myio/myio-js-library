@@ -365,6 +365,28 @@ describe('DeviceProfileTab — evento por ✔️ + UX (AC-3/4/10/12)', () => {
     );
   });
 
+  it('aviso de domínio usa a regra da MAIN: CISTERNA é água, SOLENOIDE/SENSOR_TEMP seguem em energia', async () => {
+    const a = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+    await a.edit('deviceProfile', 'CISTERNA');
+    await tick();
+    await tick();
+    expect(a.container.querySelector('[data-notice-for="deviceProfile"]')!.textContent).toBe(
+      'Perfil de Água. A mudança de domínio aparece após recarregar a página'
+    );
+
+    for (const profile of ['SOLENOIDE', 'SENSOR_TEMP']) {
+      document.body.innerHTML = '';
+      const b = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+      await b.edit('deviceProfile', profile);
+      await tick();
+      await tick();
+      // a MAIN aplica como PATCH dentro de energia: o modal não pode mandar recarregar
+      expect(b.container.querySelector('[data-notice-for="deviceProfile"]')?.textContent ?? '').not.toMatch(
+        /recarregar/
+      );
+    }
+  });
+
   it('deviceProfile ausente → "— (não definido)" em âmbar com tooltip; ✏️ cria o atributo', async () => {
     const { container, fetchMock, edit } = await open([]);
     const view = container.querySelector('[data-testid="dpt-profile-undefined"]') as HTMLElement;
@@ -484,5 +506,35 @@ describe('ExclusionGroupsTab / AnnotationsTab', () => {
     const doc = events[0].entities[0].changes.log_annotations.to;
     expect(doc).toMatchObject({ schemaVersion: '1.0.0', deviceId: 'dev-1', annotations: [{ id: 'a1' }] });
     window.removeEventListener('myio:annotation-changed', legacy);
+  });
+
+  it('anotações GCDR `system` nunca saem da aba: nem no onAnnotationChange nem no evento (§3.6)', async () => {
+    const fetchMock = vi.fn(async () => json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    const onAnnotationChange = vi.fn();
+    const tab = new AnnotationsTab({
+      container: document.createElement('div'),
+      deviceId: 'dev-1',
+      jwtToken: 'jwt',
+      tbBaseUrl: 'https://tb.test',
+      currentUser: { id: 'u1', email: 'a@b.c', name: 'A' } as any,
+      permissions: {} as any,
+      domain: 'energy',
+      onAnnotationChange,
+    });
+    (tab as any).annotations = [
+      { id: 'tb-1', text: 'nota TB', status: 'created' },
+      { id: 'sys-1', text: 'Etiqueta alterada de A para B', type: 'system', status: 'created' },
+    ];
+    (tab as any).gcdrReadOnlyIds = new Set(['sys-1']);
+    await expect((tab as any).saveAnnotations()).resolves.toBe(true);
+
+    const persisted = JSON.parse(String((fetchMock.mock.calls[0] as any[])[1].body)).log_annotations.annotations;
+    expect(persisted.map((a: any) => a.id)).toEqual(['tb-1']);
+    expect(onAnnotationChange).toHaveBeenCalledTimes(1);
+    expect(onAnnotationChange.mock.calls[0][0].map((a: any) => a.id)).toEqual(['tb-1']);
+    expect(events[0].entities[0].changes.log_annotations.to.annotations.map((a: any) => a.id)).toEqual(['tb-1']);
+    // a aba continua listando a anotação `system` (somente leitura)
+    expect((tab as any).annotations.map((a: any) => a.id)).toEqual(['tb-1', 'sys-1']);
   });
 });

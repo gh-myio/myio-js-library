@@ -173,6 +173,26 @@ export function hasFieldChanges(changes: Partial<DeviceFieldChanges> | undefined
   );
 }
 
+/**
+ * Domain a `deviceProfile` belongs to, with the SAME rule MAIN_VIEW v-5.2.0 applies
+ * (`createOrchestratorItem` / `_settingsProfileDomain`): the modal's "cross-domain"
+ * notice must match what the consumer does, or it announces a move that never happens
+ * (e.g. CISTERNA is water for MAIN but energy for `getDomainFromProfile`).
+ * Returns null for an empty profile.
+ */
+export function settingsProfileDomain(profile: unknown): DeviceSettingsDomain | null {
+  const p = String(profile ?? '').trim().toLowerCase();
+  if (!p) return null;
+  const isWater =
+    p.includes('hidrometro') ||
+    p.includes('water') ||
+    p.includes('tank') ||
+    ((p.includes('cisterna') || p.includes('caixa')) && !p.includes('bomba'));
+  if (isWater) return 'water';
+  if (p.includes('termostato') || p.includes('temperature')) return 'temperature';
+  return 'energy';
+}
+
 /** TB customer of the dashboard: explicit param, else the MAIN bridge (`MyIOUtils.customerTB_ID`). */
 export function resolveDashboardCustomerId(explicit?: string | null): string | undefined {
   if (explicit) return explicit;

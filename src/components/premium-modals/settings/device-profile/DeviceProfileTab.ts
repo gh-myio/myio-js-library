@@ -30,6 +30,7 @@ import {
   addFieldChange,
   emitDeviceSettingsChanged,
   resolveDashboardCustomerId,
+  settingsProfileDomain,
   type DeviceFieldChanges,
 } from '../deviceSettingsEvents';
 import {
@@ -38,7 +39,6 @@ import {
   resolveGroup,
   type ClassificationDomain,
 } from '../../../../utils/devices/deviceClassificationProfile';
-import { getDomainFromProfile } from '../../../../utils/devices/deviceItem.js';
 
 export interface DeviceProfileTabConfig {
   container: HTMLElement;
@@ -558,8 +558,9 @@ export class DeviceProfileTab {
   private describeProfileMove(fromProfile: string, toProfile: string): RowNotice | null {
     try {
       const baseDomain = (this.config.domain || 'energy') as ClassificationDomain;
-      const fromDomain = (fromProfile ? getDomainFromProfile(fromProfile) : baseDomain) as ClassificationDomain;
-      const toDomain = (toProfile ? getDomainFromProfile(toProfile) : fromDomain) as ClassificationDomain;
+      // Same domain rule as MAIN_VIEW (settingsProfileDomain): the notice says what the dashboard does
+      const fromDomain = (settingsProfileDomain(fromProfile) || baseDomain) as ClassificationDomain;
+      const toDomain = (settingsProfileDomain(toProfile) || fromDomain) as ClassificationDomain;
       if (toProfile && toDomain !== fromDomain) {
         return {
           tone: 'warn',
