@@ -16,37 +16,37 @@
     "scope": "Tickets em aberto (status != Concluído). Inclui Tarefa, Subtarefa e Bug. Exclui Épicos e História/Story."
   },
   "summary": {
-    "sprintOpen": 76,
-    "backlogOpen": 572,
-    "total": 648
+    "sprintOpen": 79,
+    "backlogOpen": 573,
+    "total": 652
   },
   "aggregates": {
     "sprint": {
       "byStatus": {
         "PENDENTE": 9,
         "EM REVISÃO": 5,
-        "Itens Novos": 58,
+        "Itens Novos": 61,
         "Em Andamento": 4
       },
       "byType": {
-        "Tarefa": 69,
+        "Tarefa": 72,
         "Bug": 7
       },
       "byPriority": {
-        "Medium": 53,
+        "Medium": 56,
         "Highest": 12,
         "Low": 2,
         "High": 9
       },
       "byAssignee": {
         "Letícia Camargo": 7,
-        "Rodrigo Lago": 48,
+        "Rodrigo Lago": 51,
         "Victor Hugo da Silva": 19,
         "Luiz Guilherme Martinho Sampaio Ito": 1,
         "Leandro Gadioli Rodrigues": 1
       },
       "byGroup": {
-        "GCDR / Plataforma": 33,
+        "GCDR / Plataforma": 36,
         "Relatórios / Dashboard": 25,
         "Souza Aguiar": 2,
         "Shopping da Ilha / SDI": 2,
@@ -60,25 +60,25 @@
     },
     "backlog": {
       "byStatus": {
-        "Itens Novos": 170,
+        "Itens Novos": 171,
         "EM REVISÃO": 9,
         "PENDENTE": 391,
         "Em Andamento": 2
       },
       "byType": {
-        "Tarefa": 443,
+        "Tarefa": 444,
         "Subtarefa": 87,
         "Bug": 42
       },
       "byPriority": {
         "High": 23,
-        "Medium": 531,
+        "Medium": 532,
         "Low": 11,
         "Lowest": 5,
         "Highest": 2
       },
       "byAssignee": {
-        "Rodrigo Lago": 108,
+        "Rodrigo Lago": 109,
         "Letícia Camargo": 29,
         "Luiz Guilherme Martinho Sampaio Ito": 385,
         "Leticia Saraiva": 5,
@@ -88,7 +88,7 @@
       "byGroup": {
         "Souza Aguiar": 3,
         "Relatórios / Dashboard": 7,
-        "GCDR / Plataforma": 112,
+        "GCDR / Plataforma": 113,
         "Raiz Educação": 2,
         "Central / Firmware / HW": 389,
         "Contagem": 2,
@@ -1087,6 +1087,45 @@
     {
       "key": "ED-1442",
       "summary": "Financeiro fase 3 — pagamentos BS2 (código de barras/linha digitável, TED/TEF), agendamento e aprovações",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1443",
+      "summary": "App de campo: OS \"Reconfiguração de Rede\" (dados da rede mesh do device) com as 5 etapas via ESP32",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1445",
+      "summary": "GCDR — novo tipo de OS \"Reconfiguração de Rede\" (RECONFIGURACAO_REDE): origem→destino por device, aplicar no cadastro",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1444",
+      "summary": "GCDR: anotações de sistema criadas por clientes (app de campo) + backfill das anotações automáticas existentes",
       "type": "Tarefa",
       "sub": false,
       "status": "Itens Novos",
@@ -8534,6 +8573,19 @@
       "updated": "2026-12-01",
       "group": "Campinas",
       "kind": "unit"
+    },
+    {
+      "key": "ED-1446",
+      "summary": "Financeiro — webhooks de saída do GCDR para o Lovable (eventos em tempo real, assinados com HMAC)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
     }
   ]
 }

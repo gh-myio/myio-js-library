@@ -694,7 +694,7 @@
       "end": "2026-09-21",
       "complete": "",
       "state": "future",
-      "scope": 118,
+      "scope": 121,
       "done": 42,
       "burndown": [
         {
@@ -794,7 +794,7 @@
         },
         {
           "date": "2026-12-01",
-          "remaining": 76,
+          "remaining": 79,
           "ideal": 0
         }
       ],
