@@ -37,6 +37,10 @@ const REQUEST_TIMEOUT_MS = 10000;
 export const LABEL_CHANGE_RETRY_WARNING =
   'Etiqueta salva, mas o registro no histórico falhou — tentaremos de novo';
 export const LABEL_CHANGE_FATAL_WARNING = 'Etiqueta salva, mas o registro no histórico falhou.';
+/** RFC-0243 A2: same warnings for an identifier (LUC) change. */
+export const IDENTIFIER_CHANGE_RETRY_WARNING =
+  'LUC salvo, mas o registro no histórico falhou — tentaremos de novo';
+export const IDENTIFIER_CHANGE_FATAL_WARNING = 'LUC salvo, mas o registro no histórico falhou.';
 
 export interface DeviceFieldChange {
   field: string;
@@ -48,8 +52,16 @@ export interface DeviceFieldChange {
 export interface DeviceChangeBody {
   changeId: string;
   source: string;
+  /** ISO 8601 — required by GCDR's `RecordDeviceChangesSchema` (when the change was saved in TB). */
+  occurredAt?: string;
   changes: DeviceFieldChange[];
   changedBy?: ChangeAuthor;
+  /**
+   * RFC-0243 A2: shared by the entries of one "atualizar todos" (identifier written on
+   * every sensor of the space). Optional — GCDR accepts it with ED-1457; until then its
+   * zod schema strips unknown keys, so sending it is harmless.
+   */
+  batchId?: string;
 }
 
 export interface DeviceChangeEntry {
@@ -204,6 +216,92 @@ export function buildLabelChangeEntry(input: {
   };
 }
 
+/**
+ * RFC-0243 A2: identifier (LUC) change — `changes: [{ field: 'identifier', from, to }]`.
+ * "Atualizar todos" builds one entry per written device (own `changeId`) with a shared `batchId`.
+ */
+export function buildIdentifierChangeEntry(input: {
+  gcdrDeviceId: string;
+  tbDeviceId?: string;
+  from: string;
+  to: string;
+  changedBy?: ChangeAuthor;
+  scope?: string;
+  batchId?: string;
+  now?: () => number;
+}): DeviceChangeEntry {
+  const changeId = newChangeId();
+  return {
+    changeId,
+    gcdrDeviceId: input.gcdrDeviceId,
+    tbDeviceId: input.tbDeviceId,
+    scope: input.scope || undefined,
+    createdAt: new Date((input.now ?? Date.now)()).toISOString(),
+    attempts: 0,
+    body: {
+      changeId,
+      source: DEVICE_CHANGE_SOURCE,
+      changes: [{ field: 'identifier', from: input.from, to: input.to }],
+      ...(input.changedBy ? { changedBy: input.changedBy } : {}),
+      ...(input.batchId ? { batchId: input.batchId } : {}),
+    },
+  };
+}
+
+/** One device whose identifier reached ThingsBoard (RFC-0243 A2). */
+export interface IdentifierChangeTarget {
+  tbDeviceId: string;
+  /** Absent → not recorded in GCDR (console.warn, like ED-1413). */
+  gcdrDeviceId?: string | null;
+  /** The device's identifier before the write. */
+  from: string;
+  label?: string;
+}
+
+/**
+ * RFC-0243 A2: records the identifier change of every WRITTEN device through the ED-1413
+ * queue — "apenas este" = the open device only; "todos" = one entry per written device,
+ * same `batchId`. Devices without `gcdrDeviceId` are skipped with a warning. Never throws.
+ * @returns the entries handed to the queue.
+ */
+export function recordIdentifierChanges(
+  input: {
+    targets: IdentifierChangeTarget[];
+    to: string;
+    changedBy?: ChangeAuthor;
+    batchId?: string;
+  },
+  deps: DeviceChangesDeps = {}
+): DeviceChangeEntry[] {
+  const entries: DeviceChangeEntry[] = [];
+  for (const t of input.targets) {
+    const gcdrDeviceId = String(t.gcdrDeviceId || '').trim();
+    if (!gcdrDeviceId) {
+      (deps.logger ?? console).warn(
+        '[DeviceChanges] RFC-0243: device sem gcdrDeviceId — troca de LUC salva só no ThingsBoard (sem registro no GCDR)',
+        { tbDeviceId: t.tbDeviceId, label: t.label, from: t.from, to: input.to }
+      );
+      continue;
+    }
+    const entry = buildIdentifierChangeEntry({
+      gcdrDeviceId,
+      tbDeviceId: t.tbDeviceId,
+      from: t.from,
+      to: input.to,
+      changedBy: input.changedBy,
+      scope: deps.scope,
+      batchId: input.batchId,
+      now: deps.now,
+    });
+    entries.push(entry);
+    void recordDeviceChange(entry, deps, {
+      retry: IDENTIFIER_CHANGE_RETRY_WARNING,
+      fatal: IDENTIFIER_CHANGE_FATAL_WARNING,
+    }).catch((error) => (deps.logger ?? console).error('[DeviceChanges] RFC-0243: falha ao registrar LUC:', error));
+  }
+  return entries;
+}
+
 /** One POST to G-2, classified. Never throws. */
 export async function postDeviceChange(
   entry: DeviceChangeEntry,
@@ -221,7 +319,9 @@ export async function postDeviceChange(
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: { ...api.headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry.body),
+      // GCDR's RecordDeviceChangesSchema requires `occurredAt`; entries queued before it was
+      // sent get it from `createdAt` (the moment ThingsBoard saved the change).
+      body: JSON.stringify({ occurredAt: entry.createdAt, ...entry.body }),
       signal: controller?.signal,
     });
     // 409: this changeId was already recorded — the change is in GCDR.
