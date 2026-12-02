@@ -8177,6 +8177,100 @@ function _settingsLiveDispose() {
   _settingsLive.contextRev += 1;
 }
 
+/**
+ * RFC-0243 §3.6 (fatia A2) — `MyIOOrchestrator.findDevicesByIdentifier(identifier)`.
+ * Devices DESTE painel com o mesmo identifier (LUC), sem diferenciar maiúsculas/espaços, em
+ * TODOS os aliases do datasource da MAIN (energia, água, temperatura), hidratados ou não.
+ * Fonte: as linhas cruas do `ctx.data` (dataKey `identifier`). Complemento: os itens já
+ * hidratados (`MyIOOrchestratorData[*].allItems`) para um device cujo alias não traz o
+ * dataKey `identifier`. O overlay de settings vence (um LUC trocado agora já vale aqui).
+ * Sem linhas nem cache → []. O modal (lib `findSpaceSiblings`) exclui o device aberto.
+ * @param {Array} rows - self.ctx.data
+ * @param {string} identifier
+ * @param {Object} aliasesByDomain - { energy: 'all3fs', ... } (ALLOWED_ALIASES_BY_DOMAIN)
+ * @returns {Array<{tbId, name, label, deviceProfile, domain, identifier, gcdrDeviceId}>}
+ */
+function _settingsFindDevicesByIdentifier(rows, identifier, aliasesByDomain) {
+  const wanted = String(identifier ?? '')
+    .trim()
+    .toLowerCase();
+  if (!wanted) return [];
+  const domainByAlias = {};
+  for (const [domain, alias] of Object.entries(aliasesByDomain || {})) {
+    domainByAlias[String(alias).toLowerCase()] = domain;
+  }
+
+  const byId = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const ds = row?.datasource;
+    const tbId = ds?.entityId?.id || ds?.entityId;
+    if (!tbId || typeof tbId !== 'string') continue;
+    if (ds.entityType && ds.entityType !== 'DEVICE') continue;
+    let entry = byId.get(tbId);
+    if (!entry) {
+      const alias = String(ds.aliasName || ds.name || '').toLowerCase();
+      entry = {
+        tbId,
+        name: ds.entityName || '',
+        label: ds.entityLabel || ds.entityName || '',
+        domain: domainByAlias[alias] || null,
+      };
+      byId.set(tbId, entry);
+    }
+    const key = String(row?.dataKey?.name || '').toLowerCase();
+    const val = row?.data?.[0]?.[1] ?? null;
+    if (key === 'identifier') entry.identifier = val;
+    else if (key === 'deviceprofile') entry.deviceProfile = val;
+    else if (key === 'gcdrdeviceid') entry.gcdrDeviceId = val;
+    else if (key === 'label' && val && String(val).trim() !== '') entry.label = val;
+  }
+
+  // Complemento: alias sem o dataKey `identifier` → item já hidratado
+  for (const domain of SETTINGS_LIVE_DOMAINS) {
+    const cached = window.MyIOOrchestratorData?.[domain];
+    const list = cached?.allItems || cached?.items;
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const tbId = _settingsItemKey(item);
+      if (!tbId) continue;
+      const entry = byId.get(tbId) || { tbId, name: item.entityName || item.name || '', label: '', domain };
+      if (entry.identifier === undefined || entry.identifier === null || entry.identifier === '') {
+        entry.identifier = item.identifier;
+      }
+      if (!entry.deviceProfile) entry.deviceProfile = item.deviceProfile;
+      if (!entry.gcdrDeviceId) entry.gcdrDeviceId = item.gcdrDeviceId;
+      if (!entry.label) entry.label = item.label || item.entityLabel || '';
+      if (!entry.domain) entry.domain = domain;
+      byId.set(tbId, entry);
+    }
+  }
+
+  // Overlay de settings (troca de LUC/etiqueta ainda não ecoada pelo TB)
+  const overrides = _settingsCustomerOverrides(_settingsCurrentCustomer(), false);
+  const out = [];
+  for (const entry of byId.values()) {
+    const ov = overrides?.get(entry.tbId);
+    const current = ov?.get('identifier') ? ov.get('identifier').value : entry.identifier;
+    if (
+      String(current ?? '')
+        .trim()
+        .toLowerCase() !== wanted
+    )
+      continue;
+    const deviceProfile = ov?.get('deviceProfile') ? ov.get('deviceProfile').value : entry.deviceProfile;
+    out.push({
+      tbId: entry.tbId,
+      name: entry.name || '',
+      label: (ov?.get('label') ? ov.get('label').value : entry.label) || entry.name || '',
+      deviceProfile: deviceProfile || null,
+      domain: entry.domain || _settingsProfileDomain(deviceProfile) || null,
+      identifier: current,
+      gcdrDeviceId: (ov?.get('gcdrDeviceId') ? ov.get('gcdrDeviceId').value : entry.gcdrDeviceId) || null,
+    });
+  }
+  return out;
+}
+
 /** O orquestrador liga a publicação (reemitLoadedDomains / hydrateDomain / requestSummary). */
 function _settingsLiveBind(hooks) {
   _settingsLive.hooks = hooks || null;
@@ -11993,6 +12087,17 @@ const MyIOOrchestrator = (() => {
     // water-only/temperature-only dashboards instead of hardcoding 'energy'.
     getFirstEnabledDomain: firstEnabledDomain,
     getCurrentPeriod: () => currentPeriod,
+    // RFC-0243 A2: sensores do espaço (mesmo LUC) deste painel — todas as linhas do
+    // datasource (todos os aliases), hidratados ou não. Usado pelo modal de Settings
+    // (lib `findSpaceSiblings`); lib antiga simplesmente não chama.
+    findDevicesByIdentifier: (identifier) => {
+      try {
+        return _settingsFindDevicesByIdentifier(self?.ctx?.data, identifier, ALLOWED_ALIASES_BY_DOMAIN);
+      } catch (err) {
+        LogHelper.warn('[Orchestrator] RFC-0243: findDevicesByIdentifier falhou:', err);
+        return [];
+      }
+    },
     getStats: () => ({
       totalRequests: metrics.totalRequests,
       inFlightCount: inFlight.size,
