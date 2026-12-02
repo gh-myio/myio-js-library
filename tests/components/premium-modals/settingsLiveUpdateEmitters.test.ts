@@ -365,6 +365,28 @@ describe('DeviceProfileTab — evento por ✔️ + UX (AC-3/4/10/12)', () => {
     );
   });
 
+  it('aviso de domínio usa a regra da MAIN: CISTERNA é água, SOLENOIDE/SENSOR_TEMP seguem em energia', async () => {
+    const a = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+    await a.edit('deviceProfile', 'CISTERNA');
+    await tick();
+    await tick();
+    expect(a.container.querySelector('[data-notice-for="deviceProfile"]')!.textContent).toBe(
+      'Perfil de Água. A mudança de domínio aparece após recarregar a página'
+    );
+
+    for (const profile of ['SOLENOIDE', 'SENSOR_TEMP']) {
+      document.body.innerHTML = '';
+      const b = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }]);
+      await b.edit('deviceProfile', profile);
+      await tick();
+      await tick();
+      // a MAIN aplica como PATCH dentro de energia: o modal não pode mandar recarregar
+      expect(b.container.querySelector('[data-notice-for="deviceProfile"]')?.textContent ?? '').not.toMatch(
+        /recarregar/
+      );
+    }
+  });
+
   it('deviceProfile ausente → "— (não definido)" em âmbar com tooltip; ✏️ cria o atributo', async () => {
     const { container, fetchMock, edit } = await open([]);
     const view = container.querySelector('[data-testid="dpt-profile-undefined"]') as HTMLElement;

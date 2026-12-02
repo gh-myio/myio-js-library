@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveGroup } from '../../src/utils/devices/deviceClassificationProfile';
+import { settingsProfileDomain } from '../../src/components/premium-modals/settings/deviceSettingsEvents';
 import { extractFunction, readControllerSource } from './helpers/extractControllerFunction';
 
 const MAIN_SRC = readControllerSource('MAIN_VIEW').replace(/\r\n/g, '\n');
@@ -487,6 +488,19 @@ describe('RFC-0243 MAIN — wiring no fonte', () => {
     const hydrate = extractFunction(MAIN_SRC, 'hydrateDomain');
     expect(hydrate).toMatch(/const settingsCtx = _settingsCaptureContext\(\)/);
     expect(hydrate.match(/\{ settingsCtx \}/g) || []).toHaveLength(3);
+  });
+
+  it('regra de domínio do perfil idêntica à da lib (aviso provisório do modal = comportamento da MAIN)', () => {
+    // eslint-disable-next-line no-new-func
+    const mainRule = new Function(
+      `${extractFunction(MAIN_SRC, '_settingsProfileDomain')}\nreturn _settingsProfileDomain;`
+    )() as (p: string) => string | null;
+    const profiles = [
+      '', '3F_MEDIDOR', 'ELEVADOR', 'ENTRADA', 'HIDROMETRO', 'HIDROMETRO_AREA_COMUM', 'CAIXA_DAGUA',
+      'TANK', 'CISTERNA', 'CISTERNA_ENTRADA', 'BOMBA_CISTERNA', 'BOMBA_CAG', 'SOLENOIDE',
+      'TERMOSTATO', 'TERMOSTATO_EXTERNAL', 'SENSOR_TEMP', '3F_MEDIDOR_ARQUIVADO',
+    ];
+    for (const p of profiles) expect([p, settingsProfileDomain(p)]).toEqual([p, mainRule(p)]);
   });
 
   it('LIB_SYMBOLS expõe o nome do evento aos widgets filhos', () => {
