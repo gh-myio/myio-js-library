@@ -4028,7 +4028,10 @@ export class AnnotationsTab {
         lastModified: new Date().toISOString(),
         lastModifiedBy: this.currentUser,
         // ED-1413: GCDR `system` annotations are display-only — never persisted in TB
-        annotations: this.annotations.filter((a) => !this.gcdrReadOnlyIds.has(a.id)),
+        // RFC-0243 B (AC-6): also by type — a `system` entry never reaches TB nor the v5 card
+        annotations: this.annotations.filter(
+          (a) => !this.gcdrReadOnlyIds.has(a.id) && (a as { type?: string }).type !== 'system'
+        ),
       };
 
       const response = await fetch(
