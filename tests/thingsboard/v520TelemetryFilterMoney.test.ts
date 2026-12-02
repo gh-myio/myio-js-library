@@ -5,7 +5,7 @@
  * getItemMoney / formatMoneyTotal / formatItemValue extraídos do MAIN_VIEW, com o estado
  * da valoração stubado e os helpers reais da lib (sumItemMoney, formatBRL, …).
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { extractFunction, readControllerSource } from './helpers/extractControllerFunction';
 import {
   buildMoneyCoverageMarkerHTML,
@@ -65,6 +65,8 @@ type TelemetryOpts = {
   money?: Record<string, Money>;
   /** valoração do período pronta (false = MAIN ainda calculando) */
   ready?: boolean;
+  /** ajusta o window do widget depois de montado (ex.: bridge sem um símbolo) */
+  tweakWin?: (win: any) => void;
 };
 
 /** window do widget: lib real + MAIN real (valoração stubada em byKey). */
@@ -78,8 +80,14 @@ function makeWin(opts: TelemetryOpts) {
       formatTemperatureWithSettings: fmtC,
     },
   };
+  // Bridge da MAIN (defineLibBridge / LIB_SYMBOLS): símbolo da lib lido ao vivo via MyIOUtils
+  Object.defineProperty(win.MyIOUtils, 'formatMoneyBRL', {
+    configurable: true,
+    get: () => win.MyIOLibrary?.formatMoneyBRL,
+  });
   const byKey = opts.ready === false ? null : new Map(Object.entries(opts.money || {}));
   Object.assign(win.MyIOUtils, makeMainMoney(win, opts.mode, byKey));
+  opts.tweakWin?.(win);
   return win;
 }
 
@@ -438,5 +446,50 @@ describe('ED-1405 — lista "Selecionar Lojas" (openFilterModal)', () => {
     );
     expect(rows['Loja W1']).toEqual(['10,00 m³', '28,57%', '10']); // 10 / 35
     for (const [value] of Object.values(rows)) expect(value).not.toContain('R$');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review #179: formatMoneyBRL pelo bridge MyIOUtils; média em R$ com 9 casas
+// ---------------------------------------------------------------------------
+describe('ED-1405 — formatMoneyBRL via bridge MyIOUtils e precisão da média', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a média em R$ usa MyIOUtils.formatMoneyBRL (bridge), não window.MyIOLibrary direto', () => {
+    const viaBridge = vi.fn((s: string) => `bridge:${formatBRL(s)}`);
+    const sb = makeTelemetry({
+      domain: 'energy',
+      mode: 'money',
+      money: STORES_MONEY,
+      tweakWin: (win) => Object.defineProperty(win.MyIOUtils, 'formatMoneyBRL', { configurable: true, value: viaBridge }),
+    });
+    expect(textOf(renderStats(sb, STORES), '.filter-stats-avg-val')).toBe('bridge:R$ 200,00');
+    expect(viaBridge).toHaveBeenCalled();
+  });
+
+  it('bridge sem formatMoneyBRL → físico (sem R$) + console.error', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sb = makeTelemetry({
+      domain: 'energy',
+      mode: 'money',
+      money: STORES_MONEY,
+      tweakWin: (win) =>
+        Object.defineProperty(win.MyIOUtils, 'formatMoneyBRL', { configurable: true, get: () => undefined }),
+    });
+    const out = renderStats(sb, STORES);
+    expect(out).not.toContain('R$');
+    expect(out).toBe(renderStats(makeTelemetry({ domain: 'energy', mode: 'physical' }), STORES));
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toContain('MyIOUtils.formatMoneyBRL indisponível');
+  });
+
+  it('média a ~4e-7 abaixo do meio centavo: 9 casas → R$ 12,34 (6 casas arredondariam para R$ 12,35)', () => {
+    const list = [dev('A', 10), dev('B', 20)];
+    const sb = makeTelemetry({
+      domain: 'energy',
+      mode: 'money',
+      money: { 'ING-A': complete('12.3449996'), 'ING-B': complete('12.3449996') },
+    });
+    expect(textOf(renderStats(sb, list), '.filter-stats-avg-val')).toBe('R$ 12,34');
   });
 });

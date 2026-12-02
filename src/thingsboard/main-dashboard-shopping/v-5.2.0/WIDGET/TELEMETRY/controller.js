@@ -5006,7 +5006,11 @@ let _filterRangeBase = null;
 // ou modo físico → físico sem marcador. Nunca uma média/participação em R$ parcial.
 function _filterValueBase(list) {
   const moneyTotal = _isMoneyMode() ? window.MyIOUtils.formatMoneyTotal?.(list || [], WIDGET_DOMAIN) : null;
-  const fmtBRL = window.MyIOLibrary?.formatMoneyBRL;
+  // Símbolo da lib pelo bridge da MAIN (LIB_SYMBOLS), não window.MyIOLibrary direto.
+  const fmtBRL = window.MyIOUtils.formatMoneyBRL;
+  if (moneyTotal?.complete && typeof fmtBRL !== 'function') {
+    console.error('[TELEMETRY] ED-1405: MyIOUtils.formatMoneyBRL indisponível — modal de filtro no físico');
+  }
   const money = !!moneyTotal?.complete && typeof fmtBRL === 'function';
   const valueOf = money
     ? (it) => Number(window.MyIOUtils.getItemMoney(it, WIDGET_DOMAIN)?.amount) || 0
@@ -5016,8 +5020,10 @@ function _filterValueBase(list) {
     marker: !money && moneyTotal ? moneyTotal.markerHTML || '' : '',
     valueOf,
     total: money ? Number(moneyTotal.amount) || 0 : (list || []).reduce((s, it) => s + valueOf(it), 0),
-    // formatMoneyBRL recebe string decimal (arredonda half-up na exibição)
-    fmtAvg: money ? (n) => fmtBRL(Number(n).toFixed(6)) : _fmtDeviceValue,
+    // formatMoneyBRL recebe string decimal (arredonda half-up na exibição). 9 casas preservam o
+    // meio centavo exato (ex.: 12.345) e só divergem do amount exato (card / total do grupo,
+    // 12 casas) quando o valor está a ~1e-9 de uma fronteira de meio centavo.
+    fmtAvg: money ? (n) => fmtBRL(Number(n).toFixed(9)) : _fmtDeviceValue,
   };
 }
 
