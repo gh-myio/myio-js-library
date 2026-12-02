@@ -3,7 +3,7 @@
     "central": "Shopping Ananindeua (Sá Cavalcante)",
     "table": "rfir_buttons",
     "rowCount": 0,
-    "capturedAt": "2026-11-30 20:59 UTC",
+    "capturedAt": "2026-12-02 11:33 UTC",
     "source": "dump-cadastro.py → ssh root@201:ca6e:c33b:3a06:f4dd:d148:5d85:6315 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
