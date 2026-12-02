@@ -263,6 +263,8 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'openDashboardPopupReport',
     'openDashboardPopupSettings',
     'DEVICE_SETTINGS_CHANGED_EVENT', // RFC-0243 — nome do evento do Settings ao vivo
+    'SETTINGS_MODAL_CLOSED_EVENT', // RFC-0243 fatia B — modal fechou (scroll + destaque no TELEMETRY)
+    'settingsProfileDomain', // RFC-0243 fatia B — regra única de domínio por deviceProfile
     'openSettingsHubModal',
     // RFC-0241 — Metas e Tarifas (MENU usa só via MyIOUtils.openGoalsTariffs; demais widgets
     // podem ler os símbolos de valoração em R$ pelo bridge)
@@ -6520,11 +6522,13 @@ function categorizeItemsByGroupTemperature(items) {
  * Build group data with items, total, and count
  */
 function buildGroupData(items) {
-  const total = items.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+  // RFC-0243 B: o card pendente / "sem leitura" continua em `items`, fora do total e da contagem
+  const counted = items.filter(_settingsCountsInTotals);
+  const total = counted.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
   return {
     items: items,
     total: total,
-    count: items.length,
+    count: counted.length,
   };
 }
 
@@ -7502,7 +7506,14 @@ function populateState(domain, rawItems, periodKey, manualItems, lookupItems) {
       caixadagua: buildGroupData(caixadagua), // RFC-0107: Tanks
       retrolavagem: buildGroupData(retrolavagem), // virtual: coluna Entrada, fora do summary
       manual: buildGroupData(manual), // *_MANUAL: aba MANUAL (fora do summary; com opt-in, os de loja contam em lojas)
-      summary: buildSummaryWater(entrada, lojas, banheiros, areacomum, periodKey),
+      // RFC-0243 B: device movido ainda pendente / "sem leitura" fica fora dos totais e contagens
+      summary: buildSummaryWater(
+        entrada.filter(_settingsCountsInTotals),
+        lojas.filter(_settingsCountsInTotals),
+        banheiros.filter(_settingsCountsInTotals),
+        areacomum.filter(_settingsCountsInTotals),
+        periodKey
+      ),
       _raw: items,
     };
 
@@ -7529,7 +7540,14 @@ function populateState(domain, rawItems, periodKey, manualItems, lookupItems) {
       transformadores: buildGroupData(transformadores), // RFC-0234
       areacomum: buildGroupData(areacomum),
       manual: buildGroupData(manual), // *_MANUAL: aba MANUAL (fora do summary; com opt-in, os de loja contam em lojas)
-      summary: buildSummary(lojas, entrada, transformadores, areacomum, periodKey),
+      // RFC-0243 B: device movido ainda pendente / "sem leitura" fica fora dos totais e contagens
+      summary: buildSummary(
+        lojas.filter(_settingsCountsInTotals),
+        entrada.filter(_settingsCountsInTotals),
+        transformadores.filter(_settingsCountsInTotals),
+        areacomum.filter(_settingsCountsInTotals),
+        periodKey
+      ),
       _raw: items,
     };
 
@@ -7711,7 +7729,7 @@ function periodKey(domain, period) {
 // O modal de Settings (lib) emite `myio:device-settings-changed` com os valores que
 // CHEGARAM ao ThingsBoard, por device. A MAIN é a ÚNICA consumidora que muta estado:
 //  1. aplica o efeito por device e campo no item em cache (fatia A: PATCH e RELABEL;
-//     REMOVE / RESTATUS / MOVE-DOMAIN ficam para a fatia B);
+//     fatia B / ED-1462: REMOVE, RESTATUS e MOVE-DOMAIN);
 //  2. grava o valor no overlay `_settingsLive.overrides` (por customer + device, com
 //     revisão), reaplicado na FRONTEIRA DE PUBLICAÇÃO (emitProvide: skeleton, cache e
 //     resposta final) — uma hidratação que começou antes do save não reverte o valor;
@@ -7744,9 +7762,262 @@ const _settingsLive = {
   seen: new Map(), // `${deviceId}|${field}|${valor}` → ts (evento novo + legado = aplica uma vez)
   relabel: false,
   summaryPending: false,
-  hooks: null, // { reemit, hydrate, requestSummary, currentCustomerId } — ligados pelo orquestrador
+  toasts: [], // fatia B: toasts da janela (REMOVE), mostrados no fim da publicação
+  moved: new Map(), // fatia B: deviceId → { label, domain, profile } — toast no fechamento do modal
+  closeTimers: new Set(),
+  // { reemit, hydrate, requestSummary, currentCustomerId, computeEnergyStatus, fetchDeviceValue,
+  //   periodSig } — ligados pelo orquestrador
+  hooks: null,
   handlers: null,
 };
+
+// ── Fatia B (ED-1462): REMOVE (owner), RESTATUS, MOVE-DOMAIN, toasts ────────────
+// Entradas reservadas no overlay do device (mesmo escopo por customer — RFC-0243 §3.2):
+//  - __tombstone { domains: Set, rev, reason }: o device não volta nesses domínios na próxima
+//    hidratação DESTE dashboard (owner trocado → todos; MOVE → todos menos o destino);
+//  - __move { from, to, rev, snapshot, state: 'pending'|'ready'|'empty', value, fetching }:
+//    item injetado no destino na fronteira de publicação até a linha do alias chegar (§3.5).
+const SETTINGS_TOMBSTONE = '__tombstone';
+const SETTINGS_MOVE = '__move';
+const SETTINGS_MODAL_CLOSED_FALLBACK = 'myio:settings-modal-closed';
+const SETTINGS_CLOSE_CHECK_MS = 600; // publicação (150 ms) + render do TELEMETRY
+const SETTINGS_DOMAIN_LABELS = { energy: 'Energia', water: 'Água', temperature: 'Temperatura' };
+const SETTINGS_GROUP_LABELS = {
+  lojas: 'Lojas',
+  entrada: 'Entrada',
+  areacomum: 'Área Comum',
+  transformadores: 'Transformadores',
+  ocultos: 'Ocultos',
+  caixadagua: "Caixa d'Água",
+  climatizavel: 'Climatizável',
+  nao_climatizavel: 'Não climatizável',
+};
+
+/** Pendente (MOVE ainda sem valor) ou "sem leitura": card visível, fora de somas, médias e contagens. */
+function _settingsCountsInTotals(item) {
+  return !(item && (item._settingsPending || item._settingsNoReading));
+}
+
+function _settingsToast(type, message) {
+  try {
+    window.MyIOLibrary?.MyIOToast?.[type]?.(message, 5000);
+  } catch {
+    // toast é opcional
+  }
+}
+
+function _settingsTombstoned(device, domain) {
+  const tomb = device?.get(SETTINGS_TOMBSTONE);
+  return !!tomb && tomb.domains.has(domain);
+}
+
+/**
+ * RESTATUS (§3.4): recalcula o status do card de ENERGIA a partir do status BASE de
+ * conectividade guardado no item, com o profile e os limites ATUAIS do item.
+ */
+function _settingsRestatus(item, domain) {
+  if (domain !== 'energy' || !item || !item._baseConnectivityStatus) return false;
+  const compute = _settingsLive.hooks?.computeEnergyStatus;
+  if (typeof compute !== 'function') return false;
+  try {
+    item.deviceStatus = compute(item._baseConnectivityStatus, {
+      ...(item._statusInputs || {}),
+      deviceProfile: item.deviceProfile || '',
+      deviceMapInstaneousPower: item.deviceMapInstaneousPower || null,
+    });
+    return true;
+  } catch (err) {
+    LogHelper.warn('[MAIN_VIEW] RFC-0243: RESTATUS falhou:', err);
+    return false;
+  }
+}
+
+/** Tira o item de todos os caches de domínio (allItems / items / manualItems). Devolve os domínios afetados. */
+function _settingsSpliceFromCaches(deviceId, domains, onRemoved) {
+  const touched = [];
+  for (const domain of domains) {
+    const cached = window.MyIOOrchestratorData?.[domain];
+    if (!cached) continue;
+    let removed = false;
+    for (const k of ['allItems', 'items', 'manualItems']) {
+      if (!Array.isArray(cached[k])) continue;
+      const kept = cached[k].filter((it) => {
+        const hit = _settingsItemKey(it) === deviceId || it?.id === deviceId;
+        if (hit && onRemoved) onRemoved(it, domain);
+        return !hit;
+      });
+      if (kept.length !== cached[k].length) removed = true;
+      cached[k] = kept;
+    }
+    if (removed) touched.push(domain);
+  }
+  return touched;
+}
+
+/** REMOVE (AC-5): owner trocado para outro customer → sai deste dashboard (caches, índices, tombstone). */
+function _settingsRemoveDevice(customer, deviceId) {
+  const device = _settingsDeviceEntry(customer, deviceId);
+  device.set(SETTINGS_TOMBSTONE, {
+    domains: new Set(SETTINGS_LIVE_DOMAINS),
+    rev: ++_settingsLive.rev,
+    reason: 'owner',
+  });
+  device.delete(SETTINGS_MOVE);
+  _settingsLive.moved.delete(deviceId);
+  let label = '';
+  const touched = _settingsSpliceFromCaches(deviceId, SETTINGS_LIVE_DOMAINS, (it) => {
+    if (!label) label = it.label || it.entityLabel || it.name || '';
+    const orch = window.MyIOOrchestrator;
+    if (it.entityName && orch?.entityNameToLabelMap instanceof Map) orch.entityNameToLabelMap.delete(it.entityName);
+    const gcdr = it.gcdrDeviceId ? _settingsGcdrMap() : null;
+    if (gcdr) {
+      gcdr.delete(String(it.gcdrDeviceId));
+      gcdr.delete('gcdr:' + String(it.gcdrDeviceId).substring(0, 8));
+    }
+  });
+  const message = `${label || 'Device'} saiu deste dashboard (owner alterado)`;
+  if (touched.length === 0) {
+    _settingsToast('info', message); // nada em cache: só o tombstone (próxima hidratação)
+    return;
+  }
+  for (const domain of touched) _settingsMarkDirty(domain, true);
+  _settingsLive.relabel = true; // ALARM re-filtra pelos devices orquestrados
+  _settingsLive.toasts.push(message);
+}
+
+/** MOVE-DOMAIN (§3.5): sai da origem (tombstone + republicação, inclusive vazia), entra no destino. */
+function _settingsMoveDevice(customer, deviceId, hits, toDomain, toProfile) {
+  const device = _settingsDeviceEntry(customer, deviceId);
+  const source = hits[0]?.item;
+  const ov = (f) => device.get(f)?.value;
+  const snapshot = source
+    ? { ...source }
+    : { id: deviceId, tbId: deviceId, label: ov('label') || deviceId, identifier: ov('identifier') || '' };
+  device.set(SETTINGS_MOVE, {
+    from: hits[0]?.domain || null,
+    to: toDomain,
+    profile: toProfile,
+    rev: ++_settingsLive.rev,
+    snapshot,
+    state: 'pending',
+    value: null,
+    fetching: false,
+  });
+  device.set(SETTINGS_TOMBSTONE, {
+    domains: new Set(SETTINGS_LIVE_DOMAINS.filter((d) => d !== toDomain)),
+    rev: _settingsLive.rev,
+    reason: 'move',
+  });
+  // Origem (e um destino anterior de um MOVE ainda em curso): sai do cache e republica
+  const others = SETTINGS_LIVE_DOMAINS.filter((d) => d !== toDomain);
+  for (const domain of _settingsSpliceFromCaches(deviceId, others)) _settingsMarkDirty(domain, true);
+  // Destino já carregado: o item pendente entra na próxima publicação (e dispara a leitura);
+  // destino não carregado: entra na primeira hidratação dele.
+  const target = window.MyIOOrchestratorData?.[toDomain];
+  if (target && Array.isArray(target.allItems || target.items)) _settingsMarkDirty(toDomain, true);
+  _settingsLive.moved.set(deviceId, {
+    label: snapshot.label || snapshot.entityLabel || 'Device',
+    domain: toDomain,
+    profile: toProfile,
+  });
+}
+
+/** Item injetado no destino de um MOVE: identidade do snapshot + valor pendente / lido / "sem leitura". */
+function _settingsMoveItem(deviceId, move) {
+  const done = move.state !== 'pending';
+  const value = done ? move.value : null;
+  const s = move.snapshot || {};
+  const item = {
+    ...s,
+    tbId: deviceId,
+    id: s.id || deviceId,
+    deviceProfile: move.profile,
+    deviceType: move.profile,
+    effectiveDeviceType: move.profile,
+    value,
+    consumption: value,
+    perc: 0,
+    labelWidget: null,
+    groupLabel: null,
+    _isTankDevice: false,
+    _isHidrometerDevice: false,
+    _hasApiData: move.state === 'ready',
+    deviceStatus: s._baseConnectivityStatus || s.deviceStatus,
+    // potência instantânea do domínio de origem não vale no destino: RESTATUS fica no status base
+    _statusInputs: { ...(s._statusInputs || {}), consumption: undefined },
+    _loading: !done,
+    _settingsInjected: true,
+    _settingsPending: !done,
+    _settingsNoReading: move.state === 'empty',
+  };
+  if (move.to === 'temperature') {
+    item.temperature = value;
+    item.temperatureNoRecentReading = move.state === 'empty';
+  }
+  return item;
+}
+
+/** Valor do device no destino (O-8b). Resposta tardia (contexto, período ou outro MOVE) é descartada. */
+function _settingsMoveFetch(customer, deviceId) {
+  const move = _settingsCustomerOverrides(customer, false)?.get(deviceId)?.get(SETTINGS_MOVE);
+  if (!move || move.fetching || move.state !== 'pending') return null;
+  move.fetching = true;
+  const ctx = _settingsCaptureContext();
+  const rev = move.rev;
+  const hooks = _settingsLive.hooks || {};
+  const period = hooks.periodSig?.();
+  const ingestionId = move.snapshot?.ingestionId;
+  const fetcher = hooks.fetchDeviceValue;
+  const request =
+    typeof fetcher === 'function' && ingestionId
+      ? Promise.resolve().then(() => fetcher(move.to, ingestionId))
+      : Promise.resolve(null);
+  const finish = (res) => {
+    if (!_settingsContextValid(ctx)) return;
+    const current = _settingsCustomerOverrides(_settingsCurrentCustomer(), false)?.get(deviceId)?.get(SETTINGS_MOVE);
+    if (!current || current.rev !== rev) return; // owner trocado ou outro MOVE começou
+    current.fetching = false;
+    if (hooks.periodSig && hooks.periodSig() !== period) return; // período mudou: a nova hidratação relê
+    const raw = res && res.value;
+    const value = raw === null || raw === undefined || !Number.isFinite(Number(raw)) ? null : Number(raw);
+    current.state = value === null ? 'empty' : 'ready';
+    current.value = value;
+    _settingsMarkDirty(current.to, true);
+  };
+  return request.then(finish, (err) => {
+    LogHelper.warn('[MAIN_VIEW] RFC-0243: leitura do device movido falhou:', err);
+    finish(null);
+  });
+}
+
+/** Card do device na tela? 'visible' | 'hidden' (renderizado, mas filtrado) | 'absent'. */
+function _settingsCardOnScreen(deviceId) {
+  const els = document.querySelectorAll(`.device-card-centered[data-entity-id="${String(deviceId).replace(/"/g, '')}"]`);
+  if (els.length === 0) return 'absent';
+  for (const el of Array.from(els)) if (el.getClientRects().length > 0) return 'visible';
+  return 'hidden';
+}
+
+/** O-7: no fechamento do modal, MAIN avisa quando o card movido não está na tela. */
+function _settingsOnModalClosed(deviceId) {
+  const info = _settingsLive.moved.get(deviceId);
+  if (!info) return;
+  _settingsLive.moved.delete(deviceId);
+  const timer = setTimeout(() => {
+    _settingsLive.closeTimers.delete(timer);
+    const where = _settingsCardOnScreen(deviceId);
+    if (where === 'visible') return; // o TELEMETRY rola até o card e destaca
+    let group = null;
+    try {
+      group = window.MyIOLibrary?.resolveGroup?.({ deviceProfile: info.profile }, undefined, info.domain)?.group || null;
+    } catch {
+      group = null;
+    }
+    const dest = `${SETTINGS_DOMAIN_LABELS[info.domain] || info.domain}${group ? ` → ${SETTINGS_GROUP_LABELS[group] || group}` : ''}`;
+    _settingsToast('info', `${info.label} movido para ${dest}${where === 'hidden' ? ' (oculto pelo filtro atual)' : ''}`);
+  }, SETTINGS_CLOSE_CHECK_MS);
+  _settingsLive.closeTimers.add(timer);
+}
 
 function _settingsLiveEventName() {
   // Lib antiga sem o símbolo → nome literal (mesmo valor)
@@ -7803,9 +8074,24 @@ function _settingsContextValid(ctx) {
   return !(ctx.customer && current && ctx.customer !== current);
 }
 
-/** Mesma regra de domínio do createOrchestratorItem (só deviceProfile — RFC-0207). */
+/**
+ * Domínio de um deviceProfile (RFC-0207: só o profile) — regra ÚNICA do dashboard (RFC-0243
+ * fatia B): a lib (`settingsProfileDomain`, a mesma usada pelo modal) vence; a cópia abaixo é
+ * idêntica e só vale para bundles antigos da lib. Usada pelo createOrchestratorItem e pelo
+ * handler do Settings. Profile vazio → null (o chamador decide o default).
+ */
 function _settingsProfileDomain(profile) {
-  const p = String(profile || '').toLowerCase();
+  const fromLib = window.MyIOLibrary?.settingsProfileDomain;
+  if (typeof fromLib === 'function') {
+    try {
+      return fromLib(profile);
+    } catch {
+      // cai na cópia local
+    }
+  }
+  const p = String(profile || '')
+    .trim()
+    .toLowerCase();
   if (!p) return null;
   const isWater =
     p.includes('hidrometro') ||
@@ -7836,21 +8122,27 @@ function _settingsCustomerOverrides(customer, create) {
   return map || null;
 }
 
-function _settingsRecordOverrides(customer, deviceId, changes, crossDomainTarget) {
+/** Overlay de um device (criado sob demanda) no customer do dashboard. */
+function _settingsDeviceEntry(customer, deviceId) {
   const map = _settingsCustomerOverrides(customer, true);
   let device = map.get(deviceId);
   if (!device) {
     device = new Map();
     map.set(deviceId, device);
   }
+  return device;
+}
+
+function _settingsRecordOverrides(customer, deviceId, changes, crossDomainTarget) {
+  const device = _settingsDeviceEntry(customer, deviceId);
   const rev = ++_settingsLive.rev;
   for (const field of Object.keys(SETTINGS_LIVE_FIELD_PROPS)) {
     if (!changes[field]) continue;
     device.set(field, {
-      value: changes[field].to,
+      value: field === 'log_annotations' ? _settingsTbAnnotations(changes[field].to) : changes[field].to,
       rev,
       ts: Date.now(),
-      // Perfil de outro domínio: o card só muda de domínio na fatia B — não reclassifica aqui
+      // Perfil de outro domínio (MOVE-DOMAIN): só vale nas publicações do domínio de destino
       targetDomain: field === 'deviceProfile' ? crossDomainTarget || null : null,
     });
   }
@@ -7893,6 +8185,8 @@ function _settingsApplyField(item, field, value) {
     if (!item.deviceType || item.deviceType === previous) item.deviceType = value;
     if (!item.effectiveDeviceType || item.effectiveDeviceType === previous) item.effectiveDeviceType = value;
   }
+  // AC-6: GCDR `system` nunca chega ao card (o modal já filtra; defesa no consumidor)
+  if (field === 'log_annotations') value = _settingsTbAnnotations(value);
   item[SETTINGS_LIVE_FIELD_PROPS[field]] = value;
 }
 
@@ -7944,27 +8238,83 @@ function _settingsRelabel(item, newLabel) {
  *  - com `ctx` (resposta de hidratação, autoritativa): contexto antigo → null (descartar);
  *    um campo só sai do overlay quando o eco do TB traz o MESMO valor e a hidratação
  *    começou depois da gravação (rev); senão o overlay vence.
+ * Fatia B: tombstones saem da lista; o destino de um MOVE-DOMAIN recebe o item injetado até a
+ * linha do seu alias chegar (que então vence — de-dup); limites/perfil reaplicados → RESTATUS.
+ * Devolve uma lista NOVA (o chamador publica o retorno).
  */
 function _applySettingsOverrides(domain, items, ctx) {
   if (ctx && !_settingsContextValid(ctx)) return null;
-  if (!Array.isArray(items) || items.length === 0) return items;
-  const map = _settingsCustomerOverrides(_settingsCurrentCustomer(), false);
+  if (!Array.isArray(items)) return items;
+  const customer = _settingsCurrentCustomer();
+  const map = _settingsCustomerOverrides(customer, false);
   if (!map || map.size === 0) return items;
+
+  // De-dup (§3.5.7): a linha autoritativa do alias do destino encerra o MOVE
   for (const item of items) {
-    const key = _settingsItemKey(item);
-    const device = map.get(key);
-    if (!device) continue;
+    if (item?._settingsInjected) continue;
+    const device = map.get(_settingsItemKey(item));
+    if (device?.get(SETTINGS_MOVE)?.to === domain) device.delete(SETTINGS_MOVE);
+  }
+
+  const out = [];
+  const present = new Set();
+  const applyFields = (item, device, authoritative) => {
+    let restatus = false;
     for (const [field, ov] of Array.from(device.entries())) {
+      if (field.startsWith('__')) continue;
       if (ov.targetDomain && ov.targetDomain !== domain) continue;
-      if (ctx && ov.rev <= ctx.rev && _settingsNorm(_settingsReadField(item, field)) === _settingsNorm(ov.value)) {
+      if (
+        authoritative &&
+        ov.rev <= ctx.rev &&
+        _settingsNorm(_settingsReadField(item, field)) === _settingsNorm(ov.value)
+      ) {
         device.delete(field); // TB confirmou o valor
         continue;
       }
       _settingsApplyField(item, field, ov.value);
+      if (field === 'deviceMapInstaneousPower' || field === 'deviceProfile') restatus = true;
     }
+    if (restatus) _settingsRestatus(item, domain);
+  };
+
+  for (const item of items) {
+    const key = _settingsItemKey(item);
+    const device = map.get(key);
+    if (!device) {
+      out.push(item);
+      present.add(key);
+      continue;
+    }
+    if (item?._settingsInjected) {
+      // item injetado vindo do cache: regenerado com o estado atual do MOVE (ou descartado)
+      const move = device.get(SETTINGS_MOVE);
+      if (!move || move.to !== domain || present.has(key)) continue;
+      const fresh = _settingsMoveItem(key, move);
+      applyFields(fresh, device, false);
+      out.push(fresh);
+      present.add(key);
+      continue;
+    }
+    if (_settingsTombstoned(device, domain)) continue;
+    applyFields(item, device, !!ctx);
     if (device.size === 0) map.delete(key);
+    out.push(item);
+    present.add(key);
   }
-  return items;
+
+  // Destino de um MOVE-DOMAIN sem a linha do alias: injeta o item (pendente até o valor chegar)
+  for (const [key, device] of Array.from(map.entries())) {
+    const move = device.get(SETTINGS_MOVE);
+    if (!move || move.to !== domain || present.has(key)) continue;
+    const injected = _settingsMoveItem(key, move);
+    applyFields(injected, device, false);
+    out.push(injected);
+    present.add(key);
+    if (move.state === 'pending' && !move.fetching) {
+      setTimeout(() => _settingsMoveFetch(customer, key), 0); // fora do emitProvide em curso
+    }
+  }
+  return out;
 }
 
 function _settingsSchedule(domain) {
@@ -8011,6 +8361,8 @@ function _settingsFlush(domain) {
     }
   }
   if (_settingsLive.timers.size > 0) return;
+  // Fatia B: toasts da janela (REMOVE) — a MAIN é a dona dos toasts (O-7)
+  for (const message of _settingsLive.toasts.splice(0)) _settingsToast('info', message);
   if (_settingsLive.relabel) {
     _settingsLive.relabel = false;
     // O ALARM reenriquece a lista já aberta com os índices de nome (sem novo fetch)
@@ -8065,25 +8417,41 @@ function _onDeviceSettingsChanged(detail) {
     const deviceId = String(entity?.deviceId || '');
     if (!deviceId) continue;
     const changes = _settingsFreshChanges(deviceId, entity.changes);
+
+    // REMOVE (fatia B, AC-5): owner de outro customer → o device sai deste dashboard
+    if (changes.ownerCustomerId && customerKey) {
+      const newOwner = String(changes.ownerCustomerId.to || '');
+      if (newOwner && newOwner !== customerKey) {
+        _settingsRemoveDevice(customerKey, deviceId);
+        continue;
+      }
+      // voltou para este dashboard: some o tombstone (reaparece na próxima hidratação)
+      const back = _settingsCustomerOverrides(customerKey, false)?.get(deviceId);
+      if (back?.get(SETTINGS_TOMBSTONE)?.reason === 'owner') back.delete(SETTINGS_TOMBSTONE);
+    }
+
     const fields = Object.keys(changes).filter((f) => SETTINGS_LIVE_FIELD_PROPS[f]);
-    if (fields.length === 0) continue; // só informativo (attributes / Type TB / owner — fatia B)
+    if (fields.length === 0) continue; // só informativo (attributes / Type TB)
 
     const hits = _settingsFindCachedItems(deviceId, detail.domain, detail._strictDomain === true);
 
-    // Perfil de outro domínio (MOVE-DOMAIN = fatia B): só o overlay, sem reclassificar aqui
+    // MOVE-DOMAIN (fatia B, §3.5): origem e destino resolvidos ANTES de aplicar o perfil
     let crossDomainTarget = null;
     if (changes.deviceProfile) {
       const toDomain = _settingsProfileDomain(changes.deviceProfile.to);
-      const fromDomain = changes.deviceProfile.from
-        ? _settingsProfileDomain(changes.deviceProfile.from)
-        : hits[0]?.domain || detail.domain || null;
+      const fromDomain =
+        hits[0]?.domain ||
+        (changes.deviceProfile.from ? _settingsProfileDomain(changes.deviceProfile.from) : null) ||
+        detail.domain ||
+        null;
       if (toDomain && fromDomain && toDomain !== fromDomain) crossDomainTarget = toDomain;
     }
 
     _settingsRecordOverrides(customerKey, deviceId, changes, crossDomainTarget);
 
     if (hits.length === 0) {
-      if (detail.domain) _settingsMarkRehydrate(detail.domain);
+      if (crossDomainTarget) _settingsMoveDevice(customerKey, deviceId, hits, crossDomainTarget, changes.deviceProfile.to);
+      else if (detail.domain) _settingsMarkRehydrate(detail.domain);
       continue;
     }
 
@@ -8092,6 +8460,7 @@ function _onDeviceSettingsChanged(detail) {
     for (const { domain, item } of hits) {
       let applied = false;
       let summary = false;
+      let restatus = false;
       for (const field of ordered) {
         const to = changes[field].to;
         if (field === 'deviceProfile' && crossDomainTarget) continue;
@@ -8108,11 +8477,33 @@ function _onDeviceSettingsChanged(detail) {
         } else {
           _settingsApplyField(item, field, to);
         }
+        // RESTATUS (§3.4): limites novos ou perfil novo (a faixa aplicada pode mudar)
+        if (field === 'deviceMapInstaneousPower' || field === 'deviceProfile') restatus = true;
         applied = true;
       }
+      if (restatus) _settingsRestatus(item, domain);
       if (applied) _settingsMarkDirty(domain, summary);
     }
+
+    if (crossDomainTarget) {
+      _settingsMoveDevice(customerKey, deviceId, hits, crossDomainTarget, changes.deviceProfile.to);
+    } else if (changes.deviceProfile) {
+      // troca de grupo no mesmo domínio: toast no fechamento se o card não estiver na tela
+      const { domain, item } = hits[0];
+      _settingsLive.moved.set(deviceId, {
+        label: item.label || item.entityLabel || 'Device',
+        domain,
+        profile: changes.deviceProfile.to,
+      });
+    }
   }
+}
+
+/** log_annotations do card: só as do TB (sem `system` do GCDR — §3.6 / AC-6). */
+function _settingsTbAnnotations(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.annotations)) return doc;
+  if (!doc.annotations.some((a) => a && a.type === 'system')) return doc;
+  return { ...doc, annotations: doc.annotations.filter((a) => !(a && a.type === 'system')) };
 }
 
 function _settingsLiveRegister() {
@@ -8121,9 +8512,15 @@ function _settingsLiveRegister() {
   if (previous) {
     window.removeEventListener(previous.eventName, previous.onSettings);
     window.removeEventListener('myio:device-exclusion-updated', previous.onLegacyExclusion);
+    if (previous.onModalClosed) window.removeEventListener(previous.closedEventName, previous.onModalClosed);
   }
   const handlers = {
     eventName: _settingsLiveEventName(),
+    closedEventName: window.MyIOLibrary?.SETTINGS_MODAL_CLOSED_EVENT || SETTINGS_MODAL_CLOSED_FALLBACK,
+    onModalClosed: (ev) => {
+      const id = ev && ev.detail && ev.detail.deviceId;
+      if (id) _settingsOnModalClosed(String(id));
+    },
     onSettings: (ev) => {
       try {
         _onDeviceSettingsChanged(ev && ev.detail);
@@ -8153,6 +8550,7 @@ function _settingsLiveRegister() {
   };
   window.addEventListener(handlers.eventName, handlers.onSettings);
   window.addEventListener('myio:device-exclusion-updated', handlers.onLegacyExclusion);
+  window.addEventListener(handlers.closedEventName, handlers.onModalClosed);
   _settingsLive.handlers = handlers;
   window.__myioSettingsLiveHandlers = handlers;
 }
@@ -8163,11 +8561,16 @@ function _settingsLiveDispose() {
   if (handlers) {
     window.removeEventListener(handlers.eventName, handlers.onSettings);
     window.removeEventListener('myio:device-exclusion-updated', handlers.onLegacyExclusion);
+    window.removeEventListener(handlers.closedEventName, handlers.onModalClosed);
     if (window.__myioSettingsLiveHandlers === handlers) window.__myioSettingsLiveHandlers = null;
     _settingsLive.handlers = null;
   }
   for (const timer of _settingsLive.timers.values()) clearTimeout(timer);
   _settingsLive.timers.clear();
+  for (const timer of _settingsLive.closeTimers) clearTimeout(timer);
+  _settingsLive.closeTimers.clear();
+  _settingsLive.toasts.length = 0;
+  _settingsLive.moved.clear();
   _settingsLive.dirty.clear();
   _settingsLive.rehydrate.clear();
   _settingsLive.seen.clear();
@@ -8250,6 +8653,7 @@ function _settingsFindDevicesByIdentifier(rows, identifier, aliasesByDomain) {
   const out = [];
   for (const entry of byId.values()) {
     const ov = overrides?.get(entry.tbId);
+    if (ov?.get(SETTINGS_TOMBSTONE)?.reason === 'owner') continue; // saiu deste dashboard (fatia B)
     const current = ov?.get('identifier') ? ov.get('identifier').value : entry.identifier;
     if (
       String(current ?? '')
@@ -8263,7 +8667,7 @@ function _settingsFindDevicesByIdentifier(rows, identifier, aliasesByDomain) {
       name: entry.name || '',
       label: (ov?.get('label') ? ov.get('label').value : entry.label) || entry.name || '',
       deviceProfile: deviceProfile || null,
-      domain: entry.domain || _settingsProfileDomain(deviceProfile) || null,
+      domain: ov?.get(SETTINGS_MOVE)?.to || entry.domain || _settingsProfileDomain(deviceProfile) || null,
       identifier: current,
       gcdrDeviceId: (ov?.get('gcdrDeviceId') ? ov.get('gcdrDeviceId').value : entry.gcdrDeviceId) || null,
     });
@@ -9457,6 +9861,36 @@ const MyIOOrchestrator = (() => {
   }
 
   /**
+   * RFC-0078 + RFC-0243 §3.4 — refina o status de conectividade de um device de ENERGIA pelas
+   * faixas de potência instantânea. Só um `power_on` com leitura (`consumption` definido) é
+   * refinado; limites do device (deviceMapInstaneousPower, TIER 0) vencem os do customer
+   * (MyIOUtils.mapInstantaneousPower, TIER 2). Usado na primeira carga (createOrchestratorItem)
+   * e no RESTATUS do Settings — sempre a partir do status BASE, para um card em alerta pelos
+   * limites antigos poder voltar a normal com a mesma leitura.
+   * @param {string} baseStatus - status de conectividade (convertConnectionStatusToDeviceStatus)
+   * @param {{connectionStatus, consumption, telemetryTimestamp, deviceProfile, deviceMapInstaneousPower}} inputs
+   */
+  function _computeEnergyStatus(baseStatus, inputs = {}) {
+    if (baseStatus !== 'power_on' || inputs.consumption === undefined) return baseStatus;
+    const raw = inputs.deviceMapInstaneousPower;
+    const deviceMapLimits = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+    const customerLimits = window.MyIOUtils?.mapInstantaneousPower || null;
+    const limitsToUse = deviceMapLimits || customerLimits;
+    if (!limitsToUse) return baseStatus;
+    // deviceType em desuso — a chave do mapInstantaneousPower é o profile
+    const ranges = extractLimitsFromJSON(limitsToUse, inputs.deviceProfile || '3F_MEDIDOR', 'consumption');
+    if (!ranges || typeof window.MyIOLibrary?.calculateDeviceStatusWithRanges !== 'function') return baseStatus;
+    const delayMins = window.MyIOUtils?.getDelayTimeConnectionInMins?.(inputs.deviceProfile || '') ?? 1440;
+    return window.MyIOLibrary.calculateDeviceStatusWithRanges({
+      connectionStatus: inputs.connectionStatus,
+      lastConsumptionValue: inputs.consumption,
+      ranges: ranges,
+      telemetryTimestamp: inputs.telemetryTimestamp,
+      delayTimeConnectionInMins: delayMins,
+    });
+  }
+
+  /**
    * RFC-0111: Factory function to create orchestrator items with centralized deviceStatus logic
    *
    * This function creates a standardized item object with:
@@ -9476,19 +9910,12 @@ const MyIOOrchestrator = (() => {
 
     // RFC-0110 v5: Determine domain and telemetry timestamp for device status calculation
     // deviceType em desuso (2026-07-14) — domínio sai SÓ do deviceProfile
-    const effectiveDeviceType = (meta.deviceProfile || '').toLowerCase();
+    // RFC-0243 fatia B: regra ÚNICA de domínio (lib settingsProfileDomain, a mesma do modal).
     // Reservatórios (CISTERNA / CISTERNA_ENTRADA / CAIXA_DAGUA) são água: o status usa
-    // waterLevelTs/waterPercentageTs. Sem isso caíam em energia (consumptionTs nulo → offline).
-    const isWaterDevice =
-      effectiveDeviceType.includes('hidrometro') ||
-      effectiveDeviceType.includes('water') ||
-      effectiveDeviceType.includes('tank') ||
-      // BOMBA_CISTERNA / BOMBA_POCO são bombas (energia), não reservatórios
-      ((effectiveDeviceType.includes('cisterna') || effectiveDeviceType.includes('caixa')) &&
-        !effectiveDeviceType.includes('bomba'));
-    const isTempDevice =
-      effectiveDeviceType.includes('termostato') || effectiveDeviceType.includes('temperature');
-    const domain = isWaterDevice ? 'water' : isTempDevice ? 'temperature' : 'energy';
+    // waterLevelTs/waterPercentageTs; BOMBA_CISTERNA / BOMBA_POCO são bombas (energia).
+    const domain = _settingsProfileDomain(meta.deviceProfile) || 'energy';
+    const isWaterDevice = domain === 'water';
+    const isTempDevice = domain === 'temperature';
     // RFC-0188: Prefer lastTelemetryTs from Data Apps API (ingestion backend) over TB broker timestamps.
     // Priority: apiRow.lastTelemetryTs (direct, water/energy) → overrides.lastTelemetryTs (temperature RFC-0189) → meta timestamps
     const apiRowLastTs = apiRow?.lastTelemetryTs ? new Date(apiRow.lastTelemetryTs).getTime() : null;
@@ -9529,34 +9956,22 @@ const MyIOOrchestrator = (() => {
       );
     }
 
-    // RFC-0078: For energy devices with 'power_on' status, refine using power ranges
+    // RFC-0078: For energy devices with 'power_on' status, refine using power ranges.
+    // RFC-0243 §3.4: a sequência mora em _computeEnergyStatus; o status BASE e as entradas
+    // ficam no item para o RESTATUS (limites/perfil novos) partir do status base.
     const isEnergyDevice = domain === 'energy';
-    if (isEnergyDevice && deviceStatus === 'power_on' && meta.consumption !== undefined) {
-      // Use device-level limits (TIER 0) first, then customer-level (TIER 2)
-      const deviceMapLimits = meta.deviceMapInstaneousPower
-        ? typeof meta.deviceMapInstaneousPower === 'string'
-          ? JSON.parse(meta.deviceMapInstaneousPower)
-          : meta.deviceMapInstaneousPower
-        : null;
-      const customerLimits = window.MyIOUtils?.mapInstantaneousPower || null;
-      const limitsToUse = deviceMapLimits || customerLimits;
-
-      if (limitsToUse) {
-        // deviceType em desuso — a chave do mapInstantaneousPower é o profile
-        const profileForRanges = meta.deviceProfile || '3F_MEDIDOR';
-        const ranges = extractLimitsFromJSON(limitsToUse, profileForRanges, 'consumption');
-
-        if (ranges && typeof window.MyIOLibrary?.calculateDeviceStatusWithRanges === 'function') {
-          const delayMins = window.MyIOUtils?.getDelayTimeConnectionInMins?.(deviceProfile) ?? 1440;
-          deviceStatus = window.MyIOLibrary.calculateDeviceStatusWithRanges({
-            connectionStatus: meta.connectionStatus,
-            lastConsumptionValue: meta.consumption,
-            ranges: ranges,
-            telemetryTimestamp: telemetryTimestamp,
-            delayTimeConnectionInMins: delayMins,
-          });
-        }
-      }
+    const baseConnectivityStatus = deviceStatus;
+    const statusInputs = {
+      connectionStatus: meta.connectionStatus,
+      consumption: meta.consumption,
+      telemetryTimestamp: telemetryTimestamp,
+    };
+    if (isEnergyDevice) {
+      deviceStatus = _computeEnergyStatus(baseConnectivityStatus, {
+        ...statusInputs,
+        deviceProfile: meta.deviceProfile,
+        deviceMapInstaneousPower: meta.deviceMapInstaneousPower,
+      });
     }
 
     // DEBUG: Forced tracking for specific device
@@ -9609,6 +10024,9 @@ const MyIOOrchestrator = (() => {
       // Status (RFC-0109 + RFC-0110)
       deviceStatus: deviceStatus,
       connectionStatus: meta.connectionStatus || 'unknown',
+      // RFC-0243 §3.4: entradas do RESTATUS (status antes das faixas de potência)
+      _baseConnectivityStatus: baseConnectivityStatus,
+      _statusInputs: statusInputs,
 
       // Central/gateway info
       centralId: meta.centralId || apiRow?.centralId || null,
@@ -11919,7 +12337,67 @@ const MyIOOrchestrator = (() => {
       );
     },
     requestSummary: () => window.MyIOOrchestrator?.requestSummary?.(),
+    // Fatia B: RESTATUS a partir do status base; valor de um device movido (O-8b); período vigente
+    computeEnergyStatus: (baseStatus, inputs) => _computeEnergyStatus(baseStatus, inputs),
+    fetchDeviceValue: (domain, ingestionId) => _fetchSingleDeviceValue(domain, ingestionId),
+    periodSig: () => (currentPeriod ? periodSig(currentPeriod) : null),
   });
+
+  /**
+   * RFC-0243 fatia B (O-8b) — valor de UM device no domínio de destino de um MOVE-DOMAIN.
+   * Não há rota de um device na MAIN para energia/água, e hydrateDomain(force) não traz o device
+   * (admissão por alias, F0-12). A linha sai do /summary do cliente (em cache por período — em
+   * geral já pré-carregado) e, sem ele, do /devices/totals. Sem linha ou sem valor → value null
+   * ("sem leitura").
+   * @returns {Promise<{ value: number|null } | null>}
+   */
+  async function _fetchSingleDeviceValue(domain, ingestionId) {
+    if (!currentPeriod || !ingestionId || !DATA_DOMAINS.includes(domain)) return null;
+    const MyIO = window.MyIOLibrary;
+    const rowValue = (row) => {
+      if (!row) return null;
+      const v = domain === 'water' ? (row.total_value ?? row.total_volume ?? row.total_pulses) : row.total_value;
+      return v === null || v === undefined ? null : Number(v);
+    };
+    let summary = null;
+    try {
+      summary = await loadCustomerSummary(domain, currentPeriod);
+    } catch (err) {
+      LogHelper.warn(`[Orchestrator] RFC-0243: /summary ${domain} do device movido falhou:`, err?.message || err);
+    }
+    if (summary && Array.isArray(summary.devices)) {
+      const dev = summary.devices.find((d) => d && d.id === ingestionId);
+      if (!dev) return { value: null };
+      if (domain === 'temperature') {
+        const r = MyIO?.latestHourlyTemperature?.(dev, { offset: 0, validRange: { min: 15, max: 40 } });
+        return { value: r ? r.value : null };
+      }
+      if (typeof MyIO?.summaryDeviceToTotalsRow !== 'function') return { value: null };
+      return { value: rowValue(MyIO.summaryDeviceToTotalsRow(dev, MyIO.summaryLookbackFromIso?.(summary.period) ?? null)) };
+    }
+    if (domain === 'temperature') return { value: null };
+    const creds = window.MyIOOrchestrator?.getCredentials?.();
+    if (!MyIO?.buildMyioIngestionAuth || !creds?.CLIENT_ID || !creds?.CLIENT_SECRET || !creds?.CUSTOMER_ING_ID) {
+      return { value: null };
+    }
+    const token = await MyIO.buildMyioIngestionAuth({
+      dataApiHost: getDataApiHost(),
+      clientId: creds.CLIENT_ID,
+      clientSecret: creds.CLIENT_SECRET,
+    }).getToken();
+    const url = new URL(`${getDataApiHost()}/telemetry/customers/${creds.CUSTOMER_ING_ID}/${domain}/devices/totals`);
+    url.searchParams.set('startTime', currentPeriod.startISO);
+    url.searchParams.set('endTime', currentPeriod.endISO);
+    url.searchParams.set('deep', '1');
+    const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) emitTokenExpired();
+      throw new Error(`API error: ${res.status}`);
+    }
+    const json = await res.json();
+    const rows = Array.isArray(json) ? json : (json?.data ?? []);
+    return { value: rowValue(rows.find((r) => r && r.id === ingestionId)) };
+  }
 
   // Request-data listener with pending listeners support
   // RFC-0130: Enhanced with retry logic for resilient data loading
@@ -12204,12 +12682,15 @@ const MyIOOrchestrator = (() => {
       LogHelper.log('[Orchestrator] requestSummary called by ENERGY widget');
 
       const cachedData = window.MyIOOrchestratorData?.energy;
-      if (!cachedData || !cachedData.items || cachedData.items.length === 0) {
+      // RFC-0243 B: domínio carregado que ficou vazio (REMOVE / MOVE do último card) publica zeros
+      const loadedAndEmpty = !!cachedData && Array.isArray(cachedData.allItems) && Array.isArray(cachedData.items);
+      if (!cachedData || !cachedData.items || (cachedData.items.length === 0 && !loadedAndEmpty)) {
         LogHelper.warn('[Orchestrator] requestSummary: No energy data cached yet');
         return;
       }
 
-      const items = cachedData.items;
+      // RFC-0243 B: device movido ainda pendente / "sem leitura" fica fora dos totais
+      const items = cachedData.items.filter(_settingsCountsInTotals);
       let customerTotal = 0;
       let equipmentsTotal = 0;
       let lojasTotal = 0;

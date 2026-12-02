@@ -25,7 +25,8 @@
  */
 
 import { TariffApiClient, type WireTariffCategory } from '../../../pricing-panel/tariffApiClient';
-import { openMessageDialog } from '../../dialog';
+import { openConfirmDialog, openMessageDialog } from '../../dialog';
+import type { ConfirmDialogParams } from '../../dialog/types';
 import {
   addFieldChange,
   emitDeviceSettingsChanged,
@@ -85,6 +86,8 @@ export interface DeviceProfileTabConfig {
   changedBy?: () => ChangeAuthor | undefined;
   /** RFC-0243 A2: customer scope of the ED-1413 queue entries (gcdrCustomerId / tenant). */
   gcdrScope?: string;
+  /** RFC-0243 B: confirmation dialog (owner leaves / domain move). Default `openConfirmDialog` (RFC-0205). */
+  openDialog?: (params: ConfirmDialogParams) => Promise<string | null>;
 }
 
 /** RFC-0243: inline message under a row (destination of the card, or the error of a write). */
@@ -689,10 +692,65 @@ export class DeviceProfileTab {
     }
   }
 
+  /** Domain of the open device before/after a `deviceProfile` change (single rule — settingsProfileDomain). */
+  private profileDomains(fromProfile: string, toProfile: string): { from: string; to: string } {
+    const base = this.config.domain || 'energy';
+    const from = settingsProfileDomain(fromProfile) || base;
+    const to = settingsProfileDomain(toProfile) || from;
+    return { from, to };
+  }
+
+  /**
+   * RFC-0243 fatia B §3.5 — a `deviceProfile` of another domain is never blocked, but asks first:
+   * "Este device vai sair de Energia e passar para Água". Same domain → no dialog.
+   * @returns false when the user cancelled or dismissed (nothing is written).
+   */
+  private async confirmDomainMove(fromProfile: string, toProfile: string): Promise<boolean> {
+    if (!toProfile) return true;
+    const { from, to } = this.profileDomains(fromProfile, toProfile);
+    if (from === to) return true;
+    const choice = await (this.config.openDialog ?? openConfirmDialog)({
+      title: 'Mudança de domínio',
+      message: `Este device vai sair de ${DOMAIN_LABELS[from] || from} e passar para ${DOMAIN_LABELS[to] || to}.`,
+      buttons: [
+        { label: 'Cancelar', variant: 'secondary', value: 'cancel', autoFocus: true },
+        { label: `Mover para ${DOMAIN_LABELS[to] || to}`, variant: 'primary', value: 'confirm' },
+      ],
+      container: this.config.dialogContainer,
+    });
+    return choice === 'confirm';
+  }
+
+  /**
+   * RFC-0243 fatia B AC-5 — owner change: asks ONLY when the device really leaves this dashboard
+   * (new owner ≠ dashboard customer). Unknown dashboard customer, or the device coming back to it
+   * → no dialog. No "Desfazer" (O-6).
+   * @returns false when the user cancelled or dismissed (nothing is written).
+   */
+  private async confirmOwnerLeave(newCustomerId: string): Promise<boolean> {
+    if (!this.ownerLeavesDashboard(newCustomerId)) return true;
+    const choice = await (this.config.openDialog ?? openConfirmDialog)({
+      title: 'Alterar owner',
+      message:
+        'Este device sairá deste dashboard: o card e os totais deixam de contar com ele. ' +
+        'Para voltar, será preciso alterar o owner novamente.',
+      buttons: [
+        { label: 'Cancelar', variant: 'secondary', value: 'cancel', autoFocus: true },
+        { label: 'Alterar owner', variant: 'danger', value: 'confirm' },
+      ],
+      container: this.config.dialogContainer,
+    });
+    return choice === 'confirm';
+  }
+
+  private ownerLeavesDashboard(newCustomerId: string): boolean {
+    const dashboard = resolveDashboardCustomerId(this.config.dashboardCustomerId);
+    return !!dashboard && !!newCustomerId && String(newCustomerId) !== String(dashboard);
+  }
+
   /**
    * Where the card goes after a `deviceProfile` change (same active classification
-   * profile the dashboard uses). Cross-domain moves are applied by the dashboard only
-   * after a reload until RFC-0243 Slice B ships.
+   * profile the dashboard uses), including a move to another domain (fatia B).
    */
   private describeProfileMove(fromProfile: string, toProfile: string): RowNotice | null {
     try {
@@ -700,14 +758,14 @@ export class DeviceProfileTab {
       // Same domain rule as MAIN_VIEW (settingsProfileDomain): the notice says what the dashboard does
       const fromDomain = (settingsProfileDomain(fromProfile) || baseDomain) as ClassificationDomain;
       const toDomain = (settingsProfileDomain(toProfile) || fromDomain) as ClassificationDomain;
-      if (toProfile && toDomain !== fromDomain) {
-        return {
-          tone: 'warn',
-          text: `Perfil de ${DOMAIN_LABELS[toDomain] || toDomain}. A mudança de domínio aparece após recarregar a página`,
-        };
-      }
       const identifier = String(this.attrValue('identifier') ?? '');
       const profile = getActiveProfile();
+      if (toProfile && toDomain !== fromDomain) {
+        // Fatia B: o dashboard move o card de domínio ao vivo (MAIN MOVE-DOMAIN)
+        const group = resolveGroup({ deviceProfile: toProfile, identifier }, profile, toDomain).group;
+        const where = group && group !== 'ocultos' ? ` → ${GROUP_LABELS[group] || group}` : '';
+        return { tone: 'info', text: `Card movido para ${DOMAIN_LABELS[toDomain] || toDomain}${where}` };
+      }
       const before = resolveGroup({ deviceProfile: fromProfile, identifier }, profile, baseDomain).group;
       const after = resolveGroup({ deviceProfile: toProfile, identifier }, profile, baseDomain).group;
       if (after === 'ocultos') {
@@ -1126,8 +1184,16 @@ export class DeviceProfileTab {
       } else if (kind === 'owner') {
         if (!value) throw new Error('Selecione um Owner.');
         const previousOwner = this.entity?.customerId?.id ?? '';
+        // RFC-0243 B (AC-5): confirma só quando o device sai deste dashboard; Cancelar = nada gravado
+        if (value !== previousOwner && !(await this.confirmOwnerLeave(value))) {
+          restoreButtons();
+          return;
+        }
         await this.saveOwner(value);
         this.emitChange('ownerCustomerId', previousOwner, value);
+        if (value !== previousOwner && this.ownerLeavesDashboard(value)) {
+          this.rowNotices.set(field, { tone: 'warn', text: 'Device removido deste dashboard (owner alterado)' });
+        }
       } else if (field === 'identifier') {
         // RFC-0243 A2: same siblings helper / dialog / write path as the Geral save
         const committed = await this.commitIdentifier(value);
@@ -1138,6 +1204,14 @@ export class DeviceProfileTab {
         }
       } else {
         const previousValue = this.attrValue(field);
+        // RFC-0243 B (AC-13): perfil de outro domínio nunca é bloqueado, mas pede confirmação
+        if (
+          field === 'deviceProfile' &&
+          !(await this.confirmDomainMove(String(previousValue ?? '').trim(), value))
+        ) {
+          restoreButtons();
+          return;
+        }
         await this.saveAttribute(field, value);
         this.emitChange(field, previousValue, value);
         if (field === 'deviceProfile' && String(previousValue ?? '').trim() !== value) {

@@ -12,6 +12,7 @@ import { RetrolavagemTab, RETROLAVAGEM_PROFILE } from './retrolavagem/Retrolavag
 import { createTicketsTab } from './tickets/TicketsTab';
 import { renderDeviceIncidentsTab, renderDeviceWorkOrdersTab, resolveApi } from './myio-ops/DeviceOpsTabs';
 import { openConfirmDialog } from '../dialog';
+import { emitSettingsModalClosed } from './deviceSettingsEvents';
 import { getAnnotationPermissions } from '../../../utils/superAdminUtils';
 import { loadStoreSegmentCatalog, activitiesForSegment } from './commercialCatalog';
 import { isCommercialProfile } from './commercialTwin';
@@ -781,9 +782,13 @@ export class SettingsModalView {
       (this.originalActiveElement as HTMLElement).focus();
     }
 
+    const wasOpen = !!this.container.parentNode;
     if (this.container.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }
+    // RFC-0243 §5 (O-7): one `myio:settings-modal-closed` per close — the TELEMETRY that renders
+    // the card scrolls + highlights it; MAIN toasts when a moved card is not on screen.
+    if (wasOpen) emitSettingsModalClosed(this.config.deviceId);
   }
 
   /**

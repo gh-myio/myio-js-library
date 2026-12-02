@@ -2,7 +2,9 @@
 
 - **Feature name:** `settings-live-device-update`
 - **Start date:** 2026-12-02
-- **Status:** **rev. 4 (2026-12-02) — Draft, awaiting approval** (no code written yet).
+- **Status:** **rev. 4 (2026-12-02) — in implementation.**
+  - **Slice A** implemented (PR #182 + adjustments in PR #183); **Slice A2** implemented (PR #184); **Slice B**
+    in the PR "fatia B — owner, status do card, troca de domínio e anotações ao vivo" (ED-1462). Slice C pending.
   - **Rev. 4** folds in the code review of rev. 3 (feedback v1) and Rodrigo's decisions on these topics:
     - partial-save semantics;
     - empty-domain publication;
@@ -18,8 +20,9 @@
   the library. **Out of scope:** `v-5.4.0`, which follows RFC-0201.
 - **Jira:**
   - **ED-1453:** Slice A; Sprint 20; assignee Rodrigo.
-  - **ED-1457:** GCDR side of the identifier annotation; Sprint 20.
-  - Slices A2, B and C will get their own tickets.
+  - **ED-1457:** GCDR side of the identifier annotation; Sprint 20. Dependency of Slice A2.
+  - **ED-1462:** Slice B; Sprint 20.
+  - Slice C will get its own ticket.
 - **Depends on:**
   - ED-1413 / PR #178 (merged in `desenv`, `73115f02`): label-change confirmation, `deviceChangesQueue`, and GCDR
     `system` annotations read in the Annotations tab.
@@ -381,9 +384,21 @@ zero rows for that TB id. MAIN therefore:
    - After it closes, the destination TELEMETRY scrolls to the card if it is rendered.
    - Otherwise MAIN shows a toast "Device movido para Água".
 
-**Interim behaviour (Slice A shipped, Slice B not yet).** A cross-domain `deviceProfile` change is saved, but MAIN
-applies only the overlay. The modal says **"A mudança de domínio aparece após recarregar a página"** instead of
-announcing a move that the installed consumer does not perform yet.
+**Interim behaviour (Slice A only — removed in Slice B).** Between Slices A and B a cross-domain `deviceProfile`
+change was saved but MAIN applied only the overlay, and the modal said "A mudança de domínio aparece após recarregar a
+página". Slice B replaces that notice with the real move and the confirmation above.
+
+**Domain rule (Slice B).** The library's `settingsProfileDomain` (the rule of `createOrchestratorItem`) is the single
+rule: the modal uses it, and MAIN reads it through `LIB_SYMBOLS` with an identical inline fallback for older library
+bundles, both in `createOrchestratorItem` and in the settings handler. `getDomainFromProfile` stays for its other
+consumers (it differs for `CISTERNA`/`SOLENOIDE`).
+
+**Single-device value (O-8b, resolved in Slice B).** MAIN v-5.2.0 has no single-device value fetch for energy/water:
+values come from the per-customer `/summary` (cached per period) or `/devices/totals`. `hydrateDomain(target, period,
+{ force: true })` does **not** help, because admission is by alias (F0-12): the target hydration never brings the moved
+device. MAIN therefore reads the device's row (by `ingestionId`) from the target's per-customer `/summary` — usually
+already cached by the prefetch — with `/devices/totals` as fallback; temperature uses `latestHourlyTemperature` on the
+summary row. No row or no value → "sem leitura".
 
 #### 3.6 Identifier (LUC) and space siblings (Slice A2)
 
@@ -514,7 +529,7 @@ the handler:
 - apply the rule in `buildSummaryWater` and `requestSummary`;
 - fix the expected results for entrance, consumers and unmapped points with known values.
 
-These are tracked as O-10.
+O-10 (resolved in Slice B): water exclusion is out of RFC-0243 and will be specified in a future RFC.
 
 ## Phase 0 findings (verified in code)
 
@@ -666,13 +681,14 @@ This RFC generalizes them.
 | Commercial data and siblings | **Rev. 4:** commercial sync uses `findSpaceSiblings` (§3.6). |
 | Water exclusion | **Rev. 4:** AC-7 is energy only. The contract is domain-agnostic, and water is tracked as future work (§7, O-10). |
 | `system` annotations on cards | **Rev. 4 (Rodrigo):** Settings Annotations tab only; never on v5 cards or in the HEADER panel (§3.6). |
+| O-6 — Owner change "Desfazer" | **Slice B (decided):** no "Desfazer". The owner change asks for confirmation only when the device leaves this dashboard; reverting is a new owner change. |
+| O-8b (second half) — Single-device value fetch | **Slice B (verified):** none exists in MAIN v-5.2.0 for energy/water, and `hydrateDomain(force)` cannot bring a moved device (alias admission, F0-12). MAIN reads the device row by `ingestionId` from the target's per-customer `/summary` (cached), falling back to `/devices/totals`; no row → "sem leitura" (§3.5). |
+| O-10 — Water exclusion | **Slice B (decided):** out of RFC-0243. It will be specified in a future RFC (groups that can be excluded, rule in `buildSummaryWater` / `requestSummary`, expected results); the event contract and handler already accept it (§7). |
+| O-11 — Commercial sync and siblings | **Decided (2026-12-02): union.** ABL / contrato / segmento / atividade sync with the twin found in ThingsBoard (as today) **plus** the space siblings on this dashboard, de-duplicated by TB id. Not implemented in Slice B: follow-up in its own PR. |
 
 ## Open questions (rev. 4)
 
 | # | Question | Notes |
 |---|---|---|
-| **O-6** | Owner change "Desfazer": is a real reverse write in TB worth it? | Out of AC-5. Proposed: drop unless a job appears. |
-| **O-8b** (second half) | Is there a single-device value fetch per domain (ingestion id, unit, period), or must the target use `hydrateDomain(force)`? | Remaining Phase 0 item; it can be settled during Slice B. |
-| **O-10** | Water exclusion: which water groups can be excluded, and what are the expected entrance / consumers / unmapped results? | Future product decision (§7). It does not block any slice. |
-| **O-11** | Commercial sync via siblings changes behaviour: sensors that are in TB but **not** on this dashboard are no longer synced. Is that acceptable? | Follows from "only sensors on the panel". To confirm before Slice A2. |
-| **O-12** | GCDR keys used by dashboards must have `devices:write` (for `/changes`) and annotation read. Without them, ED-1413's queue drops the change after 5 × 403. | Validate on a real shopping before Slice A2 (also noted on PR #178 and ED-1457). |
+| **O-12** | GCDR keys used by dashboards must have `devices:write` (for `/changes`) and annotation read. Without them, ED-1413's queue drops the change after 5 × 403. | Validate on a real shopping (also noted on PR #178 and ED-1457, a dependency of Slice A2). |
+| **Legacy exclusion event** | `myio:device-exclusion-updated` still fires even when the TB save failed. | Pending decision; unchanged in Slice B. |

@@ -174,11 +174,12 @@ export function hasFieldChanges(changes: Partial<DeviceFieldChanges> | undefined
 }
 
 /**
- * Domain a `deviceProfile` belongs to, with the SAME rule MAIN_VIEW v-5.2.0 applies
- * (`createOrchestratorItem` / `_settingsProfileDomain`): the modal's "cross-domain"
- * notice must match what the consumer does, or it announces a move that never happens
- * (e.g. CISTERNA is water for MAIN but energy for `getDomainFromProfile`).
- * Returns null for an empty profile.
+ * Domain a `deviceProfile` belongs to — the SINGLE rule of the shopping dashboard
+ * (RFC-0243 fatia B). The modal uses it for the cross-domain confirmation, and MAIN_VIEW
+ * v-5.2.0 reads it through `LIB_SYMBOLS` (`createOrchestratorItem` + the settings handler),
+ * keeping an identical inline copy only as fallback for older library bundles. It differs
+ * from `getDomainFromProfile` (e.g. CISTERNA is water here, energy there), which stays for
+ * its other consumers. Returns null for an empty profile.
  */
 export function settingsProfileDomain(profile: unknown): DeviceSettingsDomain | null {
   const p = String(profile ?? '').trim().toLowerCase();
@@ -191,6 +192,27 @@ export function settingsProfileDomain(profile: unknown): DeviceSettingsDomain | 
   if (isWater) return 'water';
   if (p.includes('termostato') || p.includes('temperature')) return 'temperature';
   return 'energy';
+}
+
+/**
+ * RFC-0243 §5 / O-7 — dispatched once when the Settings modal closes, with the TB id of the
+ * device that was open. The visible TELEMETRY that renders that card scrolls to it and
+ * highlights it; MAIN toasts when a moved card is not on screen.
+ */
+export const SETTINGS_MODAL_CLOSED_EVENT = 'myio:settings-modal-closed' as const;
+
+export function emitSettingsModalClosed(deviceId: string | null | undefined): boolean {
+  const id = String(deviceId ?? '').trim();
+  if (!id) return false;
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return false;
+  if (typeof CustomEvent === 'undefined') return false;
+  try {
+    window.dispatchEvent(new CustomEvent(SETTINGS_MODAL_CLOSED_EVENT, { detail: { deviceId: id } }));
+    return true;
+  } catch (error) {
+    console.warn('[deviceSettingsEvents] settings-modal-closed dispatch failed:', error);
+    return false;
+  }
 }
 
 /** TB customer of the dashboard: explicit param, else the MAIN bridge (`MyIOUtils.customerTB_ID`). */
