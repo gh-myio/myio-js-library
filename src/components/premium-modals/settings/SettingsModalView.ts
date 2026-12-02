@@ -1,4 +1,5 @@
-import { ModalConfig, InterpolatedSlot, LabelChange, ChangeAuthor } from './types';
+import { ModalConfig, InterpolatedSlot, LabelChange, ChangeAuthor, IdentifierChange } from './types';
+import { confirmIdentifierChange, findSpaceSiblings, identifierChanged } from './spaceSiblings';
 import { mapDeviceStatusToCardStatus } from '../../../utils/devices/deviceStatus';
 import { deviceIcons, DEFAULT_DEVICE_ICON } from '../../../utils/devices/deviceIcons';
 import { ModalHeader } from '../../../utils/ModalHeader';
@@ -49,6 +50,8 @@ export class SettingsModalView {
   private loadedLabel = '';
   // ED-1413: the same label exactly as stored in ThingsBoard — the change's "from".
   private loadedLabelRaw = '';
+  // RFC-0243 A2: identifier (LUC) as loaded — a different one asks about the space siblings.
+  private loadedIdentifier = '';
   private saveConfirmPending = false;
   // RFC-0190: Exclude Groups Totals
   private excludeGroupsEnabled = false;
@@ -595,6 +598,10 @@ export class SettingsModalView {
         domain: this.config.domain,
         dashboardCustomerId: this.config.dashboardCustomerId,
         dialogContainer: this.container,
+        // RFC-0243 A2: inline ✏️ identifier → same siblings helper/dialog + GCDR history
+        spaceSiblingsResolver: this.config.spaceSiblingsResolver,
+        changedBy: () => this.resolveChangeAuthor(),
+        gcdrScope: cfg.gcdrCustomerId || orch.gcdrCustomerId || cfg.gcdrTenantId || orch.gcdrTenantId || undefined,
       });
       await this.deviceProfileTab.init();
       console.log('[SettingsModalView] DeviceProfileTab initialized');
@@ -4477,6 +4484,8 @@ export class SettingsModalView {
     // and the label exactly as ThingsBoard has it (the "from" of the change).
     this.loadedLabel = this.labelCase(data.label ?? '').trim();
     this.loadedLabelRaw = String(data.label ?? '').trim();
+    // RFC-0243 A2: baseline of the identifier (LUC) — its siblings are found with this value
+    this.loadedIdentifier = String(data.identifier ?? '').trim();
   }
 
   /** ED-1413: the controller calls this once ThingsBoard saved the new label. */
@@ -4517,33 +4526,82 @@ export class SettingsModalView {
     this.hideError();
     const formData = this.getFormData();
     const labelChange = this.detectLabelChange(formData);
+    const identifierTo = this.detectIdentifierChange(formData);
 
-    if (!labelChange) {
+    if (!labelChange && identifierTo === null) {
       this.config.onSave(formData);
       return;
     }
 
     this.saveConfirmPending = true;
-    let choice: string | null = null;
+    let identifierChange: IdentifierChange | undefined;
     try {
-      choice = await openConfirmDialog({
-        title: 'Trocar etiqueta',
-        message: `Trocar a etiqueta de "${labelChange.from || '(sem etiqueta)'}" para "${labelChange.to}"?\nEssa alteração fica registrada no histórico do dispositivo.`,
-        buttons: [
-          { label: 'Cancelar', variant: 'secondary', value: 'cancel' },
-          { label: 'Confirmar', variant: 'primary', value: 'confirm', autoFocus: true },
-        ],
-        theme: this.modal.classList.contains('theme-dark') ? 'dark' : 'light',
-        // The Settings overlay sits at z-index 9999999; mounting inside it keeps
-        // the dialog above the modal (document.body would render it behind).
-        container: this.container,
-      });
+      if (labelChange) {
+        const choice = await openConfirmDialog({
+          title: 'Trocar etiqueta',
+          message: `Trocar a etiqueta de "${labelChange.from || '(sem etiqueta)'}" para "${labelChange.to}"?\nEssa alteração fica registrada no histórico do dispositivo.`,
+          buttons: [
+            { label: 'Cancelar', variant: 'secondary', value: 'cancel' },
+            { label: 'Confirmar', variant: 'primary', value: 'confirm', autoFocus: true },
+          ],
+          theme: this.dialogTheme(),
+          // The Settings overlay sits at z-index 9999999; mounting inside it keeps
+          // the dialog above the modal (document.body would render it behind).
+          container: this.container,
+        });
+        if (choice !== 'confirm') return;
+      }
+
+      if (identifierTo !== null) {
+        // RFC-0243 §3.6: siblings resolved BEFORE the write, with the OLD identifier
+        const from = this.loadedIdentifier;
+        const siblings = from
+          ? await findSpaceSiblings({
+              identifier: from,
+              deviceId: this.config.deviceId || '',
+              resolver: this.config.spaceSiblingsResolver,
+            })
+          : [];
+        const scope = await confirmIdentifierChange({
+          from,
+          to: identifierTo,
+          siblings,
+          container: this.container,
+          theme: this.dialogTheme(),
+        });
+        // Cancelar: nothing is written; the modal stays open and editable
+        if (scope === 'cancel') return;
+        identifierChange = { from, to: identifierTo, scope, siblings: scope === 'all' ? siblings : [] };
+      }
     } finally {
       this.saveConfirmPending = false;
     }
 
-    if (choice !== 'confirm') return;
-    this.config.onSave(formData, { labelChange, changedBy: this.resolveChangeAuthor() });
+    this.config.onSave(formData, {
+      ...(labelChange ? { labelChange } : {}),
+      ...(identifierChange ? { identifierChange } : {}),
+      changedBy: this.resolveChangeAuthor(),
+    });
+  }
+
+  private dialogTheme(): 'light' | 'dark' {
+    return this.modal.classList.contains('theme-dark') ? 'dark' : 'light';
+  }
+
+  /**
+   * RFC-0243 A2: identifier (LUC) changed vs. the loaded value? Returns the new value,
+   * or null. Centrals are out of scope; clearing it is not a change (empty values are
+   * never written — `extractAttributes`).
+   */
+  private detectIdentifierChange(formData: Record<string, any>): string | null {
+    if (this.config.isGateway) return null;
+    const to = typeof formData.identifier === 'string' ? formData.identifier.trim() : '';
+    return identifierChanged(this.loadedIdentifier, to) ? to : null;
+  }
+
+  /** RFC-0243 A2: the controller calls this once ThingsBoard saved the new identifier. */
+  setLoadedIdentifier(identifier: string): void {
+    this.loadedIdentifier = String(identifier ?? '').trim();
   }
 
   private setupAccessibility(): void {

@@ -34,6 +34,19 @@ import {
   type DeviceFieldChanges,
 } from '../deviceSettingsEvents';
 import {
+  confirmIdentifierChange,
+  describeSiblingFailures,
+  findSpaceSiblings,
+  identifierChanged,
+  newIdentifierBatchId,
+  writeIdentifierToSiblings,
+  type SpaceSibling,
+  type SpaceSiblingsResolver,
+} from '../spaceSiblings';
+import { recordIdentifierChanges, type IdentifierChangeTarget } from '../device-changes/deviceChangesQueue';
+import type { DeviceSettingsEntityResult } from '../deviceSettingsEvents';
+import type { ChangeAuthor } from '../types';
+import {
   getActiveProfile,
   resolveCategory,
   resolveGroup,
@@ -63,6 +76,15 @@ export interface DeviceProfileTabConfig {
   dashboardCustomerId?: string;
   /** RFC-0243: mount target of `openMessageDialog` (the Settings overlay; default document.body). */
   dialogContainer?: HTMLElement;
+  /**
+   * RFC-0243 A2: devices of this dashboard sharing the identifier (space siblings).
+   * Default: `window.MyIOOrchestrator.findDevicesByIdentifier`; none → no siblings dialog.
+   */
+  spaceSiblingsResolver?: SpaceSiblingsResolver | null;
+  /** RFC-0243 A2: who made the change (GCDR history — the customer API key carries no user). */
+  changedBy?: () => ChangeAuthor | undefined;
+  /** RFC-0243 A2: customer scope of the ED-1413 queue entries (gcdrCustomerId / tenant). */
+  gcdrScope?: string;
 }
 
 /** RFC-0243: inline message under a row (destination of the card, or the error of a write). */
@@ -409,6 +431,123 @@ export class DeviceProfileTab {
     const idx = this.attributes.findIndex((a) => a.key === key);
     if (idx >= 0) this.attributes[idx] = { key, value };
     else this.attributes.push({ key, value });
+  }
+
+  /** RFC-0243 A2: the same SERVER_SCOPE write on ANOTHER device (a space sibling). Never throws. */
+  private async saveAttributesFor(
+    tbDeviceId: string,
+    payload: Record<string, unknown>
+  ): Promise<{ ok: boolean; written?: Record<string, unknown>; error?: unknown }> {
+    try {
+      const res = await fetch(
+        `${this.config.tbBaseUrl}/api/plugins/telemetry/DEVICE/${tbDeviceId}/attributes/SERVER_SCOPE`,
+        {
+          method: 'POST',
+          headers: this.headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload),
+        }
+      );
+      return res.ok ? { ok: true, written: { ...payload } } : { ok: false, error: `HTTP ${res.status}` };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  }
+
+  /**
+   * RFC-0243 A2 — inline ✏️ of `identifier`: resolves the space siblings with the OLD value
+   * (before the write), asks "apenas este / todos / cancelar" when there are any, writes, then
+   * publishes ONE event (entities[] + batchId) and records the GCDR history (ED-1413 queue).
+   * @returns false when the user cancelled (nothing written).
+   */
+  private async commitIdentifier(value: string): Promise<boolean> {
+    const deviceId = this.config.deviceId;
+    const previous = String(this.attrValue('identifier') ?? '').trim();
+    if (!identifierChanged(previous, value)) {
+      // Same LUC (or cleared): plain write, as before
+      await this.saveAttribute('identifier', value);
+      this.emitChange('identifier', previous, value);
+      return true;
+    }
+
+    const siblings = previous
+      ? await findSpaceSiblings({ identifier: previous, deviceId, resolver: this.config.spaceSiblingsResolver })
+      : [];
+    const scope = await confirmIdentifierChange({
+      from: previous,
+      to: value,
+      siblings,
+      container: this.config.dialogContainer,
+    });
+    if (scope === 'cancel') return false;
+
+    await this.saveAttribute('identifier', value); // failure → row error, siblings untouched
+
+    const entities: DeviceSettingsEntityResult[] = [];
+    const own: Partial<DeviceFieldChanges> = {};
+    addFieldChange(own, 'identifier', previous, value);
+    entities.push({ deviceId, changes: own });
+    const targets: IdentifierChangeTarget[] = [
+      { tbDeviceId: deviceId, gcdrDeviceId: this.gcdrDeviceId(), from: previous, label: this.entity?.label },
+    ];
+
+    let batchId: string | undefined;
+    if (scope === 'all' && siblings.length > 0) {
+      batchId = newIdentifierBatchId();
+      const results = await writeIdentifierToSiblings({
+        siblings,
+        identifier: value,
+        save: (tbId, payload) => this.saveAttributesFor(tbId, payload),
+      });
+      const failed: SpaceSibling[] = [];
+      for (const r of results) {
+        const from = String(r.sibling.identifier ?? previous).trim();
+        if (!r.ok) {
+          failed.push(r.sibling);
+          continue;
+        }
+        const changes: Partial<DeviceFieldChanges> = {};
+        addFieldChange(changes, 'identifier', from, value);
+        entities.push({ deviceId: r.sibling.tbId, changes });
+        targets.push({
+          tbDeviceId: r.sibling.tbId,
+          gcdrDeviceId: r.sibling.gcdrDeviceId,
+          from,
+          label: r.sibling.label || r.sibling.name,
+        });
+      }
+      this.rowNotices.set(
+        'identifier',
+        failed.length
+          ? { tone: 'error', text: describeSiblingFailures(failed, previous) }
+          : { tone: 'info', text: `LUC atualizado em ${results.length + 1} sensores do espaço` }
+      );
+    }
+
+    try {
+      emitDeviceSettingsChanged({
+        source: 'device-profile',
+        domain: this.config.domain,
+        dashboardCustomerId: resolveDashboardCustomerId(this.config.dashboardCustomerId),
+        ...(batchId ? { batchId } : {}),
+        entities,
+      });
+    } catch (e) {
+      console.warn('[DeviceProfileTab] RFC-0243: failed to emit device-settings-changed:', e);
+    }
+
+    try {
+      const g = this.config.gcdr || {};
+      recordIdentifierChanges(
+        { targets, to: value, changedBy: this.config.changedBy?.(), batchId },
+        {
+          api: { gcdrApiBaseUrl: g.baseUrl, gcdrApiKey: g.apiKey, gcdrTenantId: g.tenantId },
+          scope: this.config.gcdrScope,
+        }
+      );
+    } catch (e) {
+      console.error('[DeviceProfileTab] RFC-0243: failed to record identifier change in GCDR:', e);
+    }
+    return true;
   }
 
   /** Fetch → patch one field → `POST /api/device` (same pattern as saveEntityLabel/changeDeviceProfile). */
@@ -944,6 +1083,14 @@ export class DeviceProfileTab {
     if (cancelBtn) cancelBtn.disabled = true;
     this.rowNotices.delete(field);
     this.paintRowNotice(row, field);
+    const restoreButtons = (): void => {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.removeAttribute('aria-busy');
+        saveBtn.innerHTML = saveBtnHtml;
+      }
+      if (cancelBtn) cancelBtn.disabled = false;
+    };
 
     try {
       if (kind === 'tariff-category') {
@@ -981,10 +1128,17 @@ export class DeviceProfileTab {
         const previousOwner = this.entity?.customerId?.id ?? '';
         await this.saveOwner(value);
         this.emitChange('ownerCustomerId', previousOwner, value);
+      } else if (field === 'identifier') {
+        // RFC-0243 A2: same siblings helper / dialog / write path as the Geral save
+        const committed = await this.commitIdentifier(value);
+        if (!committed) {
+          // Cancelar: nothing written — the editor stays open with the typed value
+          restoreButtons();
+          return;
+        }
       } else {
         const previousValue = this.attrValue(field);
         await this.saveAttribute(field, value);
-        // Identifier: only the open device for now (space siblings = RFC-0243 Slice A2)
         this.emitChange(field, previousValue, value);
         if (field === 'deviceProfile' && String(previousValue ?? '').trim() !== value) {
           const notice = this.describeProfileMove(String(previousValue ?? '').trim(), value);
@@ -994,12 +1148,7 @@ export class DeviceProfileTab {
       this.renderAndAttach();
     } catch (e) {
       // RFC-0243 §5: no alert() — the error stays on the row, the editor stays open
-      if (saveBtn) {
-        saveBtn.disabled = false;
-        saveBtn.removeAttribute('aria-busy');
-        saveBtn.innerHTML = saveBtnHtml;
-      }
-      if (cancelBtn) cancelBtn.disabled = false;
+      restoreButtons();
       this.showRowError(field, 'Erro ao salvar: ' + (e instanceof Error ? e.message : String(e)));
     }
   }

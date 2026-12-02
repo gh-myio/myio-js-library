@@ -26,8 +26,16 @@ import {
   buildLabelChangeEntry,
   flushPendingDeviceChanges,
   recordDeviceChange,
+  recordIdentifierChanges,
   type DeviceChangesDeps,
+  type IdentifierChangeTarget,
 } from './device-changes/deviceChangesQueue';
+import {
+  describeSiblingFailures,
+  formatSiblingLine,
+  newIdentifierBatchId,
+  writeIdentifierToSiblings,
+} from './spaceSiblings';
 
 export class SettingsController {
   /** Device(s) gêmeo(s) da loja (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier) — recebem os dados comerciais no save. */
@@ -43,6 +51,10 @@ export class SettingsController {
    * refreshed after each successful write — the baseline for "only real changes".
    */
   private loadedState: Record<string, unknown> = {};
+  /** RFC-0243 A2: loaded state of the space siblings written by "atualizar todos" (per TB id). */
+  private siblingBaseline = new Map<string, Record<string, unknown>>();
+  /** RFC-0243 A2: old LUC of the last "atualizar todos" (for the partial-failure message). */
+  private lastIdentifierFrom = '';
 
   constructor(params: OpenDashboardPopupSettingsParams) {
     this.params = params;
@@ -74,6 +86,7 @@ export class SettingsController {
       customerName: params.customerName, // RFC-0077: Pass customer/shopping name for display
       customerId: params.customerId || (window as any).MyIOUtils?.customerTB_ID || undefined, // Shared customer context for settings tabs
       dashboardCustomerId: resolveDashboardCustomerId(params.dashboardCustomerId), // RFC-0243
+      spaceSiblingsResolver: params.spaceSiblingsResolver, // RFC-0243 A2 (default: MyIOOrchestrator)
       deviceId: params.deviceId, // RFC-0077: Pass deviceId for Power Limits feature
       jwtToken: params.jwtToken, // RFC-0077: Pass jwtToken for API calls
       tbBaseUrl: params.api?.tbBaseUrl, // Pass tbBaseUrl for superAdmin API calls
@@ -339,7 +352,7 @@ export class SettingsController {
     this.view.showLoadingState(true);
 
     try {
-      const result = await this.saveSettings(formData);
+      const result = await this.saveSettings(formData, meta);
 
       // ED-1413: the label reached ThingsBoard → register the confirmed change
       // in GCDR (even if another part of the save failed) and stop treating it
@@ -348,6 +361,9 @@ export class SettingsController {
         this.view.setLoadedLabel(meta.labelChange.to);
         this.recordLabelChange(meta);
       }
+
+      // RFC-0243 A2: same for the identifier — every device it reached gets its GCDR history
+      if (meta?.identifierChange) this.afterIdentifierWrite(meta, result);
 
       // RFC-0243: built from what was actually written, BEFORE choosing the
       // success/error message — a partial save still publishes what reached TB.
@@ -399,7 +415,50 @@ export class SettingsController {
     }
   }
 
-  private async saveSettings(formData: Record<string, any>): Promise<PersistResult> {
+  /**
+   * RFC-0243 A2: the identifier write is confirmed per device. Refreshes the view's
+   * baseline and records the change in GCDR (ED-1413 queue): "apenas este" = the open
+   * device only; "todos" = every written device, same batchId. Never throws.
+   */
+  private afterIdentifierWrite(meta: SaveMeta, result: PersistResult): void {
+    const change = meta.identifierChange;
+    if (!change) return;
+    try {
+      const device = result.written?.find((w) => w.deviceId === this.params.deviceId);
+      const deviceWritten = device?.attributes?.identifier !== undefined;
+      if (!deviceWritten) return;
+      this.view.setLoadedIdentifier(change.to);
+
+      const targets: IdentifierChangeTarget[] = [
+        {
+          tbDeviceId: this.params.deviceId,
+          gcdrDeviceId: this.gcdrDeviceId || this.params.gcdrDeviceId,
+          from: change.from,
+          label: this.params.label,
+        },
+      ];
+      if (change.scope === 'all') {
+        const okIds = new Set((result.identifierSiblings || []).filter((s) => s.ok).map((s) => s.deviceId));
+        for (const sibling of change.siblings) {
+          if (!okIds.has(sibling.tbId)) continue;
+          targets.push({
+            tbDeviceId: sibling.tbId,
+            gcdrDeviceId: sibling.gcdrDeviceId,
+            from: String(sibling.identifier ?? change.from).trim(),
+            label: sibling.label || sibling.name,
+          });
+        }
+      }
+      recordIdentifierChanges(
+        { targets, to: change.to, changedBy: meta.changedBy, batchId: result.identifierBatchId },
+        this.deviceChangesDeps()
+      );
+    } catch (error) {
+      console.error('[SettingsModal] RFC-0243: failed to record identifier change in GCDR:', error);
+    }
+  }
+
+  private async saveSettings(formData: Record<string, any>, meta?: SaveMeta): Promise<PersistResult> {
     const result: PersistResult = {
       ok: true,
       timestamp: new Date().toISOString(),
@@ -495,6 +554,51 @@ export class SettingsController {
       }
     }
 
+    // 2b. RFC-0243 A2 — "atualizar todos": o mesmo identifier em cada irmão do espaço
+    //     (uma requisição por TB id, resultado por id, sem rollback). Só depois que o
+    //     device aberto recebeu o novo LUC — senão os irmãos ficariam à frente dele.
+    const idChange = meta?.identifierChange;
+    if (idChange && idChange.scope === 'all' && idChange.siblings.length > 0) {
+      this.lastIdentifierFrom = idChange.from;
+      result.identifierBatchId = newIdentifierBatchId();
+      result.identifierSiblings = [];
+      const deviceGotIdentifier = deviceWrites.attributes?.identifier !== undefined;
+      if (!deviceGotIdentifier) {
+        for (const s of idChange.siblings) {
+          result.identifierSiblings.push({
+            deviceId: s.tbId,
+            name: formatSiblingLine(s),
+            ok: false,
+            error: { code: 'NOT_ATTEMPTED', message: 'não gravado (falha no device aberto)' },
+          });
+        }
+        result.ok = false;
+      } else {
+        const siblingResults = await writeIdentifierToSiblings({
+          siblings: idChange.siblings,
+          identifier: idChange.to,
+          extra: () => ({ lastUpdatedTime: Date.now() }),
+          save: (tbId, payload) => this.persister.saveServerScopeAttributes(tbId, payload),
+        });
+        for (const r of siblingResults) {
+          const tbId = r.sibling.tbId;
+          this.siblingBaseline.set(tbId, { identifier: r.sibling.identifier ?? idChange.from });
+          result.identifierSiblings.push({
+            deviceId: tbId,
+            name: formatSiblingLine(r.sibling),
+            ok: r.ok,
+            ...(r.ok ? {} : { error: { code: 'UNKNOWN_ERROR', message: r.error || 'erro' } }),
+          });
+          if (r.ok) {
+            writes.push({ deviceId: tbId, attributes: r.written });
+          } else {
+            result.ok = false;
+            writes.push({ deviceId: tbId, failed: ['identifier'] });
+          }
+        }
+      }
+    }
+
     // 3. Lojas: replica os dados comerciais no device gêmeo (energia ↔ água, mesmo identifier)
     const commercial = pickCommercial(formData);
     if (this.commercialTwins.length > 0 && Object.keys(commercial).length > 0) {
@@ -535,26 +639,30 @@ export class SettingsController {
    */
   private emitSettingsChanged(result: PersistResult): void {
     try {
-      const entities: DeviceSettingsEntityResult[] = [];
+      // One entity per device: a twin that is also a space sibling (A2) gets both writes merged
+      const byId = new Map<string, DeviceSettingsEntityResult>();
       for (const w of result.written || []) {
         const isDevice = w.deviceId === this.params.deviceId;
         const twin = isDevice ? null : this.commercialTwins.find((t) => t.id === w.deviceId);
+        // A2 sibling write (identifier) → its own baseline; twin write (commercial) → twin attrs
+        const sibling =
+          !isDevice && w.attributes?.identifier !== undefined ? this.siblingBaseline.get(w.deviceId) : undefined;
         const loaded: Record<string, unknown> = isDevice
           ? this.loadedState
-          : (twin?.attrs as Record<string, unknown> | undefined) || {};
-        const changes: Partial<DeviceFieldChanges> = {};
+          : sibling || (twin?.attrs as Record<string, unknown> | undefined) || {};
+        let entity = byId.get(w.deviceId);
+        if (!entity) {
+          entity = { deviceId: w.deviceId, changes: {} };
+          byId.set(w.deviceId, entity);
+        }
+        const changes = entity.changes;
 
         if (w.label !== undefined) addFieldChange(changes, 'label', loaded.label, w.label);
         for (const [key, value] of Object.entries(w.attributes || {})) {
           if (SettingsController.EVENT_IGNORED_KEYS.has(key)) continue;
           addFieldChange(changes, key, loaded[key], value);
         }
-
-        entities.push({
-          deviceId: w.deviceId,
-          changes,
-          ...(w.failed && w.failed.length ? { failed: [...w.failed] } : {}),
-        });
+        if (w.failed && w.failed.length) entity.failed = [...(entity.failed || []), ...w.failed];
 
         // Refresh the baseline with what TB now holds
         if (w.label !== undefined) loaded.label = w.label;
@@ -565,7 +673,9 @@ export class SettingsController {
         source: 'general',
         domain: this.params.domain,
         dashboardCustomerId: resolveDashboardCustomerId(this.params.dashboardCustomerId),
-        entities,
+        // RFC-0243 A2: "atualizar todos" — one event, every written device, shared batchId
+        ...(result.identifierBatchId ? { batchId: result.identifierBatchId } : {}),
+        entities: Array.from(byId.values()),
       });
     } catch (error) {
       // Never let the live-update signal break the save flow
@@ -604,6 +714,18 @@ export class SettingsController {
       if (!twin.ok) {
         errors.push(`Dados de cadastro não replicados em ${twin.name}: ${twin.error?.message || 'erro'}`);
       }
+    }
+
+    // RFC-0243 A2: sensors of the space that kept the old LUC (no rollback of the others)
+    const keptOld = (result.identifierSiblings || []).filter((s) => !s.ok);
+    if (keptOld.length) {
+      const from = this.lastIdentifierFrom;
+      errors.push(
+        describeSiblingFailures(
+          keptOld.map((s) => ({ tbId: s.deviceId, label: s.name })),
+          from
+        )
+      );
     }
 
     return errors.length > 0 ? errors.join('; ') : 'Failed to save settings';

@@ -1,5 +1,6 @@
 import type { GCDRCustomerBundle } from '../gcdr-sync/types';
 import type { StoreSegmentCatalogSource } from './commercialCatalog';
+import type { SpaceSibling, SpaceSiblingsResolver } from './spaceSiblings';
 
 export type TbScope = 'CLIENT_SCOPE' | 'SERVER_SCOPE';
 export type Domain = 'energy' | 'water' | 'temperature';
@@ -29,6 +30,11 @@ export interface OpenDashboardPopupSettingsParams {
    * Default: `window.MyIOUtils.customerTB_ID`.
    */
   dashboardCustomerId?: string;
+  /**
+   * RFC-0243 A2: resolver of the space siblings (devices of this dashboard with the same
+   * identifier). Default: `window.MyIOOrchestrator.findDevicesByIdentifier` (MAIN_VIEW v-5.2.0).
+   */
+  spaceSiblingsResolver?: SpaceSiblingsResolver | null;
   mapInstantaneousPower?: object
   deviceMapInstaneousPower?: object
 
@@ -179,6 +185,18 @@ export interface PersistResult {
    * built from this — never from the form.
    */
   written?: PersistedEntityWrites[];
+  /**
+   * RFC-0243 A2: "atualizar todos" — identifier write per space sibling. A failed one
+   * keeps the old LUC (no rollback); the modal lists it.
+   */
+  identifierSiblings?: Array<{
+    deviceId: string;
+    name: string;
+    ok: boolean;
+    error?: { code: string; message: string; cause?: unknown };
+  }>;
+  /** RFC-0243 A2: shared id of the devices written by one "atualizar todos". */
+  identifierBatchId?: string;
   timestamp?: string;
 }
 
@@ -326,7 +344,13 @@ export interface ModalConfig {
    */
   interpolatedSlots?: InterpolatedSlot[];
 
-  /** `meta` is set only when the user confirmed a label change (ED-1413). */
+  /**
+   * RFC-0243 A2: devices of this dashboard sharing an identifier (space siblings).
+   * Default: `window.MyIOOrchestrator.findDevicesByIdentifier`; none → no siblings dialog.
+   */
+  spaceSiblingsResolver?: SpaceSiblingsResolver | null;
+
+  /** `meta` is set only when the user confirmed a label (ED-1413) or identifier (RFC-0243 A2) change. */
   onSave: (formData: Record<string, any>, meta?: SaveMeta) => Promise<void>;
   onClose: () => void;
 }
@@ -346,9 +370,23 @@ export interface ChangeAuthor {
   name: string;
 }
 
+/**
+ * RFC-0243 A2: identifier (LUC) change confirmed in the Settings modal. `siblings` are the
+ * other sensors of the space (resolved with the OLD identifier, before the write) that must
+ * also be written — non-empty only for "atualizar todos".
+ */
+export interface IdentifierChange {
+  from: string;
+  to: string;
+  scope: 'one' | 'all';
+  siblings: SpaceSibling[];
+}
+
 /** ED-1413: extra context the view hands the controller on save. */
 export interface SaveMeta {
   labelChange?: LabelChange;
+  /** RFC-0243 A2 */
+  identifierChange?: IdentifierChange;
   changedBy?: ChangeAuthor;
 }
 
