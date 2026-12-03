@@ -6,6 +6,7 @@
   - **Slice A** implemented (PR #182 + adjustments in PR #183); **Slice A2** implemented (PR #184); **Slice B**
     in the PR "fatia B — owner, status do card, troca de domínio e anotações ao vivo" (ED-1462, PR #185); **Slice C**
     implemented in the PR "fatia C — combobox de deviceProfile com prévia do destino" (based on PR #185; AC-14).
+    **O-11 (commercial sync = union of TB twin + panel siblings)** implemented in its own PR (§3.6).
   - **Rev. 4** folds in the code review of rev. 3 (feedback v1) and Rodrigo's decisions on these topics:
     - partial-save semantics;
     - empty-domain publication;
@@ -438,6 +439,36 @@ link**. This happens today, and in rev. 3 it would also have been masked by a me
 - **Commercial data follow the siblings** (decided in rev. 4). `findCommercialTwins` (today: a TB query for the
   opposite profile only) is replaced by `findSpaceSiblings`. ABL / contract / segment / activity are read from and
   written to the store sensors (`3F_MEDIDOR` / `HIDROMETRO`) among the siblings on this dashboard.
+  **Superseded by O-11 (union), below.**
+
+**Commercial data: union (O-11, implemented).** On save, ABL / contrato / segmento / atividade are written to the
+union of:
+
+- **(a)** the TB twin(s) of `findCommercialTwins` (opposite store profile, same identifier + customer), as before;
+- **(b)** the space siblings on this dashboard (`findSpaceSiblings`), store profiles only (`3F_MEDIDOR` /
+  `HIDROMETRO`). A sibling whose `deviceProfile` is unknown is left out; the TB twin still covers it through (a).
+
+Rules (`commercialTwin.ts` `unionCommercialTargets` / `resolveCommercialTargets`, `SettingsController.saveSettings`
+step 3):
+
+- **De-duplication:** by TB id, without the open device. A device found by both sets is written once (`source:
+  'both'`). Only the open device's store profile enables the sync, as before.
+- **Lookup identifier = as saved.** A2 writes the identifier (device, then "atualizar todos" siblings) **before** the
+  commercial sync, so the sync uses the identifier the device holds after this save:
+  - unchanged → (a) reuses the twins resolved at open (no extra TB request) and (b) uses the same identifier;
+  - changed → (a) re-queries TB with the new identifier and (b) resolves siblings with the new identifier, plus the
+    siblings that "atualizar todos" just moved (MAIN's index only sees their new LUC after the event);
+  - "apenas este" → the old space no longer receives the commercial data (it keeps its own).
+- **Fallbacks:** no MAIN resolver or an older MAIN → (b) = `[]` (exactly the previous behaviour). A failing TB twin
+  query still syncs (b); a failing resolver still syncs (a). A twin query that failed at open is retried on save.
+- **Partial failures:** one result per TB id in `PersistResult.commercialTwins` (now with `source`); the modal reuses
+  the message "Dados de cadastro não replicados em …". No rollback, no confirmation dialog (automatic, as before).
+- **Event:** every written target is in the single `myio:device-settings-changed` `entities[]`, with the commercial
+  fields under `changes.attributes` (`from` = the TB twin's values when known; siblings carry only `to`). MAIN treats
+  `attributes` as informational: the fields are not shown on the cards, nothing is patched and no rehydrate is
+  scheduled (`_onDeviceSettingsChanged` skips entities without canonical fields).
+- **GCDR queue:** unchanged. `deviceChangesQueue` only annotates `label` and `identifier`; commercial fields are never
+  recorded.
 
 **GCDR `system` annotation.** Every identifier write is recorded through the ED-1413 queue (`deviceChangesQueue`) with
 `POST /api/v1/devices/:id/changes` (RFC-0094 G-2, `source: 'tb-settings-modal'`):
@@ -705,13 +736,13 @@ This RFC generalizes them.
 | O-9 — Jira ticket | **ED-1453** (Slice A) and **ED-1457** (GCDR identifier annotation), Sprint 20. |
 | Identifier: one device or all? | **Rev. 4 (Rodrigo):** dialog with "apenas este" / "todos" / "cancelar", listing siblings on this dashboard (§3.6). |
 | Annotate siblings on "apenas este"? | **Rev. 4:** no. Only written devices are annotated. |
-| Commercial data and siblings | **Rev. 4:** commercial sync uses `findSpaceSiblings` (§3.6). |
+| Commercial data and siblings | **Rev. 4:** commercial sync uses `findSpaceSiblings` (§3.6). **Superseded by O-11 (union):** TB twin + siblings. |
 | Water exclusion | **Rev. 4:** AC-7 is energy only. The contract is domain-agnostic, and water is tracked as future work (§7, O-10). |
 | `system` annotations on cards | **Rev. 4 (Rodrigo):** Settings Annotations tab only; never on v5 cards or in the HEADER panel (§3.6). |
 | O-6 — Owner change "Desfazer" | **Slice B (decided):** no "Desfazer". The owner change asks for confirmation only when the device leaves this dashboard; reverting is a new owner change. |
 | O-8b (second half) — Single-device value fetch | **Slice B (verified):** none exists in MAIN v-5.2.0 for energy/water, and `hydrateDomain(force)` cannot bring a moved device (alias admission, F0-12). MAIN reads the device row by `ingestionId` from the target's per-customer `/summary` (cached), falling back to `/devices/totals`; no row → "sem leitura" (§3.5). |
 | O-10 — Water exclusion | **Slice B (decided):** out of RFC-0243. It will be specified in a future RFC (groups that can be excluded, rule in `buildSummaryWater` / `requestSummary`, expected results); the event contract and handler already accept it (§7). |
-| O-11 — Commercial sync and siblings | **Decided (2026-12-02): union.** ABL / contrato / segmento / atividade sync with the twin found in ThingsBoard (as today) **plus** the space siblings on this dashboard, de-duplicated by TB id. Not implemented in Slice B: follow-up in its own PR. |
+| O-11 — Commercial sync and siblings | **Decided (2026-12-02): union.** ABL / contrato / segmento / atividade sync with the twin found in ThingsBoard (as today) **plus** the space siblings on this dashboard, de-duplicated by TB id. **Implemented** in the PR "O-11 — dados comerciais sincronizam com gêmeo do TB + irmãos do painel" (§3.6, "Commercial data: union"). |
 
 ## Open questions (rev. 4)
 
