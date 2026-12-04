@@ -391,32 +391,61 @@ describe('DeviceProfileTab — evento por ✔️ + UX (AC-3/4/10/12)', () => {
     expect(save.disabled).toBe(false);
   });
 
-  it('regra única de domínio: CISTERNA é água (pede confirmação); SOLENOIDE/SENSOR_TEMP seguem em energia (sem diálogo)', async () => {
+  it('regra única de domínio: CISTERNA (água) e SENSOR_TEMP (temperatura) pedem confirmação; SOLENOIDE segue em energia', async () => {
     const openDialog = vi.fn(async () => 'confirm');
-    const a = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
-    await a.edit('deviceProfile', 'CISTERNA');
-    await tick();
-    await tick();
-    expect(openDialog).toHaveBeenCalledTimes(1);
-
-    for (const profile of ['SOLENOIDE', 'SENSOR_TEMP']) {
+    for (const [profile, target] of [
+      ['CISTERNA', 'Água'],
+      ['SENSOR_TEMP', 'Temperatura'],
+    ] as const) {
       document.body.innerHTML = '';
       openDialog.mockClear();
-      const b = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
-      await b.edit('deviceProfile', profile);
+      const a = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
+      await a.edit('deviceProfile', profile);
       await tick();
       await tick();
-      expect(openDialog).not.toHaveBeenCalled(); // PATCH dentro de energia
-      expect(b.container.querySelector('[data-notice-for="deviceProfile"]')?.textContent ?? '').not.toMatch(
-        /Água|Temperatura/
+      expect(openDialog).toHaveBeenCalledTimes(1);
+      expect((openDialog.mock.calls[0] as any[])[0].message).toBe(
+        `Este device vai sair de Energia e passar para ${target}.`
       );
     }
+
+    document.body.innerHTML = '';
+    openDialog.mockClear();
+    const b = await open([{ key: 'deviceProfile', value: '3F_MEDIDOR' }], { openDialog });
+    await b.edit('deviceProfile', 'SOLENOIDE');
+    await tick();
+    await tick();
+    expect(openDialog).not.toHaveBeenCalled(); // PATCH dentro de energia (por ora)
+    expect(b.container.querySelector('[data-notice-for="deviceProfile"]')?.textContent ?? '').not.toMatch(
+      /Água|Temperatura/
+    );
   });
 
   it('settingsProfileDomain é a regra exportada pela lib (bridge LIB_SYMBOLS da MAIN)', () => {
     expect(typeof (lib as any).settingsProfileDomain).toBe('function');
     expect((lib as any).settingsProfileDomain('CISTERNA')).toBe('water');
     expect((lib as any).SETTINGS_MODAL_CLOSED_EVENT).toBe('myio:settings-modal-closed');
+  });
+
+  it('ED-1453: uma regra só — getDomainFromProfile e settingsProfileDomain delegam a resolveProfileDomain', () => {
+    const profiles = [
+      '3F_MEDIDOR', 'ELEVADOR', 'BOMBA_CAG', 'ENTRADA', 'HIDROMETRO', 'HIDROMETRO_SHOPPING', 'CAIXA_DAGUA',
+      'TANK', 'CISTERNA', 'CISTERNA_ENTRADA', 'BOMBA_CISTERNA', 'BOMBA_POCO', 'TERMOSTATO',
+      'TERMOSTATO_EXTERNAL', 'SENSOR_TEMP', '3F_MEDIDOR_ARQUIVADO',
+    ];
+    for (const p of profiles) {
+      expect([p, (lib as any).getDomainFromProfile(p)]).toEqual([p, (lib as any).resolveProfileDomain(p)]);
+      expect([p, (lib as any).settingsProfileDomain(p)]).toEqual([p, (lib as any).resolveProfileDomain(p)]);
+    }
+    // antes: CISTERNA caía em energia no getDomainFromProfile
+    expect((lib as any).getDomainFromProfile('CISTERNA')).toBe('water');
+    expect((lib as any).getDomainFromProfile('SENSOR_TEMP')).toBe('temperature');
+    // SOLENOIDE: única diferença — água por padrão (BAS), energia no shopping
+    expect((lib as any).getDomainFromProfile('SOLENOIDE')).toBe('water');
+    expect((lib as any).settingsProfileDomain('SOLENOIDE')).toBe('energy');
+    expect((lib as any).resolveProfileDomain('SOLENOIDE', { solenoidDomain: 'energy' })).toBe('energy');
+    expect((lib as any).resolveProfileDomain('')).toBeNull();
+    expect((lib as any).getDomainFromProfile('')).toBe('energy');
   });
 
   it('deviceProfile ausente → "— (não definido)" em âmbar com tooltip; ✏️ cria o atributo', async () => {

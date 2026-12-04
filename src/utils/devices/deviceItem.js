@@ -141,18 +141,45 @@ export function isEnergyDevice(deviceProfile) {
 }
 
 /**
- * Determines the domain for a device based on its PROFILE.
+ * Regra ÚNICA de domínio por deviceProfile (RFC-0207: o profile é a única autoridade;
+ * RFC-0243 / ED-1453: uma só regra para lib, modal de Settings e MAIN_VIEW).
+ *
+ * - Água: hidrômetros (`HIDROMETRO*`), `TANK`, `WATER`, reservatórios `CISTERNA*` / `CAIXA*`
+ *   (exceto bombas: `BOMBA_CISTERNA`, `BOMBA_CAIXA…` são energia).
+ * - Temperatura: `TERMOSTATO*`, `SENSOR_TEMP` e qualquer profile com `TEMP` / `TEMPERATURE`.
+ * - SOLENOIDE: válvula de controle, nem água nem energia. Por padrão é água (o BAS monta a aba
+ *   "Solenóide" e o card on/off no domínio água e descarta solenoides do domínio energia);
+ *   o dashboard de shopping passa `{ solenoidDomain: 'energy' }` (por ora).
+ * - O resto é energia.
+ *
+ * @param {unknown} deviceProfile - Device profile (única autoridade; null/undefined → null)
+ * @param {{ solenoidDomain?: 'water' | 'energy' }} [options]
+ * @returns {'energy' | 'water' | 'temperature' | null} null para profile vazio (o chamador decide o default)
+ */
+export function resolveProfileDomain(deviceProfile, options = {}) {
+  const p = String(deviceProfile ?? '').trim().toUpperCase();
+  if (!p) return null;
+  if (isSolenoidDevice(p)) {
+    return options.solenoidDomain === 'energy' ? DomainType.ENERGY : DomainType.WATER;
+  }
+  const isReservoir = (p.includes('CISTERNA') || p.includes('CAIXA')) && !p.includes('BOMBA');
+  if (isTankDevice(p) || p.includes('HIDROMETRO') || p.includes('WATER') || p.includes('TANK') || isReservoir) {
+    return DomainType.WATER;
+  }
+  if (isTemperatureDevice(p) || p.includes('TERMOSTATO')) {
+    return DomainType.TEMPERATURE;
+  }
+  return DomainType.ENERGY;
+}
+
+/**
+ * Determines the domain for a device based on its PROFILE (regra única `resolveProfileDomain`,
+ * SOLENOIDE = água). Profile vazio → energia.
  * @param {string} deviceProfile - Device profile string (única autoridade)
  * @returns {string} Domain: 'energy', 'water', or 'temperature'
  */
 export function getDomainFromProfile(deviceProfile) {
-  if (isTankDevice(deviceProfile) || isHydrometerDevice(deviceProfile) || isSolenoidDevice(deviceProfile)) {
-    return DomainType.WATER;
-  }
-  if (isTemperatureDevice(deviceProfile)) {
-    return DomainType.TEMPERATURE;
-  }
-  return DomainType.ENERGY;
+  return resolveProfileDomain(deviceProfile) || DomainType.ENERGY;
 }
 
 /**

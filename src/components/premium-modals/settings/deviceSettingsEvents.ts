@@ -13,6 +13,7 @@
  */
 
 import type { LogAnnotationsAttribute } from './annotations/types';
+import { resolveProfileDomain } from '../../../utils/devices/deviceItem.js';
 
 export const DEVICE_SETTINGS_CHANGED_EVENT = 'myio:device-settings-changed' as const;
 
@@ -174,24 +175,15 @@ export function hasFieldChanges(changes: Partial<DeviceFieldChanges> | undefined
 }
 
 /**
- * Domain a `deviceProfile` belongs to — the SINGLE rule of the shopping dashboard
- * (RFC-0243 fatia B). The modal uses it for the cross-domain confirmation, and MAIN_VIEW
- * v-5.2.0 reads it through `LIB_SYMBOLS` (`createOrchestratorItem` + the settings handler),
- * keeping an identical inline copy only as fallback for older library bundles. It differs
- * from `getDomainFromProfile` (e.g. CISTERNA is water here, energy there), which stays for
- * its other consumers. Returns null for an empty profile.
+ * Domain a `deviceProfile` belongs to on the SHOPPING dashboard. The rule itself lives in
+ * ONE place, `resolveProfileDomain` (utils/devices/deviceItem.js, also behind
+ * `getDomainFromProfile`); the shopping only fixes SOLENOIDE as energy (for now — the BAS
+ * keeps it as water). Used by the modal (cross-domain confirmation, notices, combobox) and
+ * by MAIN_VIEW v-5.2.0 through `LIB_SYMBOLS` (`createOrchestratorItem` + the settings
+ * handler). Returns null for an empty profile.
  */
 export function settingsProfileDomain(profile: unknown): DeviceSettingsDomain | null {
-  const p = String(profile ?? '').trim().toLowerCase();
-  if (!p) return null;
-  const isWater =
-    p.includes('hidrometro') ||
-    p.includes('water') ||
-    p.includes('tank') ||
-    ((p.includes('cisterna') || p.includes('caixa')) && !p.includes('bomba'));
-  if (isWater) return 'water';
-  if (p.includes('termostato') || p.includes('temperature')) return 'temperature';
-  return 'energy';
+  return resolveProfileDomain(profile, { solenoidDomain: 'energy' }) as DeviceSettingsDomain | null;
 }
 
 /**

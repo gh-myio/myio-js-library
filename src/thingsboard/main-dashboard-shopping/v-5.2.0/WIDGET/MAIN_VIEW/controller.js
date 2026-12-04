@@ -8075,32 +8075,24 @@ function _settingsContextValid(ctx) {
 }
 
 /**
- * Domínio de um deviceProfile (RFC-0207: só o profile) — regra ÚNICA do dashboard (RFC-0243
- * fatia B): a lib (`settingsProfileDomain`, a mesma usada pelo modal) vence; a cópia abaixo é
- * idêntica e só vale para bundles antigos da lib. Usada pelo createOrchestratorItem e pelo
- * handler do Settings. Profile vazio → null (o chamador decide o default).
+ * Domínio de um deviceProfile (RFC-0207: só o profile). A regra mora SÓ na lib
+ * (`resolveProfileDomain`, ED-1453) e chega aqui por `settingsProfileDomain` — a mesma do
+ * modal de Settings (shopping: SOLENOIDE = energia, por ora). Usada pelo createOrchestratorItem
+ * e pelo handler do Settings. Profile vazio → null (o chamador decide o default).
+ * Lib antiga sem `settingsProfileDomain`: cai em `getDomainFromProfile` (existe em todos os
+ * bundles), mantendo só a exceção do shopping para SOLENOIDE.
  */
 function _settingsProfileDomain(profile) {
-  const fromLib = window.MyIOLibrary?.settingsProfileDomain;
-  if (typeof fromLib === 'function') {
-    try {
-      return fromLib(profile);
-    } catch {
-      // cai na cópia local
-    }
+  if (!String(profile ?? '').trim()) return null;
+  const lib = window.MyIOLibrary;
+  try {
+    if (typeof lib?.settingsProfileDomain === 'function') return lib.settingsProfileDomain(profile);
+    if (/SOLENOIDE/i.test(String(profile))) return 'energy';
+    if (typeof lib?.getDomainFromProfile === 'function') return lib.getDomainFromProfile(profile);
+  } catch (err) {
+    LogHelper.warn('[MAIN_VIEW] domínio do deviceProfile indisponível na lib:', err);
   }
-  const p = String(profile || '')
-    .trim()
-    .toLowerCase();
-  if (!p) return null;
-  const isWater =
-    p.includes('hidrometro') ||
-    p.includes('water') ||
-    p.includes('tank') ||
-    ((p.includes('cisterna') || p.includes('caixa')) && !p.includes('bomba'));
-  if (isWater) return 'water';
-  if (p.includes('termostato') || p.includes('temperature')) return 'temperature';
-  return 'energy';
+  return null;
 }
 
 function _settingsItemKey(item) {
