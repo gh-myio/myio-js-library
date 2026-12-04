@@ -2,11 +2,21 @@
 
 - **Feature name:** `settings-live-device-update`
 - **Start date:** 2026-12-02
-- **Status:** **rev. 4 (2026-12-02) — in implementation.**
-  - **Slice A** implemented (PR #182 + adjustments in PR #183); **Slice A2** implemented (PR #184); **Slice B**
-    in the PR "fatia B — owner, status do card, troca de domínio e anotações ao vivo" (ED-1462, PR #185); **Slice C**
-    implemented in the PR "fatia C — combobox de deviceProfile com prévia do destino" (based on PR #185; AC-14).
-    **O-11 (commercial sync = union of TB twin + panel siblings)** implemented in its own PR (§3.6).
+- **Status:** **rev. 5 (2026-12-03) — implemented in `desenv`; pending library publish, widget sync and real-dashboard
+  validation.**
+
+  | Part | PR | State |
+  |---|---|---|
+  | Slice A (ED-1453) | #182 + adjustments #183 | merged |
+  | Slice A2 — identifier & space siblings | #184 | merged |
+  | Slice B (ED-1462) — owner, card status, domain move, annotations | #185 | merged |
+  | Slice C — `deviceProfile` combobox (AC-14) | #186 | merged |
+  | O-11 — commercial sync = union of TB twin + panel siblings (§3.6) | #187 | merged |
+  | ED-1453 adjustments — exclusion revert on TB failure (§4) + single domain rule `resolveProfileDomain` (§3.5) | #188 | merged |
+
+  - **Remaining:** see [Validation and rollout](#validation-and-rollout-rev-5).
+  - **Rev. 5** records the merged PRs, the single domain rule (§3.5) and the exclusion revert (§4), and closes the
+    "legacy exclusion event" open question.
   - **Rev. 4** folds in the code review of rev. 3 (feedback v1) and Rodrigo's decisions on these topics:
     - partial-save semantics;
     - empty-domain publication;
@@ -17,7 +27,7 @@
     - water exclusion kept for the future.
   - **Rev. 3** recorded MOVE-DOMAIN as never blocked and Slice C (combobox) staying in this RFC.
   - **Rev. 2** recorded the BMAD roundtable.
-  - Open items: [Open questions](#open-questions-rev-4).
+  - Open items: [Open questions](#open-questions-rev-5).
 - **Scope:** Shopping dashboard `v-5.2.0` (`MAIN_VIEW`, `TELEMETRY`, `TELEMETRY_INFO`, `ALARM`) + the Settings modal in
   the library. **Out of scope:** `v-5.4.0`, which follows RFC-0201.
 - **Jira:**
@@ -390,10 +400,25 @@ zero rows for that TB id. MAIN therefore:
 change was saved but MAIN applied only the overlay, and the modal said "A mudança de domínio aparece após recarregar a
 página". Slice B replaces that notice with the real move and the confirmation above.
 
-**Domain rule (Slice B).** The library's `settingsProfileDomain` (the rule of `createOrchestratorItem`) is the single
-rule: the modal uses it, and MAIN reads it through `LIB_SYMBOLS` with an identical inline fallback for older library
-bundles, both in `createOrchestratorItem` and in the settings handler. `getDomainFromProfile` stays for its other
-consumers (it differs for `CISTERNA`/`SOLENOIDE`).
+**Domain rule (Slice B; unified in PR #188).** There is one rule, `resolveProfileDomain(profile, { solenoidDomain })`
+in `src/utils/devices/deviceItem.js` (exported from `index.ts`):
+
+| `deviceProfile` | Domain |
+|---|---|
+| `HIDROMETRO*`, `TANK`, `CAIXA_DAGUA`, `*WATER*`, `CISTERNA*` / `CAIXA*` (except `BOMBA_*`) | water |
+| `TERMOSTATO*`, `SENSOR_TEMP`, `*TEMP*` | temperature |
+| `SOLENOIDE` | water by default (the BAS needs it); **energy on the shopping dashboard, for now** |
+| anything else | energy |
+| empty | `null` (the caller decides) |
+
+- `getDomainFromProfile(p)` = `resolveProfileDomain(p) || 'energy'` (BAS and other consumers).
+- `settingsProfileDomain(p)` = `resolveProfileDomain(p, { solenoidDomain: 'energy' })`: used by the modal, the combobox
+  preview (Slice C) and MAIN v-5.2.0 through `LIB_SYMBOLS`.
+- MAIN's `_settingsProfileDomain` keeps **no copy of the rule**. With an older library it falls back to
+  `getDomainFromProfile` with `SOLENOIDE` forced to energy; with no library it returns `null` and
+  `createOrchestratorItem` defaults to energy.
+- `deviceInfo.detectContext`: `CISTERNA` in the water domain → context `caixadagua`. **BAS impact:** cistern devices
+  now show as water instead of being dropped.
 
 **Single-device value (O-8b, resolved in Slice B).** MAIN v-5.2.0 has no single-device value fetch for energy/water:
 values come from the per-customer `/summary` (cached per period) or `/devices/totals`. `hydrateDomain(target, period,
@@ -503,7 +528,7 @@ step 3):
 | `SettingsController.handleSave` | Builds the event from the persister result **before** choosing the success/error message, and emits whenever at least one entity has a change. It refreshes the loaded state after each successful write. When the identifier changed, it runs §3.6 first. The 500 ms auto-close is kept on full success. |
 | `DeviceProfileTab.commitEdit` | After each successful branch, emits the canonical key: `label`, `tbDeviceProfileId`+`Name`, `ownerCustomerId`, `deviceProfile`, `identifier` (via §3.6), `gcdrDeviceId`, or an `attributes` entry. The ingestion-id sync (`:475`) emits `ingestionId`. The tariff flow (`:761-796`) is unchanged. |
 | `AnnotationsTab` save | Keeps `myio:annotation-changed`. Also emits `log_annotations` with the **confirmed** document, in the format the card reads (O-5), after the TB response. |
-| `ExclusionGroupsTab` save | Keeps `myio:device-exclusion-updated`. Also emits `exclude_groups_totals` with `source: 'exclusion'`. |
+| `ExclusionGroupsTab` save | Keeps `myio:device-exclusion-updated`. Also emits `exclude_groups_totals` with `source: 'exclusion'` when the state changed. **PR #188:** both events and the localStorage write happen only after the TB save succeeds. On failure the form reverts to the previous value and shows "Erro ao salvar no ThingsBoard. Valor anterior restaurado." with the error detail in a tooltip (`role="alert"`). |
 
 `domain` and `dashboardCustomerId` are passed from `OpenDashboardPopupSettingsParams` into the tabs' config.
 
@@ -617,7 +642,7 @@ their own PRs if the review is easier.
 | **Slice A — MVP** (ED-1453) | <ul><li>**Library:** per-entity persister result; `deviceSettingsEvents.ts`; emitters; inline notice + spinner; "não definido" styling; `alert()` removal.</li><li>**MAIN:** removable handler; per-field effects; overlay with revisions applied at the publication boundary; empty-domain publication; per-domain coalesced publication; label indexes + ALARM re-render; exclusion adapter (energy); interim notice for cross-domain profile changes.</li><li>**ACs:** 1, 3, 4, 7, 9–12, 15.</li></ul> |
 | **Slice A2 — identifier & space siblings** (ticket to create; needs ED-1457) | `findSpaceSiblings` + `MyIOOrchestrator.findDevicesByIdentifier`; 3-option dialog; multi-entity write + event; `buildIdentifierChangeEntry` + `batchId`; commercial data via siblings; `onAnnotationChange` TB-only. AC-2. |
 | **Slice B** | Owner (confirm + REMOVE + tombstone + toast); RESTATUS from the base status; MOVE-DOMAIN (§3.5); annotations document (AC-6); `myio:settings-modal-closed` scroll + highlight. ACs 5, 6, 8, 13. |
-| **Slice C** — implemented | `deviceProfile` combobox with destination preview (O-3 resolved). AC-14. See [Slice C — implementation](#slice-c--implementation). |
+| **Slice C** — implemented (PR #186) | `deviceProfile` combobox with destination preview (O-3 resolved). AC-14. See [Slice C — implementation](#slice-c--implementation). |
 | **Validation** | See below; then publish the library and sync the widgets. |
 
 ### Slice C — implementation
@@ -742,11 +767,28 @@ This RFC generalizes them.
 | O-6 — Owner change "Desfazer" | **Slice B (decided):** no "Desfazer". The owner change asks for confirmation only when the device leaves this dashboard; reverting is a new owner change. |
 | O-8b (second half) — Single-device value fetch | **Slice B (verified):** none exists in MAIN v-5.2.0 for energy/water, and `hydrateDomain(force)` cannot bring a moved device (alias admission, F0-12). MAIN reads the device row by `ingestionId` from the target's per-customer `/summary` (cached), falling back to `/devices/totals`; no row → "sem leitura" (§3.5). |
 | O-10 — Water exclusion | **Slice B (decided):** out of RFC-0243. It will be specified in a future RFC (groups that can be excluded, rule in `buildSummaryWater` / `requestSummary`, expected results); the event contract and handler already accept it (§7). |
-| O-11 — Commercial sync and siblings | **Decided (2026-12-02): union.** ABL / contrato / segmento / atividade sync with the twin found in ThingsBoard (as today) **plus** the space siblings on this dashboard, de-duplicated by TB id. **Implemented** in the PR "O-11 — dados comerciais sincronizam com gêmeo do TB + irmãos do painel" (§3.6, "Commercial data: union"). |
+| O-11 — Commercial sync and siblings | **Decided (2026-12-02): union.** ABL / contrato / segmento / atividade sync with the twin found in ThingsBoard (as today) **plus** the space siblings on this dashboard, de-duplicated by TB id. **Implemented** in PR #187 (§3.6, "Commercial data: union"). |
+| Legacy exclusion event on TB failure | **Rev. 5 (Rodrigo; PR #188):** on failure nothing is emitted (legacy or new), localStorage is untouched, and the form reverts to the previous value with an error tooltip (§4). |
+| Profile → domain rule duplicated | **Rev. 5 (Rodrigo; PR #188):** one rule, `resolveProfileDomain`. `CISTERNA` = water, `SENSOR_TEMP` = temperature, `SOLENOIDE` = energy on the shopping (water in the BAS). MAIN keeps no copy (§3.5). |
 
-## Open questions (rev. 4)
+## Open questions (rev. 5)
 
 | # | Question | Notes |
 |---|---|---|
 | **O-12** | GCDR keys used by dashboards must have `devices:write` (for `/changes`) and annotation read. Without them, ED-1413's queue drops the change after 5 × 403. | Validate on a real shopping (also noted on PR #178 and ED-1457, a dependency of Slice A2). |
-| **Legacy exclusion event** | `myio:device-exclusion-updated` still fires even when the TB save failed. | Pending decision; unchanged in Slice B. |
+
+## Validation and rollout (rev. 5)
+
+All slices are merged in `desenv`. What remains:
+
+1. **Publish the library** and **sync the v-5.2.0 widgets** in ThingsBoard (`MAIN_VIEW`, `TELEMETRY`,
+   `TELEMETRY_INFO`, `ALARM`).
+2. **Real-dashboard validation** (Mestre Álvaro, ~700 devices): ≤ 1 s from dispatch to render, zero manual reloads
+   after a save (see Test plan).
+3. **O-12:** confirm the dashboards' GCDR keys have `devices:write` and annotation read.
+4. **ED-1457** (GCDR repository): `identifier` annotation and `batchId` — confirm it is delivered (Slice A2
+   dependency).
+5. **BAS check:** on a BAS with cisterns, confirm `CISTERNA*` devices show as water/`caixadagua` (§3.5).
+6. **Jira:** Slice C ticket — confirm it was created and link it.
+
+Out of scope, already decided: water exclusion (future RFC, O-10) and v-5.4.0 (RFC-0201).
