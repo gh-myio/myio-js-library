@@ -125,7 +125,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   evaluations = [];
   delete (window as any).__myioSettingsLiveHandlers;
-  (window as any).MyIOLibrary = undefined; // lib antiga: nome literal do evento
+  // lib sem DEVICE_SETTINGS_CHANGED_EVENT: nome literal do evento; a regra de domínio vem só da lib
+  (window as any).MyIOLibrary = { settingsProfileDomain };
   (window as any).MyIOOrchestrator = {
     customerTB_ID: CUST,
     entityNameToLabelMap: new Map(),
@@ -492,17 +493,50 @@ describe('RFC-0243 MAIN — wiring no fonte', () => {
     expect(hydrate.match(/\{ settingsCtx \}/g) || []).toHaveLength(3);
   });
 
-  it('regra de domínio do perfil idêntica à da lib (aviso provisório do modal = comportamento da MAIN)', () => {
-    // eslint-disable-next-line no-new-func
-    const mainRule = new Function(
-      `${extractFunction(MAIN_SRC, '_settingsProfileDomain')}\nreturn _settingsProfileDomain;`
-    )() as (p: string) => string | null;
-    const profiles = [
+  describe('ED-1453: domínio do deviceProfile vem SÓ da lib (sem cópia da regra na MAIN)', () => {
+    const PROFILES = [
       '', '3F_MEDIDOR', 'ELEVADOR', 'ENTRADA', 'HIDROMETRO', 'HIDROMETRO_AREA_COMUM', 'CAIXA_DAGUA',
       'TANK', 'CISTERNA', 'CISTERNA_ENTRADA', 'BOMBA_CISTERNA', 'BOMBA_CAG', 'SOLENOIDE',
       'TERMOSTATO', 'TERMOSTATO_EXTERNAL', 'SENSOR_TEMP', '3F_MEDIDOR_ARQUIVADO',
     ];
-    for (const p of profiles) expect([p, settingsProfileDomain(p)]).toEqual([p, mainRule(p)]);
+    const mainRule = (win: unknown) =>
+      // eslint-disable-next-line no-new-func
+      new Function(
+        'window',
+        'LogHelper',
+        `${extractFunction(MAIN_SRC, '_settingsProfileDomain')}\nreturn _settingsProfileDomain;`
+      )(win, LogHelper) as (p: string) => string | null;
+
+    it('lib atual: delega a settingsProfileDomain (mesma regra do modal)', () => {
+      const rule = mainRule({ MyIOLibrary: { settingsProfileDomain } });
+      for (const p of PROFILES) expect([p, rule(p)]).toEqual([p, settingsProfileDomain(p)]);
+    });
+
+    it('decisões de produto: CISTERNA água, SENSOR_TEMP temperatura, SOLENOIDE energia (por ora)', () => {
+      const rule = mainRule({ MyIOLibrary: { settingsProfileDomain } });
+      expect(rule('CISTERNA')).toBe('water');
+      expect(rule('CISTERNA_ENTRADA')).toBe('water');
+      expect(rule('BOMBA_CISTERNA')).toBe('energy');
+      expect(rule('SENSOR_TEMP')).toBe('temperature');
+      expect(rule('SOLENOIDE')).toBe('energy');
+      expect(rule('')).toBeNull();
+    });
+
+    it('lib antiga (só getDomainFromProfile): usa a lib e mantém SOLENOIDE em energia', () => {
+      const getDomainFromProfile = vi.fn(() => 'water');
+      const rule = mainRule({ MyIOLibrary: { getDomainFromProfile } });
+      expect(rule('HIDROMETRO')).toBe('water');
+      expect(getDomainFromProfile).toHaveBeenCalledWith('HIDROMETRO');
+      expect(rule('SOLENOIDE')).toBe('energy');
+    });
+
+    it('o fonte da MAIN não tem mais cópia da regra (sem includes de hidrometro/cisterna)', () => {
+      const src = extractFunction(MAIN_SRC, '_settingsProfileDomain');
+      expect(src).not.toMatch(/hidrometro|cisterna|termostato/i);
+      const create = extractFunction(MAIN_SRC, 'createOrchestratorItem');
+      expect(create).toMatch(/_settingsProfileDomain\(meta\.deviceProfile\)/);
+      expect(create).not.toMatch(/includes\('hidrometro'\)/);
+    });
   });
 
   it('LIB_SYMBOLS expõe o nome do evento aos widgets filhos', () => {

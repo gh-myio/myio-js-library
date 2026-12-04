@@ -164,6 +164,8 @@ export type { AssetType, AssetTypeConfigEntry } from './utils/asset';
 // RFC-0109: Device Item Factory utilities
 // 2026-07-14: deviceType está EM DESUSO — classificação usa só o deviceProfile.
 // getDomainFromProfile é o nome canônico; getDomainFromDeviceType é alias @deprecated.
+// ED-1453: resolveProfileDomain é a regra ÚNICA de domínio (getDomainFromProfile e
+// settingsProfileDomain delegam a ela; só o default de SOLENOIDE muda por dashboard).
 export {
   DomainType,
   DeviceCategory,
@@ -172,6 +174,7 @@ export {
   isSolenoidDevice,
   isTemperatureDevice,
   isEnergyDevice,
+  resolveProfileDomain,
   getDomainFromProfile,
   getDomainFromDeviceType,
   extractPowerLimitsForDevice,
