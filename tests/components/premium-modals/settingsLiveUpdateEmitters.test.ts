@@ -517,6 +517,39 @@ describe('ExclusionGroupsTab / AnnotationsTab', () => {
     window.removeEventListener('myio:device-exclusion-updated', legacy);
   });
 
+  it('exclusão com falha no TB: erro com tooltip, formulário volta ao valor anterior e nenhum evento', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 500 })));
+    const legacy = vi.fn();
+    window.addEventListener('myio:device-exclusion-updated', legacy);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const tab = new ExclusionGroupsTab({
+      container,
+      deviceId: 'dev-1',
+      jwtToken: 'jwt',
+      tbBaseUrl: 'https://tb.test',
+      domain: 'energy',
+      initialData: { enabled: false, groups: {} as any },
+    });
+    await tab.init();
+    (container.querySelector('#egt-enabled') as HTMLInputElement).checked = true;
+    (container.querySelector('#egt-save-btn') as HTMLButtonElement).click();
+
+    await vi.waitFor(() =>
+      expect((container.querySelector('#egt-save-msg') as HTMLElement).textContent).toMatch(/Erro ao salvar/)
+    );
+    const msg = container.querySelector('#egt-save-msg') as HTMLElement;
+    expect(msg.title).toContain('HTTP 500');
+    expect(msg.getAttribute('role')).toBe('alert');
+    expect((container.querySelector('#egt-enabled') as HTMLInputElement).checked).toBe(false); // revertido
+    expect((container.querySelector('#egt-save-btn') as HTMLButtonElement).disabled).toBe(false);
+    expect(tab.getExcludedCount()).toBe(0);
+    expect(legacy).not.toHaveBeenCalled();
+    expect(events).toHaveLength(0);
+    expect(localStorage.getItem('egt_exclude_groups_dev-1')).toBeNull();
+    window.removeEventListener('myio:device-exclusion-updated', legacy);
+  });
+
   it('anotações: mantém myio:annotation-changed e emite o documento confirmado', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({})));
     const legacy = vi.fn();

@@ -157,7 +157,6 @@ export class ExclusionGroupsTab {
     try {
       const { tbBaseUrl, deviceId, jwtToken } = this.config;
       const url = `${tbBaseUrl}/api/plugins/telemetry/DEVICE/${deviceId}/attributes/SERVER_SCOPE`;
-      let savedToTB = false;
 
       try {
         const res = await fetch(url, {
@@ -171,23 +170,29 @@ export class ExclusionGroupsTab {
           }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        savedToTB = true;
       } catch (tbErr) {
-        console.warn('[ExclusionGroupsTab] TB save failed, using localStorage fallback:', tbErr);
+        // RFC-0243 (ED-1453): nada chegou ao TB → erro com tooltip, formulário volta ao valor
+        // anterior e nenhum evento sai (o dashboard nunca mostra um valor que o TB não tem).
+        console.warn('[ExclusionGroupsTab] TB save failed — reverting the form:', tbErr);
+        this.revertForm();
+        const detail = tbErr instanceof Error ? tbErr.message : String(tbErr);
+        this.showMsg(
+          c.querySelector<HTMLElement>('#egt-save-msg'),
+          'Erro ao salvar no ThingsBoard. Valor anterior restaurado.',
+          '#dc2626',
+          `Falha ao gravar exclude_groups_totals: ${detail}. Nada foi alterado no dashboard.`
+        );
+        return;
       }
 
-      // Always persist to localStorage as cache / showcase fallback
+      // Cache local (fallback de leitura offline) — só do valor confirmado pelo TB
       try {
         localStorage.setItem(this.localStorageKey(), JSON.stringify(newState));
       } catch { /* ignore quota/private-mode errors */ }
 
       const previousState = this.currentState;
       this.currentState = newState;
-      this.showMsg(
-        msgEl,
-        savedToTB ? 'Exclusões salvas com sucesso.' : 'Salvo localmente (TB indisponível).',
-        savedToTB ? '#16a34a' : '#d97706'
-      );
+      this.showMsg(msgEl, 'Exclusões salvas com sucesso.', '#16a34a');
 
       window.dispatchEvent(
         new CustomEvent('myio:device-exclusion-updated', {
@@ -200,7 +205,7 @@ export class ExclusionGroupsTab {
 
       // RFC-0243: only a value that reached TB and actually changed. MAIN applies it
       // once even though the legacy event above also fires (dedup by device+field+value).
-      if (savedToTB && !settingValuesEqual(previousState, newState)) {
+      if (!settingValuesEqual(previousState, newState)) {
         emitDeviceSettingsChanged({
           source: 'exclusion',
           domain: this.config.domain ?? 'energy',
@@ -358,12 +363,26 @@ export class ExclusionGroupsTab {
   // Private — utilities
   // --------------------------------------------------------------------------
 
-  private showMsg(el: HTMLElement | null, text: string, color: string): void {
+  private showMsg(el: HTMLElement | null, text: string, color: string, tooltip?: string): void {
     if (!el) return;
     el.textContent = text;
     el.style.color = color;
     el.style.display = 'inline';
-    setTimeout(() => { el.style.display = 'none'; }, 4000);
+    if (tooltip) {
+      el.title = tooltip;
+      el.setAttribute('role', 'alert');
+    } else {
+      el.removeAttribute('title');
+      el.removeAttribute('role');
+    }
+    // erro fica mais tempo na tela (o usuário precisa ler o tooltip)
+    setTimeout(() => { el.style.display = 'none'; }, tooltip ? 8000 : 4000);
+  }
+
+  /** Volta o formulário ao último valor confirmado pelo TB (`currentState`). */
+  private revertForm(): void {
+    this.config.container.innerHTML = this.renderTab();
+    this.attachListeners();
   }
 
   private esc(str: string): string {
