@@ -4,9 +4,21 @@
 > IPv6: `200:dd4c:53b0:28d5:33dc:fbef:2c98:b23`
 > Total slaves: **4** · channels: **10** · ambients: **7** · `ambients_rfir_slaves_rel`: **12** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 14:42 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
+> Capturado em **2026-11-30 20:57 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `outlet` 4
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[57,163,25,99]` |
+| `FREQUENCY` | ✅ `94` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 

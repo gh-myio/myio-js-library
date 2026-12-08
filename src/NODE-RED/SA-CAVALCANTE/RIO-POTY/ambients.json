@@ -3,7 +3,7 @@
     "central": "Rio Poty (Sá Cavalcante)",
     "table": "ambients",
     "rowCount": 329,
-    "capturedAt": "2026-11-16 14:40 UTC",
+    "capturedAt": "2026-11-30 21:01 UTC",
     "source": "dump-cadastro.py → ssh root@203:bdfb:8fda:634d:c846:1404:f319:718c · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -153,7 +153,7 @@
     {"id": 145, "name": "402A", "image": null, "order": 145, "config": null, "created_at": "2025-12-01T19:23:48.067532+00:00", "updated_at": "2025-12-01T19:23:48.067532+00:00"},
     {"id": 146, "name": "403A", "image": null, "order": 146, "config": null, "created_at": "2025-12-01T19:24:04.777695+00:00", "updated_at": "2025-12-01T19:24:04.777695+00:00"},
     {"id": 147, "name": "403C", "image": null, "order": 147, "config": null, "created_at": "2025-12-01T19:24:21.490547+00:00", "updated_at": "2025-12-01T19:24:21.490547+00:00"},
-    {"id": 148, "name": "Q403", "image": null, "order": 148, "config": null, "created_at": "2025-12-01T19:24:38.299967+00:00", "updated_at": "2025-12-01T19:24:38.299967+00:00"},
+    {"id": 148, "name": "417C", "image": null, "order": 148, "config": null, "created_at": "2025-12-01T19:24:38.299967+00:00", "updated_at": "2026-11-25T15:37:28.616+00:00"},
     {"id": 149, "name": "404G", "image": null, "order": 149, "config": null, "created_at": "2025-12-01T19:24:52.216847+00:00", "updated_at": "2025-12-01T19:24:52.216847+00:00"},
     {"id": 150, "name": "Q404F", "image": null, "order": 150, "config": null, "created_at": "2025-12-01T19:25:08.780725+00:00", "updated_at": "2025-12-01T19:25:08.780725+00:00"},
     {"id": 151, "name": "406A/B", "image": null, "order": 151, "config": null, "created_at": "2025-12-01T19:25:25.505304+00:00", "updated_at": "2025-12-01T19:25:25.505304+00:00"},

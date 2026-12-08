@@ -3,7 +3,7 @@
     "central": "Mestre Álvaro — L2AC (Sá Cavalcante)",
     "table": "rfir_remotes",
     "rowCount": 0,
-    "capturedAt": "2026-11-16 14:58 UTC",
+    "capturedAt": "2026-11-30 21:00 UTC",
     "source": "dump-cadastro.py → ssh root@200:8b:483c:9008:1184:caec:41b1:fa28 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [

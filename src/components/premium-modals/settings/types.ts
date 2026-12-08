@@ -1,5 +1,6 @@
 import type { GCDRCustomerBundle } from '../gcdr-sync/types';
 import type { StoreSegmentCatalogSource } from './commercialCatalog';
+import type { SpaceSibling, SpaceSiblingsResolver } from './spaceSiblings';
 
 export type TbScope = 'CLIENT_SCOPE' | 'SERVER_SCOPE';
 export type Domain = 'energy' | 'water' | 'temperature';
@@ -23,6 +24,17 @@ export interface OpenDashboardPopupSettingsParams {
   deviceProfile?: string; // RFC-0076: Device profile for 3F_MEDIDOR fallback (e.g., ELEVADOR, MOTOR)
   customerName?: string; // RFC-0077: Shopping center name to display above device label
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
+  /**
+   * RFC-0243: TB customer of the dashboard that opened the modal — sent in
+   * `myio:device-settings-changed` so MAIN ignores events of another shopping.
+   * Default: `window.MyIOUtils.customerTB_ID`.
+   */
+  dashboardCustomerId?: string;
+  /**
+   * RFC-0243 A2: resolver of the space siblings (devices of this dashboard with the same
+   * identifier). Default: `window.MyIOOrchestrator.findDevicesByIdentifier` (MAIN_VIEW v-5.2.0).
+   */
+  spaceSiblingsResolver?: SpaceSiblingsResolver | null;
   mapInstantaneousPower?: object
   deviceMapInstaneousPower?: object
 
@@ -113,6 +125,8 @@ export interface OpenDashboardPopupSettingsParams {
   gcdrCustomerId?: string;
   gcdrTenantId?: string;
   gcdrApiBaseUrl?: string;
+  /** Customer GCDR API key (`gcdr_cust_*`). Default: `window.MyIOOrchestrator.gcdrApiKey`. */
+  gcdrApiKey?: string;
   /** Pre-fetched GCDR bundle from MAIN_VIEW orchestrator */
   prefetchedBundle?: GCDRCustomerBundle | null;
   /** Pre-fetched customer alarms from MAIN_VIEW orchestrator (raw GCDR API format).
@@ -158,14 +172,45 @@ export interface PersistResult {
     updatedKeys?: string[]; 
     error?: { code: string; message: string; cause?: unknown } 
   };
-  /** Dados comerciais replicados no device gêmeo da loja (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier). */
+  /**
+   * Dados comerciais replicados, um resultado por TB id. RFC-0243 O-11: alvos = união do gêmeo
+   * do TB (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier) + irmãos do espaço neste painel.
+   */
   commercialTwins?: Array<{
+    deviceId: string;
+    name: string;
+    /** RFC-0243 O-11: 'twin' (TB), 'sibling' (painel) ou 'both'. */
+    source?: 'twin' | 'sibling' | 'both';
+    ok: boolean;
+    error?: { code: string; message: string; cause?: unknown };
+  }>;
+  /**
+   * RFC-0243: values actually written, per entity (the device + commercial twins),
+   * and the keys whose write failed. The `myio:device-settings-changed` event is
+   * built from this — never from the form.
+   */
+  written?: PersistedEntityWrites[];
+  /**
+   * RFC-0243 A2: "atualizar todos" — identifier write per space sibling. A failed one
+   * keeps the old LUC (no rollback); the modal lists it.
+   */
+  identifierSiblings?: Array<{
     deviceId: string;
     name: string;
     ok: boolean;
     error?: { code: string; message: string; cause?: unknown };
   }>;
+  /** RFC-0243 A2: shared id of the devices written by one "atualizar todos". */
+  identifierBatchId?: string;
   timestamp?: string;
+}
+
+/** RFC-0243: what one entity received in successful requests during a save. */
+export interface PersistedEntityWrites {
+  deviceId: string;
+  label?: string;
+  attributes?: Record<string, unknown>;
+  failed?: string[];
 }
 
 export interface SettingsError {
@@ -190,9 +235,29 @@ export interface SettingsFetcher {
   }>;
 }
 
+/** RFC-0243: result of a label write — `written` is the label actually sent to ThingsBoard. */
+export interface EntityLabelSaveResult {
+  ok: boolean;
+  written?: { label: string };
+  error?: SettingsError;
+}
+
+/**
+ * RFC-0243: result of a SERVER_SCOPE write. `written` is the payload actually sent
+ * (incl. the built `deviceMapInstaneousPower` JSON, never the flat limit fields);
+ * `failedKeys` lists the keys of a failed request.
+ */
+export interface ServerScopeSaveResult {
+  ok: boolean;
+  updatedKeys?: string[];
+  written?: Record<string, unknown>;
+  failedKeys?: string[];
+  error?: SettingsError;
+}
+
 export interface SettingsPersister {
-  saveEntityLabel(deviceId: string, label: string, jwtToken: string): Promise<{ ok: boolean; error?: SettingsError }>;
-  saveServerScopeAttributes(deviceId: string, attributes: Record<string, unknown>, jwtToken: string): Promise<{ ok: boolean; updatedKeys?: string[]; error?: SettingsError }>;
+  saveEntityLabel(deviceId: string, label: string, jwtToken: string): Promise<EntityLabelSaveResult>;
+  saveServerScopeAttributes(deviceId: string, attributes: Record<string, unknown>, jwtToken: string): Promise<ServerScopeSaveResult>;
 }
 
 export interface ModalConfig {
@@ -216,6 +281,8 @@ export interface ModalConfig {
   // RFC-0077: Add customer name, device ID, and JWT token for Power Limits feature
   customerName?: string; // Shopping center name to display above device label
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
+  /** RFC-0243: TB customer of the dashboard (forwarded to the tabs' `myio:device-settings-changed`). */
+  dashboardCustomerId?: string;
   mapInstantaneousPower: object; // Map of instantaneous power limits
   deviceMapInstaneousPower: object;
   deviceId?: string; // ThingsBoard device ID for fetching device-level attributes
@@ -249,6 +316,8 @@ export interface ModalConfig {
   gcdrCustomerId?: string;
   gcdrTenantId?: string;
   gcdrApiBaseUrl?: string;
+  /** Customer GCDR API key. Default: `window.MyIOOrchestrator.gcdrApiKey`. */
+  gcdrApiKey?: string;
   /** Pre-fetched GCDR bundle from MAIN_VIEW orchestrator */
   prefetchedBundle?: GCDRCustomerBundle | null;
   /** Pre-fetched customer alarms from MAIN_VIEW orchestrator (raw GCDR API format). */
@@ -280,8 +349,50 @@ export interface ModalConfig {
    */
   interpolatedSlots?: InterpolatedSlot[];
 
-  onSave: (formData: Record<string, any>) => Promise<void>;
+  /**
+   * RFC-0243 A2: devices of this dashboard sharing an identifier (space siblings).
+   * Default: `window.MyIOOrchestrator.findDevicesByIdentifier`; none → no siblings dialog.
+   */
+  spaceSiblingsResolver?: SpaceSiblingsResolver | null;
+
+  /** `meta` is set only when the user confirmed a label (ED-1413) or identifier (RFC-0243 A2) change. */
+  onSave: (formData: Record<string, any>, meta?: SaveMeta) => Promise<void>;
   onClose: () => void;
+}
+
+/** ED-1413: device label change confirmed by the user in the Settings modal. */
+export interface LabelChange {
+  /** Label as loaded in the modal (already normalized by `labelCase`). */
+  from: string;
+  /** New label (normalized). */
+  to: string;
+}
+
+/** ED-1413: who made the change — sent to GCDR because the customer API key carries no user. */
+export interface ChangeAuthor {
+  id: string;
+  email: string;
+  name: string;
+}
+
+/**
+ * RFC-0243 A2: identifier (LUC) change confirmed in the Settings modal. `siblings` are the
+ * other sensors of the space (resolved with the OLD identifier, before the write) that must
+ * also be written — non-empty only for "atualizar todos".
+ */
+export interface IdentifierChange {
+  from: string;
+  to: string;
+  scope: 'one' | 'all';
+  siblings: SpaceSibling[];
+}
+
+/** ED-1413: extra context the view hands the controller on save. */
+export interface SaveMeta {
+  labelChange?: LabelChange;
+  /** RFC-0243 A2 */
+  identifierChange?: IdentifierChange;
+  changedBy?: ChangeAuthor;
 }
 
 /**

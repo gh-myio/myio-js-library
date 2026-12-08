@@ -2,13 +2,13 @@
   "_meta": {
     "central": "Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)",
     "table": "ambients",
-    "rowCount": 259,
-    "capturedAt": "2026-11-16 14:59 UTC",
+    "rowCount": 260,
+    "capturedAt": "2026-11-30 21:00 UTC",
     "source": "dump-cadastro.py → ssh root@201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
     {"id": 1, "name": "102A_L1", "image": null, "order": 1, "config": {"hide_devices_v1": [{"slave_id": 229, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:05:41.508906+00:00", "updated_at": "2025-11-06T02:10:17.342+00:00"},
-    {"id": 2, "name": "102BC_L1", "image": null, "order": 2, "config": {"hide_devices_v1": [{"slave_id": 230, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:05:56.310398+00:00", "updated_at": "2025-11-06T01:33:39.952+00:00"},
+    {"id": 2, "name": "102BC_L1", "image": null, "order": 2, "config": {"hide_devices_v1": [{"slave_id": 230, "is_slave": true, "temperature": true}, {"slave_id": 230, "is_slave": true, "energy": true}]}, "created_at": "2025-10-24T21:05:56.310398+00:00", "updated_at": "2026-11-19T13:59:23.6+00:00"},
     {"id": 3, "name": "104AB_L1", "image": null, "order": 3, "config": {"hide_devices_v1": [{"slave_id": 231, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:06:11.132292+00:00", "updated_at": "2025-11-04T03:39:44.967+00:00"},
     {"id": 4, "name": "108B_L1", "image": null, "order": 4, "config": {"hide_devices_v1": [{"slave_id": 232, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:06:26.054465+00:00", "updated_at": "2025-11-06T03:04:56.559+00:00"},
     {"id": 5, "name": "108B1_L1", "image": null, "order": 5, "config": null, "created_at": "2025-10-24T21:06:40.962828+00:00", "updated_at": "2025-10-24T21:06:40.962828+00:00"},
@@ -30,7 +30,7 @@
     {"id": 21, "name": "204HI_L2", "image": null, "order": 21, "config": null, "created_at": "2025-10-24T21:10:27.532959+00:00", "updated_at": "2025-10-24T21:10:27.532959+00:00"},
     {"id": 22, "name": "204J_L2", "image": null, "order": 22, "config": null, "created_at": "2025-10-24T21:10:40.24589+00:00", "updated_at": "2025-10-24T21:10:40.24589+00:00"},
     {"id": 23, "name": "204KL_L2", "image": null, "order": 23, "config": null, "created_at": "2025-10-24T21:10:53.007986+00:00", "updated_at": "2025-10-24T21:10:53.007986+00:00"},
-    {"id": 24, "name": "205A_L2", "image": null, "order": 24, "config": {"hide_devices_v1": [{"slave_id": 243, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:11:05.54628+00:00", "updated_at": "2025-11-06T01:44:55.098+00:00"},
+    {"id": 24, "name": "205A_L2", "image": null, "order": 24, "config": {"hide_devices_v1": [{"slave_id": 243, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:11:05.54628+00:00", "updated_at": "2026-11-19T14:40:01.15+00:00"},
     {"id": 25, "name": "205BC_L2", "image": null, "order": 25, "config": {"hide_devices_v1": [{"slave_id": 244, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:11:20.63609+00:00", "updated_at": "2026-05-13T18:14:31.513+00:00"},
     {"id": 26, "name": "205DEF_L2", "image": null, "order": 26, "config": null, "created_at": "2025-10-24T21:11:35.407766+00:00", "updated_at": "2025-10-24T21:11:35.407766+00:00"},
     {"id": 27, "name": "206BCFG_L2", "image": null, "order": 27, "config": null, "created_at": "2025-10-24T21:11:47.867875+00:00", "updated_at": "2025-10-24T21:11:47.867875+00:00"},
@@ -39,7 +39,7 @@
     {"id": 30, "name": "206JK_L2", "image": null, "order": 30, "config": null, "created_at": "2025-10-24T21:12:25.006812+00:00", "updated_at": "2025-10-24T21:12:25.006812+00:00"},
     {"id": 31, "name": "206LM_L2", "image": null, "order": 31, "config": null, "created_at": "2025-10-24T21:12:37.362212+00:00", "updated_at": "2025-10-24T21:12:37.362212+00:00"},
     {"id": 32, "name": "206O_L2", "image": null, "order": 32, "config": {"hide_devices_v1": [{"slave_id": 245, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:12:49.806515+00:00", "updated_at": "2025-11-06T03:46:39.609+00:00"},
-    {"id": 33, "name": "103abcL1 mahai", "image": null, "order": 33, "config": {"hide_devices_v1": [{"slave_id": 246, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:13:05.323183+00:00", "updated_at": "2026-11-13T18:36:45.659+00:00"},
+    {"id": 33, "name": "103abcL1 mahai", "image": null, "order": 33, "config": {"hide_devices_v1": [{"slave_id": 246, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:13:05.323183+00:00", "updated_at": "2026-11-19T13:25:36.003+00:00"},
     {"id": 34, "name": "206QR_L2", "image": null, "order": 34, "config": null, "created_at": "2025-10-24T21:13:20.884227+00:00", "updated_at": "2025-10-24T21:13:20.884227+00:00"},
     {"id": 35, "name": "206S_L2", "image": null, "order": 35, "config": null, "created_at": "2025-10-24T21:13:33.467547+00:00", "updated_at": "2025-10-24T21:13:33.467547+00:00"},
     {"id": 36, "name": "206T_L2", "image": null, "order": 36, "config": null, "created_at": "2025-10-24T21:13:45.788802+00:00", "updated_at": "2025-10-24T21:13:45.788802+00:00"},
@@ -73,7 +73,7 @@
     {"id": 64, "name": "301B_L3", "image": null, "order": 64, "config": null, "created_at": "2025-10-24T21:20:01.362338+00:00", "updated_at": "2025-10-24T21:20:01.362338+00:00"},
     {"id": 65, "name": "301C_L3", "image": null, "order": 65, "config": null, "created_at": "2025-10-24T21:20:13.861836+00:00", "updated_at": "2025-10-24T21:20:13.861836+00:00"},
     {"id": 66, "name": "301EF_L3", "image": null, "order": 66, "config": {"hide_devices_v1": [{"slave_id": 260, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:20:26.125016+00:00", "updated_at": "2025-11-07T03:51:46.693+00:00"},
-    {"id": 67, "name": "302-3ABC_L3", "image": null, "order": 67, "config": {"hide_devices_v1": [{"slave_id": 261, "is_slave": true, "temperature": true}]}, "created_at": "2025-10-24T21:20:41.055055+00:00", "updated_at": "2026-04-15T21:00:00.954+00:00"},
+    {"id": 67, "name": "302-3ABC_L3", "image": null, "order": 67, "config": {"hide_devices_v1": [{"slave_id": 261, "is_slave": true, "temperature": true}, {"channel": 59, "is_channel": true}]}, "created_at": "2025-10-24T21:20:41.055055+00:00", "updated_at": "2026-11-26T18:43:55.923+00:00"},
     {"id": 68, "name": "305ABCDEFG_L3", "image": null, "order": 68, "config": null, "created_at": "2025-10-24T21:20:55.831673+00:00", "updated_at": "2025-10-24T21:20:55.831673+00:00"},
     {"id": 69, "name": "305HI_L3", "image": null, "order": 69, "config": null, "created_at": "2025-10-24T21:21:10.847826+00:00", "updated_at": "2025-10-24T21:21:10.847826+00:00"},
     {"id": 70, "name": "305L_L3", "image": null, "order": 70, "config": null, "created_at": "2025-10-24T21:21:23.144062+00:00", "updated_at": "2025-10-24T21:21:23.144062+00:00"},
@@ -265,6 +265,7 @@
     {"id": 256, "name": "Q316", "image": null, "order": null, "config": null, "created_at": "2026-09-14T16:39:49.675+00:00", "updated_at": "2026-09-14T16:39:49.675+00:00"},
     {"id": 257, "name": "Q303 ", "image": null, "order": null, "config": null, "created_at": "2026-09-14T19:59:53.27+00:00", "updated_at": "2026-09-14T19:59:53.27+00:00"},
     {"id": 259, "name": "Q216_L2", "image": null, "order": null, "config": null, "created_at": "2026-10-20T10:58:13.192+00:00", "updated_at": "2026-10-20T10:58:51.565+00:00"},
-    {"id": 260, "name": "Loja 103 ABCD", "image": null, "order": null, "config": null, "created_at": "2026-11-13T18:50:47.557+00:00", "updated_at": "2026-11-13T18:50:47.557+00:00"}
+    {"id": 260, "name": "Loja 103 ABCD", "image": null, "order": null, "config": {"hide_devices_v1": [{"channel": 198, "is_channel": true}]}, "created_at": "2026-11-13T18:50:47.557+00:00", "updated_at": "2026-11-25T20:43:37.144+00:00"},
+    {"id": 261, "name": "Repetido G1 (Mahai)", "image": null, "order": null, "config": null, "created_at": "2026-11-18T17:50:17.222+00:00", "updated_at": "2026-11-18T17:50:17.222+00:00"}
   ]
 }

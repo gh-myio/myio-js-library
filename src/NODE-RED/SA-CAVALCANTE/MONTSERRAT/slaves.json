@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Montserrat (Sá Cavalcante)",
     "table": "slaves",
-    "rowCount": 195,
-    "capturedAt": "2026-11-16 14:59 UTC",
+    "rowCount": 196,
+    "capturedAt": "2026-11-30 21:00 UTC",
     "source": "dump-cadastro.py → ssh root@200:abb2:e99:ec3d:eaf8:2d90:7bd9:42cc · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -201,6 +201,7 @@
     {"id": 192, "type": "three_phase_sensor", "addr_low": 164, "addr_high": 249, "channels": 3, "name": "3F SCMSDEPOSITOKOPENHAGENG2", "color": null, "code": "010-027-027-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-14T21:44:50.242923+00:00", "updated_at": "2026-11-14T21:46:02.054+00:00"},
     {"id": 193, "type": "three_phase_sensor", "addr_low": 213, "addr_high": 249, "channels": 3, "name": "", "color": null, "code": "010-027-029-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-14T22:51:26.888697+00:00", "updated_at": "2026-11-14T22:51:26.888697+00:00"},
     {"id": 194, "type": "three_phase_sensor", "addr_low": 244, "addr_high": 249, "channels": 3, "name": "3F SCMS207HIL2_medidor1_direita", "color": null, "code": "010-027-029-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-14T22:52:03.56588+00:00", "updated_at": "2026-11-14T23:29:11.219+00:00"},
-    {"id": 195, "type": "three_phase_sensor", "addr_low": 216, "addr_high": 249, "channels": 3, "name": "3F SCMS207HIL1_MEDIDOR2_esquerda", "color": null, "code": "011-012-070-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-14T23:27:21.887154+00:00", "updated_at": "2026-11-14T23:29:29.889+00:00"}
+    {"id": 195, "type": "three_phase_sensor", "addr_low": 216, "addr_high": 249, "channels": 3, "name": "3F SCMS207HIL1_MEDIDOR2_esquerda", "color": null, "code": "011-012-070-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-14T23:27:21.887154+00:00", "updated_at": "2026-11-14T23:29:29.889+00:00"},
+    {"id": 196, "type": "outlet", "addr_low": 19, "addr_high": 249, "channels": 2, "name": "HIDR. SCMS207HIL2", "color": null, "code": "011-010-004-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"channelConfig": {"channel0": {"slaveId": 196, "channel": 0, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}, "channel1": {"slaveId": 196, "channel": 1, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}}, "config_clamp": {"confirmed": true, "value": null}, "config_temperature": {"confirmed": true, "value": 0}}, "created_at": "2026-11-18T12:30:30.916743+00:00", "updated_at": "2026-11-30T12:40:23.511+00:00"}
   ]
 }

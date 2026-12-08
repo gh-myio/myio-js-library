@@ -3,7 +3,7 @@
     "central": "Praia Grande (Obramax)",
     "table": "rfir_remotes",
     "rowCount": 5,
-    "capturedAt": "2026-11-16 14:47 UTC",
+    "capturedAt": "2026-11-30 21:02 UTC",
     "source": "dump-cadastro.py → ssh root@200:a12e:4703:c680:dfb7:936b:88b9:6f4b · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [

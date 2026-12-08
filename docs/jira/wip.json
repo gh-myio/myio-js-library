@@ -2,7 +2,7 @@
   "meta": {
     "project": "ED",
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-11-23",
+    "generatedAt": "2026-12-01",
     "status": [
       "Em Andamento",
       "EM REVISÃO"
@@ -10,7 +10,7 @@
     "wipLimit": 1,
     "note": "WIP = tickets com status \"Em Andamento\" ou \"EM REVISÃO\". Acordo: 1 por pessoa (inclui \"Aguardando Demanda\" quando ocioso)."
   },
-  "total": 21,
+  "total": 20,
   "peopleOver": 3,
   "people": [
     {
@@ -30,39 +30,18 @@
           "updated": "2026-11-03"
         },
         {
+          "key": "ED-1048",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "[MELHORIA] [GCDR] Implementar sincronização de status de conexão das centrais",
+          "updated": "2026-11-24"
+        },
+        {
           "key": "ED-320",
           "type": "Tarefa",
           "status": "EM REVISÃO",
           "summary": "[GCDR][RULE][EDIT] - Ao entrar na tela de edição, ajustar em Scope Profile x Devices - Sem exibição de devices",
           "updated": "2026-11-16"
-        },
-        {
-          "key": "ED-1048",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "[GCDR] Implementar sincronização de status de conexão das centrais",
-          "updated": "2026-09-21"
-        },
-        {
-          "key": "ED-1283",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "Report-Gaps: modal \"Verificar na Central\" com comparação de telemetria bruta (central × ingestion)",
-          "updated": "2026-09-29"
-        },
-        {
-          "key": "ED-1302",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Exclusão de usuário com vínculos: análise antes de excluir, exclusão segura e retorno do usuário",
-          "updated": "2026-10-01"
-        },
-        {
-          "key": "ED-1306",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Restaurar usuário excluído (lista de excluídos, restauração auditada e aviso no recadastro)",
-          "updated": "2026-10-01"
         },
         {
           "key": "ED-1297",
@@ -84,6 +63,27 @@
           "status": "EM REVISÃO",
           "summary": "GCDR — Usuário bloqueado não é recuperado pela tela de usuários (Ativar, Redefinir senha e Reenviar verificação não funcionam)",
           "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1302",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Exclusão de usuário com vínculos: análise antes de excluir, exclusão segura e retorno do usuário",
+          "updated": "2026-10-01"
+        },
+        {
+          "key": "ED-1306",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Restaurar usuário excluído (lista de excluídos, restauração auditada e aviso no recadastro)",
+          "updated": "2026-10-01"
+        },
+        {
+          "key": "ED-1283",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "Report-Gaps: modal \"Verificar na Central\" com comparação de telemetria bruta (central × ingestion)",
+          "updated": "2026-09-29"
         }
       ]
     },
@@ -97,6 +97,13 @@
       },
       "tickets": [
         {
+          "key": "ED-1131",
+          "type": "Tarefa",
+          "status": "Em Andamento",
+          "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
+          "updated": "2026-10-29"
+        },
+        {
           "key": "ED-1211",
           "type": "Subtarefa",
           "status": "Em Andamento",
@@ -104,11 +111,11 @@
           "updated": "2026-09-16"
         },
         {
-          "key": "ED-1131",
+          "key": "ED-1349",
           "type": "Tarefa",
-          "status": "Em Andamento",
-          "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
-          "updated": "2026-10-29"
+          "status": "EM REVISÃO",
+          "summary": "Firmware da central: provisionar SYSTEM_API_KEY em /run/myio/cloud para habilitar POST /system/restart e /v3/ha/switchover pela nuvem",
+          "updated": "2026-10-15"
         },
         {
           "key": "ED-1200",
@@ -123,31 +130,24 @@
           "status": "EM REVISÃO",
           "summary": "Remove dead code and fix two latent defects it was hiding",
           "updated": "2026-08-27"
-        },
-        {
-          "key": "ED-1349",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "Firmware da central: provisionar SYSTEM_API_KEY em /run/myio/cloud para habilitar POST /system/restart e /v3/ha/switchover pela nuvem",
-          "updated": "2026-10-15"
         }
       ]
     },
     {
       "name": "Victor Hugo da Silva",
-      "count": 5,
+      "count": 4,
       "over": true,
       "byStatus": {
-        "Em Andamento": 4,
+        "Em Andamento": 3,
         "EM REVISÃO": 1
       },
       "tickets": [
         {
-          "key": "ED-1328",
+          "key": "ED-1386",
           "type": "Tarefa",
           "status": "Em Andamento",
-          "summary": "Shopping da Ilha — configurar o Node-RED da central nova de ENTRADA (cópia do Rio Poty, contribs e gateway no ThingsBoard)",
-          "updated": "2026-10-06"
+          "summary": "Dashboard - Modal de confirmação de exclusão de tarifa",
+          "updated": "2026-11-19"
         },
         {
           "key": "ED-1334",
@@ -157,11 +157,11 @@
           "updated": "2026-10-09"
         },
         {
-          "key": "ED-1386",
+          "key": "ED-1328",
           "type": "Tarefa",
           "status": "Em Andamento",
-          "summary": "Dashboard - Modal de confirmação de exclusão de tarifa",
-          "updated": "2026-11-19"
+          "summary": "Shopping da Ilha — configurar o Node-RED da central nova de ENTRADA (cópia do Rio Poty, contribs e gateway no ThingsBoard)",
+          "updated": "2026-10-06"
         },
         {
           "key": "ED-1149",
@@ -169,13 +169,6 @@
           "status": "EM REVISÃO",
           "summary": "RFC-0229: Migrar Customer Server Scope (TB) → GCDR customer-config, atributo por atributo + settings do widget MAIN_VIEW",
           "updated": "2026-09-30"
-        },
-        {
-          "key": "ED-1388",
-          "type": "Tarefa",
-          "status": "Em Andamento",
-          "summary": "[Shopping v5.2.0] TELEMETRY_INFO deve respeitar a taxonomia GCDR do customer (card \"Esc. Rolantes\" aparece sem a categoria existir)",
-          "updated": "2026-11-23"
         }
       ]
     },
@@ -201,15 +194,15 @@
       "count": 1,
       "over": false,
       "byStatus": {
-        "Em Andamento": 1
+        "EM REVISÃO": 1
       },
       "tickets": [
         {
           "key": "ED-1379",
           "type": "Tarefa",
-          "status": "Em Andamento",
+          "status": "EM REVISÃO",
           "summary": "Moxuara - Ressincronização e redistribuição do consumo",
-          "updated": "2026-11-18"
+          "updated": "2026-11-23"
         }
       ]
     }
