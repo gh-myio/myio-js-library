@@ -15,6 +15,7 @@ import type {
   MessageDialogParams,
   MessageDialogSeverity,
 } from './types';
+import { resolveOverlayZIndex } from './stacking';
 
 // Stacks above the premium-modals baseline; bumped per dialog so concurrent
 // dialogs layer in open order.
@@ -95,6 +96,8 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
 
   const previousFocus = document.activeElement as HTMLElement | null;
   const target = params.container ?? document.body;
+  // Above everything already in the container (e.g. the Settings modal at 9999999).
+  overlay.style.zIndex = String(resolveOverlayZIndex(target, BASE_Z_INDEX + openCount));
   target.appendChild(overlay);
 
   // All lookups scoped to the overlay root — never document.getElementById

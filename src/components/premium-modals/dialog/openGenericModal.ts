@@ -18,6 +18,7 @@
  */
 
 import type { DialogButtonVariant } from './types';
+import { resolveOverlayZIndex } from './stacking';
 
 const STYLE_ID = 'myio-genmodal-styles';
 const FONT_LINK_ID = 'myio-dialog-font-nunito'; // shared with the premium dialog
@@ -287,6 +288,8 @@ export function openGenericModal(params: GenericModalParams): GenericModalInstan
 
   const previousFocus = document.activeElement as HTMLElement | null;
   const target = params.container ?? document.body;
+  // Above everything already in the container (e.g. the Settings modal at 9999999).
+  overlay.style.zIndex = String(resolveOverlayZIndex(target, BASE_Z_INDEX + openCount));
   target.appendChild(overlay);
 
   let closed = false;

@@ -130,6 +130,23 @@ describe('openConfirmDialog', () => {
     await promise;
   });
 
+  it('mounted in a container, sits above the modal already there (Settings at 9999999)', async () => {
+    const container = document.createElement('div');
+    const modal = document.createElement('div');
+    modal.style.position = 'fixed';
+    modal.style.zIndex = '9999999';
+    container.appendChild(modal);
+    document.body.appendChild(container);
+
+    const p = openConfirmDialog({ title: 'Trocar etiqueta', message: 'M', buttons: [{ label: 'OK', value: 'ok' }], container });
+    const ov = container.querySelector<HTMLElement>('.myio-dialog-overlay')!;
+    expect(Number(ov.style.zIndex)).toBeGreaterThan(9999999);
+
+    clickButtonByLabel('OK');
+    await p;
+    container.remove();
+  });
+
   it('stacks concurrent dialogs with increasing z-index', async () => {
     const p1 = openConfirmDialog({ title: '1', message: 'M', buttons: [{ label: 'A', value: 'a' }] });
     const p2 = openConfirmDialog({ title: '2', message: 'M', buttons: [{ label: 'B', value: 'b' }] });

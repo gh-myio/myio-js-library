@@ -287,7 +287,8 @@ describe('AnnotationsTab — anotações Sistema vindas do GCDR (ED-1413)', () =
     expect(url).toContain('https://gcdr.test/api/v1/annotations?');
     expect(url).toContain('entityType=device');
     expect(url).toContain('entityId=gcdr-dev-1');
-    expect(url).toContain('type=system');
+    // todas as anotações do device (qualquer tipo), não só `system`
+    expect(url).not.toContain('type=');
     const headers = init.headers as Headers;
     expect(headers.get('X-API-Key')).toBe('gcdr_cust_KEY');
     expect(headers.get('X-Tenant-ID')).toBe('tenant-1');
@@ -360,5 +361,39 @@ describe('AnnotationsTab — anotações Sistema vindas do GCDR (ED-1413)', () =
   it('não duplica quando o mesmo id já veio do TB', async () => {
     const { container } = await mountWithGcdr([{ ...systemWithMeta, id: 'g-sys-1' }], okList([GCDR_SYSTEM]));
     expect(container.querySelectorAll('.annotation-card[data-id="g-sys-1"]')).toHaveLength(1);
+  });
+
+  it('exibe anotações GCDR de qualquer tipo, somente leitura e fora do log_annotations', async () => {
+    const GCDR_OBS = {
+      ...GCDR_SYSTEM,
+      id: 'g-obs-1',
+      type: 'observation',
+      text: 'Cadastrada direto no GCDR',
+      createdAt: '2026-12-08T10:00:00.000Z',
+      meta: undefined,
+    };
+    const { container, tab } = await mountWithGcdr([pending], okList([GCDR_OBS]));
+    const el = card(container, 'g-obs-1');
+    expect(el).not.toBeNull();
+    expect(el.querySelector('.annotation-card__readonly')).not.toBeNull();
+    for (const action of WRITE_ACTIONS) expect(el.querySelector(`[data-action="${action}"]`)).toBeNull();
+
+    const tbFetch = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    tbFetch.mockClear();
+    await (tab as unknown as { addAnnotation: (d: unknown) => Promise<void> }).addAnnotation({
+      text: 'Nova pendência',
+      type: 'pending',
+      importance: 3,
+    });
+    const post = tbFetch.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST');
+    const saved = JSON.parse((post![1] as RequestInit).body as string).log_annotations.annotations as Annotation[];
+    expect(saved.map((a) => a.id)).not.toContain('g-obs-1');
+  });
+
+  it('não duplica anotação já importada do TB (legacyId = id do TB)', async () => {
+    const imported = { ...GCDR_SYSTEM, id: 'g-imp-1', type: 'observation', legacyId: 'pend-1', meta: undefined };
+    const { container } = await mountWithGcdr([pending], okList([imported]));
+    expect(container.querySelector('.annotation-card[data-id="g-imp-1"]')).toBeNull();
+    expect(container.querySelectorAll('.annotation-card')).toHaveLength(1);
   });
 });
