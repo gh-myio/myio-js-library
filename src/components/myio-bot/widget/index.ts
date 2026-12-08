@@ -3,44 +3,72 @@
  * "MYIO Bot" chat, vanilla TS in a Shadow DOM, built on `createMyIOBotClient`.
  *
  * Behavioural reference: gcdr-frontend `BotWidget.tsx` + `useBotChat.ts`
- * (status on first open → access states 403/404/503; SSE with JSON fallback;
- * optimistic user turn removed on failure; tier/provider/model footer;
- * proposals card; notice of the data policy).
+ * (SSE with JSON fallback; optimistic user turn removed on failure;
+ * tier/provider/model footer; proposals card; notice of the data policy).
+ *
+ * Phase 1b (GCDR RFC-0092): `GET /bot/status` runs **at mount** and its `access`
+ * decides the pill (visible / muted / hidden, `visibility`) and the panel state
+ * before anything is drawn; the company of the page (`context.customerId`) goes
+ * on `status()` and on new conversations and is part of the thread key; a
+ * suspended company never triggers a history request. See `./access.ts`.
  *
  * Nothing of the host page is read: only `context` (host-given) is sent.
- * Storage: `myio:bot:launcherHidden` (or `launcher.hiddenKey`) and, unless
- * `thread.persist === false`, `myio:bot:thread:<key>` → conversation id
- * (GCDR does not list API-key conversations, so the id is what resumes them).
+ * Storage, unless `thread.persist === false`: `myio:bot:thread:<key>` →
+ * conversation id (GCDR does not list API-key conversations, so the id is what
+ * resumes them).
  */
 import { createMyIOBotClient, stripBotContextPrefix, type MyIOBotClient } from '../client';
-import type { MyIOBotContext, MyIOBotConversation, MyIOBotMessage, MyIOBotPendingAction, MyIOBotProposal, MyIOBotStatus, MyIOBotTurn } from '../contract';
+import type {
+  MyIOBotAccess,
+  MyIOBotContext,
+  MyIOBotConversation,
+  MyIOBotMessage,
+  MyIOBotPendingAction,
+  MyIOBotProposal,
+  MyIOBotStatus,
+  MyIOBotTurn,
+} from '../contract';
 import { MyIOBotError, isMyIOBotError } from '../errors';
 import { h, clear, safeStorage } from './dom';
 import { createTranslator } from './i18n';
 import { createLauncher, DEFAULT_LAUNCHER_HIDDEN_KEY } from './launcher';
-import { createPanel, renderState, type AccessPhase } from './panel';
+import { createPanel, renderState, renderDenied, type AccessPhase } from './panel';
 import { createComposer } from './composer';
 import { renderMessage, renderStreaming, renderAlert, renderProposals, type ViewMessage } from './thread';
 import { renderActionCard, type ActionCardView } from './actionCard';
 import { WIDGET_CSS, NUNITO_HREF } from './styles';
+import { decideAccess, accessOf, quotaBannerOf, resetAtOf, formatResetAt, type AccessDecision, type PillMode } from './access';
 import {
   enablePanelDrag,
   enableLauncherSnap,
   placePanelNearAnchor,
+  normalizeInsets,
   PANEL_POS_PREFIX,
   LAUNCHER_POS_PREFIX,
+  type MyIOBotInsets,
   type PanelDrag,
   type LauncherSnap,
 } from './drag';
-import type { MyIOBotWidgetEvent, MyIOBotWidgetHandle, MyIOBotWidgetOptions } from './types';
+import type { MyIOBotTheme, MyIOBotWidgetEvent, MyIOBotWidgetHandle, MyIOBotWidgetOptions } from './types';
 
 export { loadBotWidget, resolveBotWidgetUrl } from './loader';
 export type { LoadBotWidgetOptions, MyIOBotWidgetGlobal } from './loader';
-export type { MyIOBotWidgetOptions, MyIOBotWidgetHandle, MyIOBotWidgetEvent, MyIOBotThreadOption, MyIOBotLocale } from './types';
+export type {
+  MyIOBotWidgetOptions,
+  MyIOBotWidgetHandle,
+  MyIOBotWidgetEvent,
+  MyIOBotThreadOption,
+  MyIOBotLocale,
+  MyIOBotTheme,
+  MyIOBotVisibility,
+  MyIOBotInsets,
+} from './types';
+export { decideAccess, quotaBannerOf } from './access';
 
 type Phase = 'idle' | 'loading' | 'ready' | AccessPhase;
 
 const THREAD_STORE_PREFIX = 'myio:bot:thread:';
+const DEFAULT_STATUS_REFRESH_MS = 300_000;
 let fontRefs = 0;
 let fontLinkEl: HTMLLinkElement | null = null;
 
@@ -66,7 +94,7 @@ function releaseFont(): void {
 }
 
 /** Status/transport error → access phase (gcdr-frontend `accessOf`, plus offline). */
-function phaseOf(e: unknown): AccessPhase {
+function phaseOf(e: unknown): Exclude<AccessPhase, 'denied'> {
   const err = isMyIOBotError(e) ? e : null;
   const code = err?.code || '';
   const st = err?.status || 0;
@@ -112,6 +140,8 @@ function titleOf(q: string): string {
   return q.replace(/^\/(think|tools)\b\s*/i, '').slice(0, 60);
 }
 
+const toErr = (e: unknown) => (isMyIOBotError(e) ? e : new MyIOBotError('ERROR', e instanceof Error ? e.message : String(e)));
+
 export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidgetHandle {
   if (typeof document === 'undefined') throw new MyIOBotError('CONFIG_ERROR', 'MyIO Bot widget needs a browser document.');
   const o = options || ({} as MyIOBotWidgetOptions);
@@ -125,22 +155,35 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   const t = createTranslator(o.locale);
   const side: 'right' | 'left' = o.position === 'bottom-left' ? 'left' : 'right';
   const launcherOpt = o.launcher === false ? null : o.launcher || {};
-  const hiddenKey = (launcherOpt && launcherOpt.hiddenKey) || DEFAULT_LAUNCHER_HIDDEN_KEY;
+  const visibility = o.visibility === 'always' ? 'always' : 'auto';
+  const quotaWarnAt = typeof o.quotaWarnAt === 'number' && Number.isFinite(o.quotaWarnAt) ? o.quotaWarnAt : false;
+  const refreshMs = o.statusRefreshMs === undefined ? DEFAULT_STATUS_REFRESH_MS : Math.max(0, Number(o.statusRefreshMs) || 0);
   const listeners = new Map<string, Set<(p: unknown) => void>>();
   let context: MyIOBotContext | undefined = o.context ? { ...o.context } : undefined;
+  let insets: MyIOBotInsets = normalizeInsets(o.insets);
+
+  // 1b: `–` minimizes; clear the "hidden for good" flag older versions stored (no way back from it).
+  if (launcherOpt) safeStorage.remove((launcherOpt && launcherOpt.hiddenKey) || DEFAULT_LAUNCHER_HIDDEN_KEY);
 
   // ── state ──────────────────────────────────────────────────────────────
   let destroyed = false;
   let isOpen = false;
-  let hidden = !!launcherOpt && safeStorage.get(hiddenKey) === '1';
   let phase: Phase = 'idle';
   let phaseMessage: string | null = null;
   let status: MyIOBotStatus | null = null;
+  let decision: AccessDecision | null = null;
+  /** The mount-time / refresh status call failed (pill muted, panel shows the failure on open). */
+  let statusError: unknown = null;
+  let statusPromise: Promise<MyIOBotStatus> | null = null;
+  let lastAccessJson = '';
+  /** BOT_LIMIT_REACHED seen on a turn (details.resetAt), until the next status says otherwise. */
+  let limitUntil: Date | null = null;
+  let limitedByTurn = false;
   let conversation: MyIOBotConversation | null = null;
   let messages: ViewMessage[] = [];
   let streaming: string | null = null;
   let busy = false;
-  let error: { code: string; message: string } | null = null;
+  let error: { code: string; message: string; details?: unknown } | null = null;
   let notice: string | null = null;
   let proposals: MyIOBotProposal[] = [];
   const decidingProposals = new Set<string>();
@@ -148,6 +191,7 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   let actionBusy = false;
   let actionView: ActionCardView | null = null;
   let actionTimer: ReturnType<typeof setInterval> | null = null;
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
   let abort: AbortController | null = null;
   let initPromise: Promise<void> | null = null;
   let streamView: ReturnType<typeof renderStreaming> | null = null;
@@ -155,6 +199,8 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   /** A newConversation() is in flight (guards the `+` against repeated activation). */
   let creatingThread = false;
   let maximized = false;
+  /** Bumped when the company of the page changes: late answers of the previous one are dropped. */
+  let generation = 0;
 
   const emit = (ev: MyIOBotWidgetEvent, payload: unknown) => {
     listeners.get(ev)?.forEach((cb) => { try { cb(payload); } catch { /* host callback errors never break the widget */ } });
@@ -163,16 +209,33 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   // ── DOM ────────────────────────────────────────────────────────────────
   const hostEl = h('div', { 'data-myio-bot-widget': '' });
   const shadow = hostEl.attachShadow ? hostEl.attachShadow({ mode: 'open' }) : (hostEl as unknown as ShadowRoot);
-  const root = h('div', { class: `mb${o.theme?.dark ? ' dark' : ''}` });
-  if (o.theme?.accent) root.style.setProperty('--mb-accent', o.theme.accent);
+  const root = h('div', { class: 'mb' });
   shadow.appendChild(h('style', null, WIDGET_CSS));
   shadow.appendChild(root);
   if (o.theme?.fontLink !== false) acquireFont();
 
+  function applyTheme(th: MyIOBotTheme | undefined) {
+    if (!th) return;
+    if (th.dark !== undefined) root.classList.toggle('dark', !!th.dark);
+    if (th.accent !== undefined) {
+      if (th.accent) root.style.setProperty('--mb-accent', th.accent);
+      else root.style.removeProperty('--mb-accent');
+    }
+  }
+  function applyInsetVars() {
+    root.style.setProperty('--mb-it', `${insets.top}px`);
+    root.style.setProperty('--mb-ir', `${insets.right}px`);
+    root.style.setProperty('--mb-ib', `${insets.bottom}px`);
+    root.style.setProperty('--mb-il', `${insets.left}px`);
+  }
+  applyTheme(o.theme);
+  applyInsetVars();
+
   const launcher = launcherOpt ? createLauncher(launcherOpt.label || t('title'), side, () => toggle()) : null;
   const panel = createPanel(t, { side, solo: !launcher, canHide: !!launcher }, {
     onNew: () => { void newConversation(); },
-    onHide: () => { hidden = true; safeStorage.set(hiddenKey, '1'); close(); },
+    // 1b (L-8c): minimize — close the panel, keep the pill. Nothing is stored.
+    onHide: () => close(),
     onClose: () => close(),
     onMaximize: () => (maximized ? restore() : maximize()),
   });
@@ -190,12 +253,13 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
         side === 'left' ? 'bl' : 'br',
         // a panel without a custom position follows the pill (drag may be undefined while constructing)
         () => { if (isOpen) drag?.apply(); },
+        () => insets,
       )
     : null;
   const defaultAnchor = side === 'left' ? 'bl' : 'br';
   // pill in its default corner → the CSS corner placement already fits; otherwise sit next to the pill
   const placeNearLauncher = snap && launcher
-    ? () => { if (snap.anchor() !== defaultAnchor) placePanelNearAnchor(panel.el, launcher.el, snap.anchor()); }
+    ? () => { if (snap.anchor() !== defaultAnchor) placePanelNearAnchor(panel.el, launcher.el, snap.anchor(), 14, insets); }
     : undefined;
   const drag: PanelDrag | null = o.draggable === false
     ? null
@@ -232,7 +296,7 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
     if (ke.key === 'Escape' && isOpen) { close(); return; }
     // Type-to-composer: a printable key (Space included) pressed while focus is on any
     // other control of the widget goes to the composer instead of activating that
-    // control — typing must never "click" `+` (new thread) or `–` (hide). RFC-0242 bugfix.
+    // control — typing must never "click" `+` (new thread) or `–` (minimize). RFC-0242 bugfix.
     if (!isOpen || ke.ctrlKey || ke.metaKey || ke.altKey || ke.isComposing || ke.key.length !== 1) return;
     const target = ke.composedPath ? (ke.composedPath()[0] as Element) : (ke.target as Element);
     if (target === composer.input || !composer.editable()) return;
@@ -251,14 +315,101 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   root.addEventListener('keydown', onKey);
   root.addEventListener('keyup', onKeyUp);
 
-  const canUse = () => phase === 'ready' && !!status?.permissions.use;
+  // ── access (RFC-0092) ──────────────────────────────────────────────────
+  /** The company of the page: `context.customerId`, else `host.customerId`. */
+  const customerId = (): string | undefined => context?.customerId || o.host?.customerId || undefined;
+  const access = (): MyIOBotAccess | null => status?.access ?? null;
+  /** A turn's 429 holds until its `resetAt` (per-minute limits never show in status); without one, until the next status. */
+  const turnLimitActive = () => limitedByTurn && (!limitUntil || limitUntil.getTime() > Date.now());
+  const limited = () => turnLimitActive() || decision?.code === 'BOT_LIMIT_REACHED';
+  let limitTimer: ReturnType<typeof setTimeout> | null = null;
+  function holdTurnLimit(until: Date | null) {
+    limitedByTurn = true;
+    limitUntil = until;
+    if (limitTimer) clearTimeout(limitTimer);
+    limitTimer = null;
+    if (until) {
+      const ms = until.getTime() - Date.now();
+      if (ms > 0 && ms < 86_400_000) limitTimer = setTimeout(() => { limitTimer = null; limitedByTurn = false; limitUntil = null; render(); }, ms + 50);
+    }
+  }
+  const canWrite = () => (access() ? !!access()?.permissions.write : true);
+  const canUse = () => phase === 'ready' && !!decision?.usable && !limited();
+
+  function pillMode(): PillMode {
+    if (decision) return decision.pill;
+    if (statusError) return 'muted';
+    // Before the first answer: 'auto' waits (visibility is decided before the pill is drawn).
+    return visibility === 'auto' ? 'hidden' : 'visible';
+  }
+
+  function fetchStatus(): Promise<MyIOBotStatus> {
+    const gen = generation;
+    const p = client.status({ customerId: customerId() }).then(
+      (s) => {
+        if (gen === generation && !destroyed) applyStatus(s);
+        return s;
+      },
+      (e) => {
+        if (gen === generation && !destroyed && !status) { statusError = e; updateChrome(); }
+        if (statusPromise === p) statusPromise = null; // a failure is never cached
+        throw e;
+      },
+    );
+    statusPromise = p;
+    return p;
+  }
+
+  /** The current status, fetched once (shared by the mount check and the first open). */
+  function ensureStatus(): Promise<MyIOBotStatus> {
+    if (status) return Promise.resolve(status);
+    return statusPromise || fetchStatus();
+  }
+
+  function applyStatus(s: MyIOBotStatus) {
+    status = s;
+    statusError = null;
+    decision = decideAccess(s, visibility);
+    if (decision.code !== 'BOT_LIMIT_REACHED' && !(limitedByTurn && limitUntil && limitUntil.getTime() > Date.now())) {
+      limitedByTurn = false;
+      limitUntil = null;
+    }
+    if (!canWrite()) pendingAction = null;
+    const a = accessOf(s);
+    const json = JSON.stringify(a);
+    if (json !== lastAccessJson) { lastAccessJson = json; emit('access', a); }
+    // reconcile an already-initialized panel with the new decision
+    if (phase !== 'idle' && phase !== 'loading') {
+      if (!decision.readable) {
+        phase = decision.phase === 'ready' ? 'ready' : decision.phase;
+        phaseMessage = null;
+      } else if (phase !== 'ready') {
+        initPromise = null;
+        phase = 'idle';
+        if (isOpen) void ensureInit();
+      }
+    }
+    render();
+  }
+
+  async function recheckAccess(): Promise<MyIOBotAccess | null> {
+    try {
+      const s = await fetchStatus();
+      return accessOf(s);
+    } catch {
+      return status ? accessOf(status) : null;
+    }
+  }
+
+  // ── thread ─────────────────────────────────────────────────────────────
   const readOnly = () => !!conversation && (conversation.isOwner === false || conversation.status === 'CLOSED');
   const threadKey = (): string | null => {
     const th = o.thread;
     if (th && 'conversationId' in th) return null;
     if (th && 'key' in th && th.key) return String(th.key).slice(0, 120);
     const app = o.host?.app || 'myio-bot-widget';
-    return `${app}:${o.host?.customerId ?? '-'}:${(status?.kind || 'user').toLowerCase()}`.slice(0, 120);
+    const who = o.userKey ? String(o.userKey) : (status?.kind || 'user').toLowerCase();
+    return `${app}:${customerId() ?? '-'}:${who}`.slice(0, 120);
   };
   const persist = () => !(o.thread && 'key' in o.thread && o.thread.persist === false);
   const remember = (id: string | null) => {
@@ -273,17 +424,39 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
     actionTimer = null;
   }
 
+  function limitNote(): string {
+    return limitUntil ? t('limitNoteUntil', { date: formatResetAt(limitUntil, t.locale) }) : t('limitNote');
+  }
+
   function updateChrome() {
-    const muted = phase === 'restricted' || phase === 'disabled' || phase === 'off' || phase === 'offline' || phase === 'error';
-    launcher?.update({ open: isOpen, muted, streaming: busy, badge: pendingAction ? t('actionBadge') : null, hidden: hidden && !isOpen });
+    const pm = pillMode();
+    const failed = phase === 'restricted' || phase === 'disabled' || phase === 'off' || phase === 'offline' || phase === 'error' || phase === 'denied';
+    launcher?.update({ open: isOpen, muted: pm === 'muted' || failed, streaming: busy, badge: pendingAction ? t('actionBadge') : null, hidden: pm === 'hidden' && !isOpen });
     snap?.apply(); // the pill width changes with the badge; keep it on its anchor
     panel.el.style.display = isOpen ? '' : 'none';
+    const cname = access()?.customer?.name;
+    panel.setTitle(cname ? `${t('title')} · ${cname}` : t('title'));
     panel.setSubtitle(conversation ? conversation.title || t('untitled') : t('subtitle'));
     const web = o.gcdrWebUrl ? String(o.gcdrWebUrl).replace(/\/+$/, '') : null;
-    panel.setGcdrHref(web ? (conversation ? `${web}/bot#chat?c=${encodeURIComponent(conversation.id)}` : `${web}/bot`) : null);
+    panel.setGcdrHref(web ? (conversation ? `${web}/bot?c=${encodeURIComponent(conversation.id)}#chat` : `${web}/bot`) : null);
     panel.setNewEnabled(canUse() && !!conversation, busy || creatingThread);
-    composer.setMode(!canUse() ? 'none' : readOnly() ? 'readonly' : 'edit');
+    if (phase === 'ready' && decision?.readable && limited()) composer.setMode('readonly', limitNote());
+    else composer.setMode(!canUse() ? 'none' : readOnly() ? 'readonly' : 'edit');
     composer.setBusy(busy);
+  }
+
+  function renderError(body: HTMLElement) {
+    if (!error) return;
+    const e = error;
+    const dismiss = () => { error = null; render(); };
+    if (t.isAccessCode(e.code)) {
+      // RFC-0092 codes: the server's pt-BR message as is, the code's title, the reset time when given.
+      const r = e.code === 'BOT_LIMIT_REACHED' ? resetAtOf(e.details) : null;
+      const text = r ? `${e.message} (${t('backOn', { date: formatResetAt(r, t.locale) })})` : e.message;
+      body.appendChild(renderAlert('error', text, dismiss, t('dismiss'), { title: t.access(e.code).title, code: e.code }));
+      return;
+    }
+    body.appendChild(renderAlert('error', t.error(e.code, e.message), dismiss, t('dismiss'), { code: e.code }));
   }
 
   function render() {
@@ -298,9 +471,23 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
       body.appendChild(h('div', { class: 'state', 'data-state': 'loading' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('loading')));
       return;
     }
+    if (phase === 'denied') {
+      body.appendChild(renderDenied(t, decision?.code || 'BOT_UNAVAILABLE', access()?.customer ?? null, () => { void retry(); }));
+      return;
+    }
     if (phase !== 'ready') {
       body.appendChild(renderState(t, phase, phaseMessage, () => { void retry(); }));
       return;
+    }
+    const banner = quotaBannerOf(access(), quotaWarnAt);
+    if (banner) {
+      const meter = t(banner.meter === 'tokens' ? 'meterTokens' : banner.meter === 'messages' ? 'meterMessages' : 'meterUsd');
+      const pct = Math.floor(banner.percent);
+      const el = renderAlert('warn', t(banner.level === 'full' ? 'quotaFull' : 'quotaWarn', { meter, pct }), undefined, undefined, { part: 'quota' });
+      el.classList.add('quota');
+      if (banner.level === 'full') el.classList.add('full');
+      el.setAttribute('data-level', banner.level);
+      body.appendChild(el);
     }
     if (!messages.length && streaming === null) {
       body.appendChild(conversation
@@ -322,7 +509,7 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
         render();
       }, decidingProposals));
     }
-    if (pendingAction) {
+    if (pendingAction && canWrite()) {
       const a = pendingAction;
       actionView = renderActionCard(t, a, actionBusy, () => { void decideAction(a, 'confirm'); }, () => { void decideAction(a, 'cancel'); });
       body.appendChild(actionView.el);
@@ -330,7 +517,7 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
         actionTimer = setInterval(() => { if (actionView && !actionView.tick()) stopActionTimer(); }, 1000);
       }
     }
-    if (error) body.appendChild(renderAlert('error', t.error(error.code, error.message), () => { error = null; render(); }, t('dismiss')));
+    renderError(body);
     try { body.scrollTop = body.scrollHeight; } catch { /* jsdom */ }
   }
 
@@ -354,13 +541,20 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   }
 
   async function init(): Promise<void> {
+    const gen = generation;
     phase = 'loading';
     phaseMessage = null;
     render();
     try {
-      status = await client.status();
-      if (!status.permissions.use) { phase = 'restricted'; render(); return; }
-      if (!status.master) { phase = 'off'; render(); return; }
+      const s = await ensureStatus();
+      if (gen !== generation || destroyed) return;
+      const d = decision || decideAccess(s, visibility);
+      if (!d.readable) {
+        // suspended / disabled company, no scope…: never ask for the history (RFC-0092 O-4)
+        phase = d.phase;
+        render();
+        return;
+      }
       const th = o.thread;
       if (th && 'conversationId' in th && th.conversationId) {
         await loadConversation(th.conversationId);
@@ -377,8 +571,10 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
           if (found) { ok = await loadConversation(found.id); if (ok) remember(found.id); }
         }
       }
+      if (gen !== generation || destroyed) return;
       phase = 'ready';
     } catch (e) {
+      if (gen !== generation || destroyed) return;
       setFailure(e);
     }
     render();
@@ -392,50 +588,39 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
   async function retry() {
     initPromise = null;
     status = null;
+    decision = null;
+    statusPromise = null;
     await ensureInit();
   }
 
   async function ensureConversation(firstMessage: string): Promise<MyIOBotConversation> {
     if (conversation) return conversation;
     const key = threadKey();
+    const cid = customerId();
     let conv: MyIOBotConversation;
     if (key) {
       try {
-        conv = await client.conversations.resolve(key, { title: titleOf(firstMessage) });
+        conv = await client.conversations.resolve(key, { title: titleOf(firstMessage), customerId: cid });
       } catch (e) {
         // The key may already belong to a CLOSED thread (unique per owner+key): start a keyless one.
-        if (isMyIOBotError(e) && (e.status === 409 || e.code === 'CONFLICT')) conv = await client.conversations.create({ title: titleOf(firstMessage) });
+        if (isMyIOBotError(e) && (e.status === 409 || e.code === 'CONFLICT')) conv = await client.conversations.create({ title: titleOf(firstMessage), customerId: cid });
         else throw e;
       }
     } else {
-      conv = await client.conversations.create({ title: titleOf(firstMessage) });
+      conv = await client.conversations.create({ title: titleOf(firstMessage), customerId: cid });
     }
     conversation = conv;
     remember(conv.id);
     return conv;
   }
 
-  async function sendText(text: string): Promise<MyIOBotTurn> {
-    const trimmed = String(text || '').trim();
-    if (!trimmed) throw new MyIOBotError('VALIDATION_ERROR', 'Mensagem vazia.', 400);
-    await ensureInit();
-    if (!canUse()) throw new MyIOBotError(phase === 'ready' ? 'FORBIDDEN' : 'UNAVAILABLE', phaseMessage || t('restrictedTitle'));
-    if (busy) throw new MyIOBotError('BUSY', 'Uma resposta já está em andamento.');
-    if (readOnly()) throw new MyIOBotError('FORBIDDEN', t('readOnly'), 403);
-    busy = true;
-    error = null;
-    notice = null;
-    const userMsg: ViewMessage = { id: tempId--, role: 'user', content: trimmed };
-    messages = [...messages, userMsg];
-    streaming = '';
-    render();
-    const ctrl = new AbortController();
-    abort = ctrl;
+  /** One attempt of a turn: resolve the thread, stream. */
+  async function runTurn(text: string, ctrl: AbortController): Promise<{ turn: MyIOBotTurn | null; failure: MyIOBotError | null }> {
     let turn: MyIOBotTurn | null = null;
     let failure: MyIOBotError | null = null;
     try {
-      const conv = await ensureConversation(trimmed);
-      for await (const ev of client.conversations.stream(conv.id, { message: trimmed, context }, ctrl.signal)) {
+      const conv = await ensureConversation(text);
+      for await (const ev of client.conversations.stream(conv.id, { message: text, context }, ctrl.signal)) {
         if (destroyed) break;
         if (ev.type === 'delta') {
           streaming = (streaming || '') + ev.text;
@@ -447,17 +632,52 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
         }
       }
     } catch (e) {
-      failure = isMyIOBotError(e) ? e : new MyIOBotError('ERROR', e instanceof Error ? e.message : String(e));
+      failure = toErr(e);
+    }
+    return { turn, failure };
+  }
+
+  async function sendText(text: string): Promise<MyIOBotTurn> {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) throw new MyIOBotError('VALIDATION_ERROR', 'Mensagem vazia.', 400);
+    await ensureInit();
+    if (!canUse()) {
+      if (limited()) throw new MyIOBotError('BOT_LIMIT_REACHED', limitNote(), 429);
+      throw new MyIOBotError(phase === 'ready' ? 'FORBIDDEN' : decision?.code || 'UNAVAILABLE', phaseMessage || t('restrictedTitle'));
+    }
+    if (busy) throw new MyIOBotError('BUSY', 'Uma resposta já está em andamento.');
+    if (readOnly()) throw new MyIOBotError('FORBIDDEN', t('readOnly'), 403);
+    busy = true;
+    error = null;
+    notice = null;
+    const userMsg: ViewMessage = { id: tempId--, role: 'user', content: trimmed };
+    messages = [...messages, userMsg];
+    streaming = '';
+    render();
+    const ctrl = new AbortController();
+    abort = ctrl;
+    let res: { turn: MyIOBotTurn | null; failure: MyIOBotError | null };
+    try {
+      res = await runTurn(trimmed, ctrl);
+      // BOT_SESSION_ENDED: one silent re-resolve of the thread (GCDR opens a new session), then the message again.
+      if (!res.turn && res.failure?.code === 'BOT_SESSION_ENDED' && !destroyed && !ctrl.signal.aborted) {
+        if (threadKey()) conversation = null;
+        streaming = '';
+        streamView?.set('');
+        res = await runTurn(trimmed, ctrl);
+      }
     } finally {
       if (abort === ctrl) abort = null;
     }
+    const { turn, failure } = res;
     busy = false;
     streaming = null;
     if (destroyed) throw new MyIOBotError('ABORTED', 'Widget destroyed.');
     if (turn) {
       messages = [...messages, turnView(turn)];
       proposals = Array.isArray(turn.proposals) ? turn.proposals.slice() : [];
-      pendingAction = turn.pendingAction && turn.pendingAction.id ? turn.pendingAction : null;
+      // write disabled for this user / company (access.permissions.write) → the action card never renders
+      pendingAction = turn.pendingAction && turn.pendingAction.id && canWrite() ? turn.pendingAction : null;
       notice = turn.notice || null;
       if (conversation) conversation = { ...conversation, lastTier: turn.tier, lastProvider: turn.provider };
       render();
@@ -468,12 +688,15 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
     const err = failure || new MyIOBotError('STREAM_INCOMPLETE', 'O stream terminou sem resultado.', 502);
     messages = messages.filter((m) => m.id !== userMsg.id);
     if (!composer.value()) composer.setValue(trimmed);
+    if (err.code === 'BOT_LIMIT_REACHED') holdTurnLimit(resetAtOf(err.details));
     if (err.code !== 'ABORTED') {
-      error = { code: err.code, message: err.message };
+      error = { code: err.code, message: err.message, details: err.details };
       emit('error', err);
     }
     render();
     refocus();
+    // a refusal mid-conversation (403 / 429): access may have changed → re-evaluate the pill and the panel
+    if (err.status === 403 || err.status === 429) void recheckAccess();
     throw err;
   }
 
@@ -484,8 +707,8 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
       await client.memories.decide(id, d);
       proposals = proposals.filter((p) => p.id !== id);
     } catch (e) {
-      const err = isMyIOBotError(e) ? e : new MyIOBotError('ERROR', String(e));
-      error = { code: err.code, message: err.message };
+      const err = toErr(e);
+      error = { code: err.code, message: err.message, details: err.details };
       emit('error', err);
     } finally {
       decidingProposals.delete(id);
@@ -504,8 +727,9 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
       messages = [...messages, { id: `act${tempId--}`, role: 'assistant', content: kind === 'confirm' ? (result && typeof result.summary === 'string' ? result.summary : t('actionConfirmed')) : t('actionCancelled') }];
       emit('action', { type: kind === 'confirm' ? 'confirmed' : 'cancelled', action: a, result });
     } catch (e) {
-      const err = isMyIOBotError(e) ? e : new MyIOBotError('ERROR', String(e));
-      error = { code: err.code, message: err.message };
+      const err = toErr(e);
+      if (err.code === 'BOT_WRITE_NOT_ALLOWED') pendingAction = null;
+      error = { code: err.code, message: err.message, details: err.details };
       emit('error', err);
     } finally {
       actionBusy = false;
@@ -514,25 +738,29 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
     }
   }
 
-  async function newConversation(): Promise<void> {
-    if (busy || creatingThread) return;
-    creatingThread = true;
+  function resetThreadState() {
     conversation = null;
     messages = [];
     proposals = [];
     pendingAction = null;
     notice = null;
     error = null;
+  }
+
+  async function newConversation(): Promise<void> {
+    if (busy || creatingThread) return;
+    creatingThread = true;
+    resetThreadState();
     render();
     try {
       await ensureInit();
       if (!canUse()) return;
       // A fresh thread has no key (the key is unique per owner); its id takes the key's place in storage.
-      conversation = await client.conversations.create({});
+      conversation = await client.conversations.create({ customerId: customerId() });
       remember(conversation.id);
     } catch (e) {
-      const err = isMyIOBotError(e) ? e : new MyIOBotError('ERROR', String(e));
-      error = { code: err.code, message: err.message };
+      const err = toErr(e);
+      error = { code: err.code, message: err.message, details: err.details };
       emit('error', err);
     } finally {
       creatingThread = false;
@@ -541,10 +769,32 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
     }
   }
 
+  /** The page moved to another company: new access check, that company's thread. */
+  function switchCompany() {
+    generation++;
+    abort?.abort();
+    busy = false;
+    streaming = null;
+    resetThreadState();
+    status = null;
+    decision = null;
+    statusError = null;
+    statusPromise = null;
+    initPromise = null;
+    limitedByTurn = false;
+    limitUntil = null;
+    if (limitTimer) clearTimeout(limitTimer);
+    limitTimer = null;
+    phase = 'idle';
+    phaseMessage = null;
+    render();
+    if (isOpen) void ensureInit().catch(() => undefined);
+    else void fetchStatus().catch(() => undefined);
+  }
+
   // ── handle ─────────────────────────────────────────────────────────────
   function open() {
     if (destroyed) return;
-    if (hidden && launcher) { hidden = false; safeStorage.remove(hiddenKey); }
     if (!isOpen) {
       isOpen = true;
       render();
@@ -572,6 +822,9 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
     destroyed = true;
     abort?.abort();
     stopActionTimer();
+    if (limitTimer) clearTimeout(limitTimer);
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = null;
     drag?.destroy();
     snap?.destroy();
     root.removeEventListener('keydown', onKey);
@@ -583,6 +836,14 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
 
   updateChrome();
   if (!launcher || launcherOpt?.startOpen) open();
+  // 1b: status at mount — the pill's visibility is decided before it is drawn ('auto').
+  else void ensureStatus().catch(() => undefined);
+  if (refreshMs > 0) {
+    refreshTimer = setInterval(() => {
+      if (destroyed || busy || !status) return; // nothing to refresh before the first answer (open() retries)
+      void recheckAccess();
+    }, refreshMs);
+  }
 
   return {
     open,
@@ -596,7 +857,23 @@ export function createMyIOBotWidget(options: MyIOBotWidgetOptions): MyIOBotWidge
       return sendText(message);
     },
     setContext(ctx) {
+      const before = customerId();
       context = ctx ? { ...ctx } : undefined;
+      if (!destroyed && customerId() !== before) switchCompany();
+    },
+    setTheme(th) {
+      if (!destroyed) applyTheme(th || {});
+    },
+    setInsets(next) {
+      if (destroyed) return;
+      insets = normalizeInsets(next);
+      applyInsetVars();
+      snap?.apply();
+      if (isOpen) drag?.apply();
+    },
+    refreshAccess: () => recheckAccess(),
+    get access() {
+      return status ? accessOf(status) : null;
     },
     resetPosition() {
       snap?.reset();

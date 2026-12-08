@@ -8,6 +8,7 @@ import {
   MYIO_BOT_PROPOSED_EXTENSIONS,
   MYIO_BOT_ENDPOINTS,
   MYIO_BOT_REQUEST_FIELDS,
+  MYIO_BOT_REQUEST_FIELDS_ZOD_ONLY,
   MYIO_BOT_PROTOCOL_VERSION,
 } from '../../src/components/myio-bot/contract';
 
@@ -55,8 +56,20 @@ describe('contract.ts vs gcdr OpenAPI snapshot', () => {
     for (const [key, fields] of Object.entries(MYIO_BOT_REQUEST_FIELDS)) {
       const accepted = snap.requestBodies[key];
       expect(accepted, key).toBeDefined();
-      for (const f of fields) expect(accepted, `${key}.${f}`).toContain(f);
+      const zodOnly = MYIO_BOT_REQUEST_FIELDS_ZOD_ONLY[key] ?? [];
+      for (const f of fields) if (!zodOnly.includes(f)) expect(accepted, `${key}.${f}`).toContain(f);
     }
+  });
+
+  it('Zod-only request fields are still undocumented in the OpenAPI (remove them from the list once documented)', () => {
+    for (const [key, fields] of Object.entries(MYIO_BOT_REQUEST_FIELDS_ZOD_ONLY)) {
+      for (const f of fields) expect(snap.requestBodies[key] ?? [], `${key}.${f} is now in the OpenAPI`).not.toContain(f);
+    }
+  });
+
+  it('RFC-0092: GET /bot/status accepts ?customerId= and returns access', () => {
+    expect(snap.requestBodies['GET /bot/status ?query']).toContain('customerId');
+    expect(snap.inline['GET /bot/status']).toContain('access');
   });
 
   it('GCDR still does not accept `context` on messages (prefix fallback stays the default)', () => {
