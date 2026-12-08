@@ -222,7 +222,7 @@
 ## ⚠️ Inconsistências
 
 1. **Grupo errado herdado** — esta central estava sob `SOUL-MALLS` no repositório; o correto é
-   **Argo Plan**. Vale também a central irmã `CAMPINAS-G1-G2`.
+   **Argo Plan**. Vale também a central irmã `campinas_shopping_g1_g2`.
 2. **Dois ambients "tudo"** — `Todos` (8) e `Tudo` (18) se sobrepõem; consolidar em um só.
 3. **`config.hide_devices_v1` referencia slaves inexistentes**: `129` (ambient Trafo),
    `131` (RiHappy), `138` (Níveis). Referências fantasmas — limpar o JSON do config.

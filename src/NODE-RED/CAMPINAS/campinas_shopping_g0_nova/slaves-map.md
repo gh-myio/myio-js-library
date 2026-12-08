@@ -4,9 +4,21 @@
 > IPv6: `200:83a1:247a:8c7b:d428:3ed4:21dd:389f`
 > Total slaves: **77** · channels: **23** · ambients: **26** · `ambients_rfir_slaves_rel`: **220** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 15:00 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
+> Capturado em **2026-11-30 21:03 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 62 · `outlet` 14 · `infrared` 1
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[36,179,212,199]` |
+| `FREQUENCY` | ✅ `115` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -88,7 +100,7 @@
 | 162 | 249 | 248 | three_phase_sensor | Sol E Diversão | 3 | — | 7 Quiosque G0, 8 Todos, 18 Tudo, 30 `Sol E Diversão ` ⚠ espaço | — |
 | 163 | 132 | 248 | three_phase_sensor | Abbam | 3 | — | 7 Quiosque G0, 8 Todos, 18 Tudo, 31 Abbam | — |
 | 164 | 2 | 249 | outlet | MQTT Sync - 401230d1-e7d6-46dd-9bb1-059387683303 | 1 | — | 32 MQTT Sync - 401230d1-e7d6-46dd-9bb1-059387683303 | 0 · plug · MQTT Sync - 401230d1-e7d6-46dd-9bb1-059387683303 |
-| 165 | 90 | 248 | outlet | Outback Novo | 2 | — | 16 `Outback ` ⚠ espaço | 0 · presence_sensor · Fonte<br>1 · flow_sensor · Hidr |
+| 165 | 90 | 248 | outlet | Outback Novo | 2 | — | 16 `Outback ` ⚠ espaço | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00480 |
 
 ## Ambients
 

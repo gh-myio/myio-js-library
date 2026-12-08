@@ -45,6 +45,9 @@ const TOAST_MAX_MESSAGE_LENGTH = 100;
 /** Maximum number of stacked toasts kept on screen; older ones are dropped. */
 const MAX_TOASTS = 6;
 
+/** Toast stack z-index: the int32 max, above every modal/overlay (see TOAST_CSS). */
+const TOAST_Z_INDEX = 2147483647;
+
 const TOAST_TYPE_META = {
   info:    { icon: 'ℹ️', title: 'Informação' },
   success: { icon: '✅', title: 'Sucesso' },
@@ -67,11 +70,14 @@ const MyIOToast = (function() {
       position: fixed;
       top: 25px;
       right: 25px;
-      /* Must always render above every modal in the app, including the
-         highest ad-hoc z-index scales seen so far (premium-modals tokens.ts
-         tops out at 1000001; some legacy modals hardcode 99999/10000000) —
-         a toast that's invisible behind a modal defeats its own purpose. */
-      z-index: 2000000;
+      /* Must always render above every modal in the app — a toast that's
+         invisible behind a modal defeats its own purpose. Ad-hoc scales seen so
+         far: premium-modals tokens.ts 1000001, Settings overlay 9999999, its
+         daterangepicker 10000000, and several modals at the int32 max — so the
+         toast uses the max too (it is appended to <body> late, so it wins ties).
+         Also set inline in ensureContainer(): legacy cards inject their own
+         #myio-global-toast-container rule with z-index 99999. */
+      z-index: ${TOAST_Z_INDEX};
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -208,6 +214,8 @@ const MyIOToast = (function() {
       toastContainer.id = 'myio-global-toast-container';
       document.body.appendChild(toastContainer);
     }
+    // Inline, so it beats any other stylesheet rule for this id (legacy cards set 99999).
+    toastContainer.style.zIndex = String(TOAST_Z_INDEX);
   }
 
   /**

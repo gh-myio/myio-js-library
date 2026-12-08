@@ -3,7 +3,7 @@
     "central": "Campinas Shopping — G0 Nova (Argo Plan)",
     "table": "slaves",
     "rowCount": 77,
-    "capturedAt": "2026-11-16 15:00 UTC",
+    "capturedAt": "2026-11-30 21:03 UTC",
     "source": "dump-cadastro.py → ssh root@200:83a1:247a:8c7b:d428:3ed4:21dd:389f · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -82,7 +82,7 @@
     {"id": 161, "type": "outlet", "addr_low": 93, "addr_high": 249, "channels": 2, "name": "MADERO E JERONIMO SCP00038", "color": null, "code": "002-002-002-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"channelConfig": {"channel1": {"slaveId": 161, "channel": 1, "channel_type": "PULSE_ON_POWER", "pulses": 1, "output": "HOLDING"}, "channel0": {"slaveId": 161, "channel": 0, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}}}, "created_at": "2026-09-13T13:26:16.779754+00:00", "updated_at": "2026-09-13T23:31:11.421+00:00"},
     {"id": 162, "type": "three_phase_sensor", "addr_low": 249, "addr_high": 248, "channels": 3, "name": "Sol E Diversão", "color": null, "code": "002-002-002-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"config_clamp": {"confirmed": true, "value": 0}}, "created_at": "2026-09-13T15:19:39.235547+00:00", "updated_at": "2026-11-11T18:50:14.840551+00:00"},
     {"id": 163, "type": "three_phase_sensor", "addr_low": 132, "addr_high": 248, "channels": 3, "name": "Abbam", "color": null, "code": "002-002-002-015", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"config_clamp": {"confirmed": true, "value": 0}}, "created_at": "2026-09-13T15:50:21.507119+00:00", "updated_at": "2026-09-13T15:50:46.221+00:00"},
-    {"id": 164, "type": "outlet", "addr_low": 2, "addr_high": 249, "channels": 1, "name": "MQTT Sync - 401230d1-e7d6-46dd-9bb1-059387683303", "color": null, "code": "002-002-002-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"source": "mqttSyncStatus", "virtual": true, "lastUpdateBy": "watchdog", "mqttSyncStatus": "enable", "lastUpdateChange": "2026-11-11T17:51:07.093083+00:00"}, "created_at": "2026-09-14T18:53:54.598533+00:00", "updated_at": "2026-11-11T17:51:07.093083+00:00"},
+    {"id": 164, "type": "outlet", "addr_low": 2, "addr_high": 249, "channels": 1, "name": "MQTT Sync - 401230d1-e7d6-46dd-9bb1-059387683303", "color": null, "code": "002-002-002-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"source": "mqttSyncStatus", "virtual": true, "lastUpdateBy": "watchdog", "mqttSyncStatus": "enable", "lastUpdateChange": "2026-11-30T19:22:53.4515+00:00"}, "created_at": "2026-09-14T18:53:54.598533+00:00", "updated_at": "2026-11-30T19:22:53.4515+00:00"},
     {"id": 165, "type": "outlet", "addr_low": 90, "addr_high": 248, "channels": 2, "name": "Outback Novo", "color": null, "code": "002-002-002-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"channelConfig": {"channel0": {"slaveId": 165, "channel": 0, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}, "channel1": {"slaveId": 165, "channel": 1, "channel_type": "PULSE_ON_POWER", "pulses": 1, "output": "HOLDING"}}}, "created_at": "2026-09-16T12:37:26.23188+00:00", "updated_at": "2026-09-16T12:43:45.401+00:00"}
   ]
 }

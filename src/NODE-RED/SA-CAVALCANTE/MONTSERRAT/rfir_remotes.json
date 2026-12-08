@@ -3,7 +3,7 @@
     "central": "Montserrat (Sá Cavalcante)",
     "table": "rfir_remotes",
     "rowCount": 0,
-    "capturedAt": "2026-11-16 14:59 UTC",
+    "capturedAt": "2026-11-30 21:00 UTC",
     "source": "dump-cadastro.py → ssh root@200:abb2:e99:ec3d:eaf8:2d90:7bd9:42cc · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [

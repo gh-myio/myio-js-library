@@ -3,7 +3,7 @@
     "central": "Rio Poty (Sá Cavalcante)",
     "table": "ambients_rfir_slaves_rel",
     "rowCount": 432,
-    "capturedAt": "2026-11-16 14:40 UTC",
+    "capturedAt": "2026-11-30 21:01 UTC",
     "source": "dump-cadastro.py → ssh root@203:bdfb:8fda:634d:c846:1404:f319:718c · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -186,7 +186,6 @@
     {"created_at": "2025-12-01T19:24:10.299797+00:00", "updated_at": "2025-12-01T19:24:10.299797+00:00", "slave_id": 299, "ambient_id": 146},
     {"created_at": "2025-12-01T19:24:24.379265+00:00", "updated_at": "2025-12-01T19:24:24.379265+00:00", "slave_id": 146, "ambient_id": 147},
     {"created_at": "2025-12-01T19:24:27.180715+00:00", "updated_at": "2025-12-01T19:24:27.180715+00:00", "slave_id": 300, "ambient_id": 147},
-    {"created_at": "2025-12-01T19:24:41.131861+00:00", "updated_at": "2025-12-01T19:24:41.131861+00:00", "slave_id": 147, "ambient_id": 148},
     {"created_at": "2025-12-01T19:24:54.937777+00:00", "updated_at": "2025-12-01T19:24:54.937777+00:00", "slave_id": 148, "ambient_id": 149},
     {"created_at": "2025-12-01T19:24:57.730563+00:00", "updated_at": "2025-12-01T19:24:57.730563+00:00", "slave_id": 301, "ambient_id": 149},
     {"created_at": "2025-12-01T19:25:14.420232+00:00", "updated_at": "2025-12-01T19:25:14.420232+00:00", "slave_id": 302, "ambient_id": 150},
@@ -438,6 +437,7 @@
     {"created_at": "2026-08-23T19:53:50.042+00:00", "updated_at": "2026-08-23T19:53:50.042+00:00", "slave_id": 20, "ambient_id": 334},
     {"created_at": "2026-08-23T20:02:34.289+00:00", "updated_at": "2026-08-23T20:02:34.289+00:00", "slave_id": 54, "ambient_id": 55},
     {"created_at": "2026-09-11T16:44:54.964+00:00", "updated_at": "2026-09-11T16:44:54.964+00:00", "slave_id": 438, "ambient_id": 331},
-    {"created_at": "2026-10-22T18:48:07.904+00:00", "updated_at": "2026-10-22T18:48:07.904+00:00", "slave_id": 149, "ambient_id": 335}
+    {"created_at": "2026-10-22T18:48:07.904+00:00", "updated_at": "2026-10-22T18:48:07.904+00:00", "slave_id": 149, "ambient_id": 335},
+    {"created_at": "2026-11-25T15:37:28.838+00:00", "updated_at": "2026-11-25T15:37:28.838+00:00", "slave_id": 147, "ambient_id": 148}
   ]
 }

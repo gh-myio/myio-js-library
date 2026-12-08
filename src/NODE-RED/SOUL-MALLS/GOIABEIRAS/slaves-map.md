@@ -2,11 +2,23 @@
 
 > Central: **Goiabeiras Shopping (Soul Malls)** · Gateway `9a99a1e2-b6de-47b7-962e-8675c8e81721` · Central ID `—` · Frequência `—`
 > IPv6: `200:658:d18d:2fc2:26ce:e013:29ac:5831`
-> Total slaves: **173** · channels: **1** · ambients: **173** · `ambients_rfir_slaves_rel`: **173** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **173** · channels: **1** · ambients: **174** · `ambients_rfir_slaves_rel`: **173** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-25 18:06 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
+> Capturado em **2026-11-30 20:58 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 172 · `outlet` 1
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ✅ `9a99a1e2-b6de-47b7-962e-8675c8e81721` |
+| `CENTRAL_ID` | ✅ `[197,20,86,102]` |
+| `FREQUENCY` | ✅ `102` |
+| `CENTRAL_API_KEY` | ✅ preenchida |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -363,3 +375,4 @@
 | 171 | GSCQ21A | 107 |
 | 172 | GSCQE001 | 109 |
 | 173 | GSCQE001A | 110 |
+| 174 | `Reboot ` ⚠ espaço | ⚠ vazio |
