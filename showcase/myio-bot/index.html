@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MYIO Bot — RFC-0242 showcase</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <style>
+    :root { --accent: #7C3AED; --bg: #f4f2fb; --fg: #1f2937; --muted: #6b7280; --card: #fff; --line: #e5e7eb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Nunito, system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+    header { padding: 20px 24px 8px; }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 980px; }
+    main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 16px; padding: 16px 24px 160px; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+    section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    section h2 { margin: 0 0 10px; font-size: 14px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+    select, input { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    button { font: inherit; font-size: 12px; font-weight: 600; border: 0; border-radius: 8px; padding: 7px 11px; background: var(--accent); color: #fff; cursor: pointer; }
+    button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    .chk { display: flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 8px; }
+    .chk input { width: auto; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+    .seg { display: flex; gap: 4px; }
+    .seg button { flex: 1; }
+    .seg button[aria-pressed="false"] { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    #log { font-family: ui-monospace, Consolas, monospace; font-size: 11px; max-height: 420px; overflow: auto; background: #111827; color: #d1d5db; border-radius: 8px; padding: 8px; }
+    #log div { white-space: pre-wrap; border-bottom: 1px solid #1f2937; padding: 2px 0; }
+    #log .ev { color: #a7f3d0; } #log .req { color: #93c5fd; } #log .err { color: #fca5a5; } #log .acc { color: #fde68a; }
+    #access { font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: pre-wrap; background: #f5f3ff; border-radius: 8px; padding: 8px; max-height: 240px; overflow: auto; margin: 0; }
+    code { background: #ede9fe; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+    .warn { font-size: 12px; color: #92400e; background: #fffbeb; border-radius: 8px; padding: 6px 8px; margin-top: 8px; }
+    #footer-sim { position: fixed; left: 0; right: 0; bottom: 0; height: 0; overflow: hidden; background: repeating-linear-gradient(45deg, #ddd6fe, #ddd6fe 10px, #ede9fe 10px, #ede9fe 20px); color: #5b21b6; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>MYIO Bot — embeddable widget (RFC-0242, fase 1b · GCDR RFC-0092)</h1>
+    <p>Carrega o <b>core UMD</b> (<code>dist/myio-js-library.umd.js</code>) e o widget sob demanda com
+      <code>MyIOLibrary.loadBotWidget()</code> — o cenário ThingsBoard. <b>Mock</b>: stub em memória
+      (<code>mock-bot-api.js</code>) com um cenário por <code>access.reason</code>; nada sai do navegador.
+      <b>GCDR live</b>: fala com o GCDR real (produção por padrão) com a credencial digitada — não é salva nem logada.</p>
+  </header>
+  <main>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <section>
+        <h2>Backend</h2>
+        <div class="seg">
+          <button id="m-mock" type="button" aria-pressed="true">Mock</button>
+          <button id="m-live" type="button" aria-pressed="false">GCDR live</button>
+        </div>
+        <div id="live-box" hidden>
+          <label for="f-base">gcdrApiBaseUrl</label>
+          <input id="f-base" value="https://gcdr-api.a.myio-bas.com/api/v1" />
+          <label for="f-auth">auth</label>
+          <select id="f-auth">
+            <option value="apiKey">apiKey — API key do cliente (escopo bot:use) → canal API</option>
+            <option value="bearer">bearerToken — JWT GCDR de uma pessoa → canal WEB</option>
+          </select>
+          <label for="f-key">Credencial — digitada em runtime, nunca salva nem logada</label>
+          <input id="f-key" type="password" autocomplete="off" spellcheck="false" />
+          <div id="tenant-box" hidden>
+            <label for="f-tenant">tenantId (X-Tenant-Id, obrigatório no JWT)</label>
+            <input id="f-tenant" autocomplete="off" />
+          </div>
+          <div class="warn">Produção: perguntas reais consomem a cota do cliente. A origem desta página precisa estar no
+            <code>CORS_ORIGIN</code> do GCDR (senão: “Sem conexão com o GCDR”). Com API key, o cliente da conversa é o da key.</div>
+        </div>
+        <div id="mock-box">
+          <label for="f-scenario">Cenário do stub</label>
+          <select id="f-scenario">
+            <optgroup label="RFC-0092 (access no /bot/status)">
+              <option value="ok">disponível — chat com streaming</option>
+              <option value="quota-80">disponível — cota em 82,5 %</option>
+              <option value="quota-100">disponível — cota estourada (100,4 %)</option>
+              <option value="BOT_PLATFORM_OFF">BOT_PLATFORM_OFF — plataforma desligada</option>
+              <option value="BOT_CUSTOMER_NOT_FOUND">BOT_CUSTOMER_NOT_FOUND</option>
+              <option value="BOT_CUSTOMER_DISABLED">BOT_CUSTOMER_DISABLED — empresa sem bot</option>
+              <option value="BOT_CUSTOMER_SUSPENDED">BOT_CUSTOMER_SUSPENDED — sem histórico</option>
+              <option value="BOT_CHANNEL_NOT_ALLOWED">BOT_CHANNEL_NOT_ALLOWED</option>
+              <option value="BOT_PERMISSION_MISSING">BOT_PERMISSION_MISSING — usuário sem role</option>
+              <option value="BOT_LIMIT_REACHED">BOT_LIMIT_REACHED — histórico lido, sem composer</option>
+              <option value="limit-turn">429 BOT_LIMIT_REACHED num turno</option>
+              <option value="session-ended">401 BOT_SESSION_ENDED (1×, retry silencioso)</option>
+            </optgroup>
+            <optgroup label="antes do RFC-0092 (0.1.598)">
+              <option value="legacy">status sem access</option>
+              <option value="403">403 — acesso restrito</option>
+              <option value="404">404 — bot não disponível (BOT_ENABLED off)</option>
+              <option value="503">503 — sem provedor elegível</option>
+              <option value="master-off">MASTER off — bot desligado</option>
+              <option value="offline">offline / CORS — fetch rejeita</option>
+            </optgroup>
+          </select>
+          <div class="chk"><input type="checkbox" id="f-curator" checked /><label for="f-curator" style="margin:0">principal pode curar memórias / escrever (write)</label></div>
+        </div>
+      </section>
+      <section>
+        <h2>Widget</h2>
+        <label for="f-cust">context.customerId (UUID — vai no status/create; vazio = o da credencial)</label>
+        <input id="f-cust" placeholder="84e0370e-1111-4222-8333-444455556666" autocomplete="off" />
+        <div class="grid2">
+          <div><label for="f-custname">context.customerName</label><input id="f-custname" value="Shopping Showcase" /></div>
+          <div><label for="f-user">userKey (thread key)</label><input id="f-user" placeholder="ana@shopping.com" autocomplete="off" /></div>
+          <div><label for="f-vis">visibility</label><select id="f-vis"><option>auto</option><option>always</option></select></div>
+          <div><label for="f-quota">quotaWarnAt</label><select id="f-quota"><option value="">— (só 100 %)</option><option value="80">80 (admin)</option></select></div>
+          <div><label for="f-locale">locale</label><select id="f-locale"><option>pt-BR</option><option>en</option></select></div>
+          <div><label for="f-position">position</label><select id="f-position"><option>bottom-right</option><option>bottom-left</option></select></div>
+          <div><label for="f-inset">insets.bottom (footer)</label><select id="f-inset"><option value="0">0</option><option value="46">46 (Head Office)</option><option value="88">88 (Shopping)</option></select></div>
+          <div><label for="f-accent">theme.accent</label><input id="f-accent" value="#7C3AED" /></div>
+        </div>
+        <label for="f-cust2">outra empresa (customerId) — usado por “setContext(outra empresa)”</label>
+        <input id="f-cust2" placeholder="84e0370e-9999-4222-8333-444455556666" autocomplete="off" />
+        <div class="chk"><input type="checkbox" id="f-dark" /><label for="f-dark" style="margin:0">theme.dark</label></div>
+        <div class="row">
+          <button id="b-mount">↻ (Re)montar widget</button>
+          <button id="b-destroy" class="ghost">destroy()</button>
+          <button id="b-pos" class="ghost">resetPosition()</button>
+        </div>
+      </section>
+      <section>
+        <h2>Handle</h2>
+        <div class="row">
+          <button id="b-open" class="ghost">open()</button>
+          <button id="b-close" class="ghost">close()</button>
+          <button id="b-ask">ask("status das centrais")</button>
+          <button id="b-ask-new" class="ghost">ask(…, { newThread })</button>
+          <button id="b-ctx" class="ghost">setContext(página alarmes)</button>
+          <button id="b-ctx2" class="ghost">setContext(outra empresa)</button>
+          <button id="b-refresh" class="ghost">refreshAccess()</button>
+          <button id="b-theme" class="ghost">setTheme(alternar dark)</button>
+          <button id="b-insets" class="ghost">setInsets(alternar footer 88)</button>
+          <button id="b-panel" class="ghost">openMyIOBotPanel()</button>
+        </div>
+        <p style="font-size:12px;color:var(--muted)">No chat do stub: “lembre que…” → cartão de memórias · “inativar elevadores” → cartão de ação (D-20, só com write) ·
+          “erro” → evento SSE <code>error</code> · “json” → resposta JSON (sem SSE) · “longa demais” → 400 BOT_MESSAGE_TOO_LONG · <code>/think</code> → T1.
+          Arraste a pill (encaixa em cantos/meios) e o painel pelo cabeçalho; <b>–</b> minimiza.</p>
+      </section>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <section>
+        <h2>handle.access (último <code>on('access')</code>)</h2>
+        <pre id="access">—</pre>
+      </section>
+      <section>
+        <h2>Eventos e requisições</h2>
+        <div id="log"></div>
+      </section>
+    </div>
+  </main>
+  <div id="footer-sim">footer fixo do dashboard (insets.bottom)</div>
+
+  <script src="../../dist/myio-js-library.umd.js"></script>
+  <script src="./mock-bot-api.js"></script>
+  <script>
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let LIVE = new URLSearchParams(location.search).get('bot') === 'live';
+  const OTHER_CUSTOMER = '84e0370e-9999-4222-8333-444455556666';
+  const logEl = $('log');
+  function log(cls, msg) {
+    const d = document.createElement('div');
+    d.className = cls;
+    d.textContent = `[${new Date().toISOString().slice(11, 19)}] ${msg}`;
+    logEl.prepend(d);
+  }
+  function setMode(live) {
+    LIVE = live;
+    $('live-box').hidden = !LIVE;
+    $('mock-box').hidden = LIVE;
+    $('m-live').setAttribute('aria-pressed', String(LIVE));
+    $('m-mock').setAttribute('aria-pressed', String(!LIVE));
+    const u = new URL(location.href);
+    if (LIVE) u.searchParams.set('bot', 'live'); else u.searchParams.delete('bot');
+    history.replaceState(null, '', u);
+  }
+  $('m-mock').onclick = () => { setMode(false); mount(); };
+  $('m-live').onclick = () => { setMode(true); if (bot) { bot.destroy(); bot = null; } log('ev', 'GCDR live: digite a credencial e clique em (Re)montar'); };
+  $('f-auth').onchange = () => { $('tenant-box').hidden = $('f-auth').value !== 'bearer'; };
+  setMode(LIVE);
+
+  const mockFetch = window.MyIOBotMock.createFetch({ onRequest: (r) => log('req', `${r.method} ${r.path}  (${r.accept}, ${r.auth}, X-Bot-Client: ${r.client || '—'})${r.body ? '  ' + JSON.stringify(r.body).slice(0, 160) : ''}`) });
+  // live: log method + path only (never headers: the credential lives there)
+  const liveFetch = (input, init) => {
+    const u = new URL(typeof input === 'string' ? input : input.url);
+    const t0 = performance.now();
+    return fetch(input, init).then(
+      (res) => { log('req', `${(init && init.method) || 'GET'} ${u.pathname.replace(/^.*\/api\/v1/, '')}${u.search} → ${res.status} (${Math.round(performance.now() - t0)} ms)`); return res; },
+      (e) => { log('err', `${(init && init.method) || 'GET'} ${u.pathname} → falhou (${e.message}) — CORS / rede?`); throw e; },
+    );
+  };
+  let bot = null;
+  let lib = null;
+  let seq = 0;
+  let footer = 0;
+
+  function applyFooter(px) {
+    footer = px;
+    $('footer-sim').style.height = px + 'px';
+  }
+
+  function options(extra) {
+    const cust = $('f-cust').value.trim();
+    const custName = $('f-custname').value.trim();
+    const common = {
+      host: { app: 'showcase-myio-bot', version: (window.MyIOLibrary && MyIOLibrary.version) || 'dev' },
+      context: Object.assign({ page: 'showcase' }, cust ? { customerId: cust } : {}, custName ? { customerName: custName } : {}),
+      userKey: $('f-user').value.trim() || undefined,
+      visibility: $('f-vis').value,
+      quotaWarnAt: $('f-quota').value ? Number($('f-quota').value) : false,
+      insets: { bottom: footer },
+      locale: $('f-locale').value,
+      position: $('f-position').value,
+      theme: { accent: $('f-accent').value || undefined, dark: $('f-dark').checked },
+      gcdrWebUrl: 'https://gcdr-web.a.myio-bas.com',
+    };
+    if (LIVE) {
+      const cred = $('f-key').value.trim();
+      if (!cred) throw new Error('digite a credencial (GCDR live)');
+      const auth = $('f-auth').value === 'bearer'
+        ? Object.assign({ bearerToken: cred }, $('f-tenant').value.trim() ? { tenantId: $('f-tenant').value.trim() } : {})
+        : { apiKey: cred };
+      return Object.assign(common, { gcdrApiBaseUrl: $('f-base').value.trim(), auth, fetch: liveFetch }, extra);
+    }
+    mockFetch.setScenario($('f-scenario').value);
+    mockFetch.setCurator($('f-curator').checked);
+    return Object.assign(common, { gcdrApiBaseUrl: window.MyIOBotMock.MOCK_BASE_URL, auth: { apiKey: window.MyIOBotMock.FAKE_KEY }, fetch: mockFetch }, extra);
+  }
+
+  function showAccess(a) {
+    $('access').textContent = a ? JSON.stringify(a, null, 2) : '—';
+  }
+
+  function wire(h) {
+    ['open', 'close', 'turn', 'error', 'action', 'access'].forEach((ev) => h.on(ev, (p) => {
+      if (ev === 'access') {
+        showAccess(p);
+        log('acc', `on('access') available=${p.available} reason=${p.reason} customer=${p.customer ? p.customer.name : '—'} write=${p.permissions.write}`);
+        return;
+      }
+      const s = p && p.code ? `${p.code}: ${p.message}` : p && p.tier ? `${p.tier} · ${p.provider} · ${p.model}` : p ? JSON.stringify(p).slice(0, 160) : '';
+      log(ev === 'error' ? 'err' : 'ev', `on('${ev}') ${s}`);
+    }));
+    return h;
+  }
+
+  async function mount() {
+    try {
+      const mine = ++seq;
+      if (bot) { bot.destroy(); bot = null; }
+      showAccess(null);
+      if (!LIVE) mockFetch.reset();
+      applyFooter(Number($('f-inset').value));
+      lib = lib || await MyIOLibrary.loadBotWidget();
+      if (mine !== seq) return;
+      if (bot) { bot.destroy(); bot = null; }
+      log('ev', 'loadBotWidget() → window.MyIOBotWidget pronto');
+      bot = wire(lib.createMyIOBotWidget(options()));
+      log('ev', `createMyIOBotWidget() montado (${LIVE ? 'GCDR live ' + $('f-base').value.trim() : 'mock: ' + $('f-scenario').value}) — status no mount`);
+    } catch (e) { log('err', `${e.code || 'ERRO'}: ${e.message}`); }
+  }
+
+  $('b-mount').onclick = mount;
+  $('f-scenario').onchange = () => { if (!LIVE) mount(); };
+  $('b-pos').onclick = () => { if (bot) { bot.resetPosition(); log('ev', 'resetPosition()'); } };
+  $('b-destroy').onclick = () => { if (bot) { bot.destroy(); bot = null; showAccess(null); log('ev', 'destroy()'); } };
+  $('b-open').onclick = () => bot && bot.open();
+  $('b-close').onclick = () => bot && bot.close();
+  $('b-ask').onclick = () => bot && bot.ask('status das centrais').catch((e) => log('err', `ask rejeitou: ${e.code}`));
+  $('b-ask-new').onclick = () => bot && bot.ask('lembre que o cliente tem 2 centrais', { newThread: true }).catch((e) => log('err', `ask rejeitou: ${e.code}`));
+  $('b-ctx').onclick = () => {
+    if (!bot) return;
+    const cust = $('f-cust').value.trim();
+    bot.setContext(Object.assign({ page: 'alarmes' }, cust ? { customerId: cust } : {}, { customerName: $('f-custname').value.trim() || undefined }));
+    log('ev', 'setContext(page: alarmes) — mesma empresa, sem re-check');
+  };
+  $('b-ctx2').onclick = () => {
+    if (!bot) return;
+    const next = $('f-cust2').value.trim() || (LIVE ? '' : OTHER_CUSTOMER);
+    if (!next) { log('err', 'preencha "outra empresa (customerId)"'); return; }
+    bot.setContext({ customerId: next.trim(), customerName: LIVE ? undefined : 'Shopping Vizinho', page: 'showcase' });
+    log('ev', `setContext(customerId: ${next.trim()}) → novo status + outra thread`);
+  };
+  $('b-refresh').onclick = () => bot && bot.refreshAccess().then((a) => log('acc', `refreshAccess() → available=${a && a.available} reason=${a && a.reason}`));
+  $('b-theme').onclick = () => { if (!bot) return; $('f-dark').checked = !$('f-dark').checked; bot.setTheme({ dark: $('f-dark').checked }); log('ev', `setTheme({ dark: ${$('f-dark').checked} })`); };
+  $('b-insets').onclick = () => {
+    if (!bot) return;
+    applyFooter(footer ? 0 : 88);
+    $('f-inset').value = String(footer);
+    bot.setInsets({ bottom: footer });
+    log('ev', `setInsets({ bottom: ${footer} })`);
+  };
+  $('b-panel').onclick = async () => {
+    try { lib = lib || await MyIOLibrary.loadBotWidget(); wire(lib.openMyIOBotPanel(options({ position: 'bottom-left' }))); } catch (e) { log('err', e.message); }
+  };
+
+  if (typeof MyIOLibrary === 'undefined') log('err', 'MyIOLibrary não carregou — rode npm run build');
+  else if (!LIVE) mount();
+  else log('ev', 'GCDR live: digite a credencial e clique em (Re)montar');
+  </script>
+</body>
+</html>

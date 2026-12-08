@@ -91,8 +91,9 @@ export function detectContext(device, domain) {
   const identifier = String(device?.identifier || '').toUpperCase();
 
   if (domain === DomainType.WATER) {
-    // BAS: CAIXA_DAGUA (water tank)
-    if (basis.includes('CAIXA_DAGUA')) {
+    // BAS: CAIXA_DAGUA (water tank). ED-1453: CISTERNA* também é reservatório (nível), não
+    // hidrômetro de loja — agora que a regra única de domínio a classifica como água.
+    if (basis.includes('CAIXA_DAGUA') || basis.includes('CISTERNA')) {
       return ContextType.CAIXA_DAGUA;
     }
 

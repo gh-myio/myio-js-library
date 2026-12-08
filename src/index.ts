@@ -164,6 +164,8 @@ export type { AssetType, AssetTypeConfigEntry } from './utils/asset';
 // RFC-0109: Device Item Factory utilities
 // 2026-07-14: deviceType está EM DESUSO — classificação usa só o deviceProfile.
 // getDomainFromProfile é o nome canônico; getDomainFromDeviceType é alias @deprecated.
+// ED-1453: resolveProfileDomain é a regra ÚNICA de domínio (getDomainFromProfile e
+// settingsProfileDomain delegam a ela; só o default de SOLENOIDE muda por dashboard).
 export {
   DomainType,
   DeviceCategory,
@@ -172,6 +174,7 @@ export {
   isSolenoidDevice,
   isTemperatureDevice,
   isEnergyDevice,
+  resolveProfileDomain,
   getDomainFromProfile,
   getDomainFromDeviceType,
   extractPowerLimitsForDevice,
@@ -402,6 +405,8 @@ export {
 // Annotation Types (RFC-0104)
 export type {
   AnnotationType,
+  UserAnnotationType,
+  AnnotationMeta,
   ImportanceLevel,
   AnnotationStatus,
   AuditAction,
@@ -423,6 +428,9 @@ export {
   STATUS_LABELS,
   STATUS_LABELS_EN,
   ANNOTATION_TYPE_COLORS,
+  ANNOTATION_TYPE_ICONS,
+  USER_ANNOTATION_TYPES,
+  isSystemAnnotation,
   IMPORTANCE_COLORS,
   STATUS_COLORS,
 } from './components/premium-modals/settings/annotations/types';
@@ -457,6 +465,7 @@ export {
   type GcdrAnnotationEvent,
   type GcdrAnnotationAttachment,
   type GcdrAnnotationType,
+  type GcdrUserAnnotationType,
   type GcdrAnnotationImportance,
   type GcdrFinalizedReason,
   type GcdrResponseType,
@@ -572,6 +581,46 @@ export type {
   SettingsEvent,
   TbScope,
 } from './components/premium-modals/settings/types';
+// RFC-0243: Settings → dashboard ao vivo (evento tipado consumido pela MAIN_VIEW)
+export {
+  DEVICE_SETTINGS_CHANGED_EVENT,
+  emitDeviceSettingsChanged,
+  normalizeSettingValue as normalizeDeviceSettingValue,
+  // RFC-0243 fatia B: regra ÚNICA de domínio por deviceProfile (modal + MAIN_VIEW via LIB_SYMBOLS)
+  settingsProfileDomain,
+  SETTINGS_MODAL_CLOSED_EVENT,
+  emitSettingsModalClosed,
+} from './components/premium-modals/settings/deviceSettingsEvents';
+export type {
+  DeviceSettingsSource,
+  DeviceSettingsDomain,
+  FieldChange as DeviceSettingsFieldChange,
+  DeviceFieldChanges,
+  DeviceSettingsEntityResult,
+  DeviceSettingsChangedDetail,
+  AnnotationsDocument as DeviceSettingsAnnotationsDocument,
+} from './components/premium-modals/settings/deviceSettingsEvents';
+// RFC-0243 A2: identifier (LUC) compartilhado pelos sensores do espaço
+export {
+  findSpaceSiblings,
+  confirmIdentifierChange,
+} from './components/premium-modals/settings/spaceSiblings';
+export type {
+  SpaceSibling,
+  SpaceSiblingsResolver,
+  IdentifierChangeScope,
+} from './components/premium-modals/settings/spaceSiblings';
+// RFC-0243 C (AC-14): combobox de deviceProfile — sugestões (regras ativas + observados) e prévia do destino
+export {
+  getDeviceProfileSuggestions,
+  previewDeviceProfileDestination,
+} from './components/premium-modals/settings/device-profile/deviceProfileSuggestions';
+export type {
+  DeviceProfileSuggestion,
+  DeviceProfileDestination,
+  ObservedDeviceProfile,
+  ObservedProfilesResolver,
+} from './components/premium-modals/settings/device-profile/deviceProfileSuggestions';
 // Campos comerciais do Settings (ABL / Contrato / Segmento / Atividade — só @myio)
 export { DEFAULT_STORE_SEGMENTS } from './components/premium-modals/settings/commercialCatalog';
 export type { StoreSegment, StoreSegmentCatalogSource } from './components/premium-modals/settings/commercialCatalog';
@@ -1179,6 +1228,7 @@ export type {
   PricingCustomerRef,
   PricingDomain,
   PricingCategory,
+  TariffCategory,
   PricingEntry,
   PricingPeriodType,
   PricingAuditAction,
@@ -1196,12 +1246,11 @@ export {
   TariffApiClient,
   TariffApiError,
   createTariffApiClient,
+  categoryKeyFromLabel,
   TariffApiAdapter,
   createTariffApiAdapter,
   panelDomainToWire,
   wireDomainToPanel,
-  panelCategoryToWire,
-  wireCategoryToPanel,
   normalizePriceString,
   isLeapYear,
   daysInMonthYear,
@@ -1220,6 +1269,11 @@ export type {
   TariffGranularity,
   WireDomain,
   WireCategory,
+  WireTariffCategory,
+  CreateTariffCategoryInput,
+  UpdateTariffCategoryInput,
+  TariffCategoryUsage,
+  GcdrDeviceSummary,
   TariffApiAdapterOptions,
   TariffBand,
   TariffBandInput,
@@ -1267,8 +1321,6 @@ export {
   openDeviceCategoryPanel,
   createCoverageDeepLink,
   deviceCategoryLabel,
-  deviceCategoryToPanelTerm,
-  panelTermToDeviceCategory,
   injectDeviceCategoryStyles,
   DEVICE_CATEGORY_STYLE_ID,
   // RFC-0228 A6 — R$ money column for aggregate report rows/totals (DEC-8 contract).
@@ -1383,6 +1435,7 @@ export {
   MONEY_ESTIMATE_LABEL,
   MONEY_REPORT_HEADER,
   MONEY_INCOMPLETE_LABEL,
+  MONEY_NO_VALUE,
   VALUE_DISPLAY_MODE_STORAGE_PREFIX,
 } from './components/financial-goals';
 export type {
@@ -1507,15 +1560,22 @@ export {
   ManualDeviceError,
   MANUAL_DEVICE_PROFILES,
   MANUAL_ASSET_SUFFIX,
+  resolveStandardDeviceName,
+  standardDeviceName,
+  nextStandardSeq,
+  STANDARD_DEVICE_PROFILES,
 } from './components/premium-modals/manual-device';
 export type {
   ManualDeviceDomain,
   CreateManualDeviceParams,
   CreateManualDeviceResult,
   ResolveManualDeviceNameParams,
+  ResolveStandardDeviceNameParams,
   ResolvedManualDeviceName,
   OpenManualDeviceModalParams,
   ManualDeviceProvisioner,
+  ManualProvisionOptions,
+  ManualProvisionInput,
   ManualProvisionPlan,
   ManualProvisionStep,
   ManualProvisionResult,
@@ -2890,3 +2950,27 @@ export type {
   CentralConnectivityEvidence,
   DeriveConnectivityOptions,
 } from './utils/central/deriveConnectivity';
+
+// RFC-0242: MYIO Bot SDK — client (protocol) and floating widget (UI). The UMD core
+// does NOT bundle the widget (see src/umd-core.ts); use MyIOLibrary.loadBotWidget() there.
+export { createMyIOBotClient, MyIOBotError, isMyIOBotError, MYIO_BOT_PROTOCOL_VERSION, MYIO_BOT_ACCESS_CODES, MYIO_BOT_THINGSBOARD_AUTH_SUPPORTED } from './components/myio-bot';
+export { createMyIOBotWidget, openMyIOBotPanel, loadBotWidget } from './components/myio-bot/widget';
+export type {
+  MyIOBotClient,
+  MyIOBotClientOptions,
+  MyIOBotAuth,
+  MyIOBotWidgetOptions,
+  MyIOBotWidgetHandle,
+  MyIOBotTurn,
+  MyIOBotStreamEvent,
+  MyIOBotPendingAction,
+  MyIOBotConversation,
+  MyIOBotMessage,
+  MyIOBotStatus,
+  MyIOBotContext,
+  MyIOBotAccess,
+  MyIOBotVisibility,
+  MyIOBotInsets,
+  MyIOBotTheme,
+} from './components/myio-bot';
+export type { LoadBotWidgetOptions } from './components/myio-bot/widget';

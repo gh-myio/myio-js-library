@@ -89,10 +89,18 @@ describe('v-5.2.0 MAIN_VIEW — _onWindow / _everyMs (código real)', () => {
 });
 
 describe('v-5.2.0 MAIN_VIEW — nada fica registrado fora do tempo de vida', () => {
-  it('window.addEventListener só dentro de _onWindow', () => {
-    const lines = codeLines('window.addEventListener(');
-    expect(lines).toHaveLength(1);
-    expect(extractFunction(MAIN_SRC, '_onWindow')).toContain(lines[0].trim());
+  it('window.addEventListener só dentro de _onWindow (e no RFC-0243, que se remove no onDestroy)', () => {
+    const lines = codeLines('window.addEventListener(').map((l) => l.trim());
+    const onWindow = extractFunction(MAIN_SRC, '_onWindow');
+    // RFC-0243 registra 3 handlers em _settingsLiveRegister e os remove em _settingsLiveDispose
+    const register = extractFunction(MAIN_SRC, '_settingsLiveRegister');
+    const dispose = extractFunction(MAIN_SRC, '_settingsLiveDispose');
+    const settingsLive = lines.filter((l) => register.includes(l));
+    expect(lines.filter((l) => onWindow.includes(l))).toHaveLength(1);
+    expect(settingsLive).toHaveLength(3);
+    expect(lines).toHaveLength(1 + settingsLive.length);
+    for (const l of settingsLive) expect(dispose).toContain(l.replace('addEventListener', 'removeEventListener'));
+    expect(extractBlockAfter(MAIN_SRC, 'self.onDestroy = function')).toContain('_settingsLiveDispose()');
   });
 
   it('setInterval só em _everyMs e nos dois timers globais que o onDestroy limpa', () => {

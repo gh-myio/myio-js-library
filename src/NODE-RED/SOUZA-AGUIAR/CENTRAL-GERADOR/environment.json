@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "central": "Souza Aguiar — Gerador (Souza Aguiar)",
+    "table": "environment",
+    "rowCount": 2,
+    "capturedAt": "2026-11-30 20:57 UTC",
+    "source": "dump-cadastro.py → ssh root@200:dd4c:53b0:28d5:33dc:fbef:2c98:b23 · psql -U hubot (SELECT json_agg, somente leitura)",
+    "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
+  },
+  "rows": [
+    {"key": "CENTRAL_ID", "value": "[57,163,25,99]"},
+    {"key": "FREQUENCY", "value": "94"}
+  ]
+}

@@ -44,6 +44,8 @@ export type MoneyDomain = 'energy' | 'water';
 export const MONEY_ESTIMATE_LABEL = 'Custo estimado';
 export const MONEY_REPORT_HEADER = 'Custo estimado (R$)';
 export const MONEY_INCOMPLETE_LABEL = 'Cobertura incompleta';
+/** Value shown in money mode when there is no R$ (no tariff, partial, not valued) — ED-1389/ED-1391. */
+export const MONEY_NO_VALUE = '-';
 
 // ---------------------------------------------------------------------------
 // Persistence (per user × shopping × browser)
@@ -158,6 +160,11 @@ export interface MoneyDevice {
   key: string;
   /** Dashboard group (`lojas`, `areacomum`, `entrada`, …). */
   group: string;
+  /**
+   * Tariff category of the device itself (GCDR `device.tariffCategory`, RFC-0081). When set it
+   * wins over `rule`; empty → falls back to the rule. Non-convertible groups (Q8) stay physical.
+   */
+  category?: string | null;
 }
 
 export type QtyMap = Map<string, number> | Record<string, number>;
@@ -218,8 +225,9 @@ export async function valuateDomainMoney(opts: ValuateDomainOptions): Promise<Do
   const timezone = opts.timezone || TARIFF_DEFAULT_TIMEZONE;
   const devices = (opts.devices || []).filter((d) => d && d.key && isMoneyConvertibleGroup(opts.domain, d.group));
 
+  // The device's own category (GCDR) wins; the group rule is only the fallback.
   const categoryByKey = new Map<string, WireCategory | null>();
-  for (const d of devices) categoryByKey.set(d.key, resolveMoneyCategory(opts.rule, d.group));
+  for (const d of devices) categoryByKey.set(d.key, d.category || resolveMoneyCategory(opts.rule, d.group));
   const categories = Array.from(new Set(Array.from(categoryByKey.values()).filter(Boolean))) as WireCategory[];
 
   // 1) Tariff trees: (category × year) of the period. Empty tree (version 0) = no tariff.
@@ -296,6 +304,7 @@ export function buildReportMoneyConfig(
   opts: { period?: { startISO?: string | null; endISO?: string | null }; deviceKeys?: string[] } = {}
 ): AllReportMoneyConfig {
   const keys = opts.deviceKeys && opts.deviceKeys.length ? opts.deviceKeys : Array.from(result.byKey.keys());
+  const keySet = new Set(keys);
   const perDevice: Record<string, string | null> = {};
   const listed: ItemMoney[] = [];
   for (const k of keys) {
@@ -329,6 +338,12 @@ export function buildReportMoneyConfig(
       if (cat === undefined) return null; // not a convertible device
       return toItemMoney(result.valuator.valuate({ deviceKey, category: cat, buckets: [{ startTs, endTs, qty }] }));
     },
+    // ED-1391: null = fora da valoração (Entrada/Transformadores, Q8) — "não valorado",
+    // fora do total em R$; senão o item.money (estado + motivo para chip/title).
+    itemMoney: (deviceKey: string) => (keySet.has(deviceKey) ? result.byKey.get(deviceKey) ?? null : null),
+    // ED-1390: anos cujas árvores de tarifa foram carregadas (os do período do dashboard) —
+    // o Report Device valora os próprios buckets em qualquer período dentro deles.
+    tariffYears: yearsSpanned(result.startTs, result.endTs, TARIFF_DEFAULT_TIMEZONE),
   };
 }
 

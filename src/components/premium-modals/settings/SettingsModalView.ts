@@ -1,4 +1,5 @@
-import { ModalConfig, InterpolatedSlot } from './types';
+import { ModalConfig, InterpolatedSlot, LabelChange, ChangeAuthor, IdentifierChange } from './types';
+import { confirmIdentifierChange, findSpaceSiblings, identifierChanged } from './spaceSiblings';
 import { mapDeviceStatusToCardStatus } from '../../../utils/devices/deviceStatus';
 import { deviceIcons, DEFAULT_DEVICE_ICON } from '../../../utils/devices/deviceIcons';
 import { ModalHeader } from '../../../utils/ModalHeader';
@@ -9,10 +10,13 @@ import { DeviceProfileTab } from './device-profile/DeviceProfileTab';
 import { WellEquipmentTab } from './well-equipment/WellEquipmentTab';
 import { RetrolavagemTab, RETROLAVAGEM_PROFILE } from './retrolavagem/RetrolavagemTab';
 import { createTicketsTab } from './tickets/TicketsTab';
-import { renderDeviceIncidentsTab, renderDeviceWorkOrdersTab } from './myio-ops/DeviceOpsTabs';
+import { renderDeviceIncidentsTab, renderDeviceWorkOrdersTab, resolveApi } from './myio-ops/DeviceOpsTabs';
+import { openConfirmDialog } from '../dialog';
+import { emitSettingsModalClosed } from './deviceSettingsEvents';
 import { getAnnotationPermissions } from '../../../utils/superAdminUtils';
 import { loadStoreSegmentCatalog, activitiesForSegment } from './commercialCatalog';
-import type { UserInfo, PermissionSet } from './annotations/types';
+import { isCommercialProfile } from './commercialTwin';
+import type { UserInfo, PermissionSet, AnnotationsTabConfig } from './annotations/types';
 import {
   createInputDateRangePickerInsideDIV,
   type DateRangeInputController,
@@ -42,6 +46,14 @@ export class SettingsModalView {
   private currentTab: 'general' | 'annotations' | 'alarms' | 'chamados' | 'exclusion-groups' | 'device-profile' | 'well-equipment' | 'retrolavagem' | 'incidents' | 'device-os' | 'device-incidents' = 'general';
   private currentUser: UserInfo | null = null;
   private permissions: PermissionSet | null = null;
+  // ED-1413: label as loaded (normalized by labelCase) — a save with a different
+  // label asks for confirmation and is registered in GCDR.
+  private loadedLabel = '';
+  // ED-1413: the same label exactly as stored in ThingsBoard — the change's "from".
+  private loadedLabelRaw = '';
+  // RFC-0243 A2: identifier (LUC) as loaded — a different one asks about the space siblings.
+  private loadedIdentifier = '';
+  private saveConfirmPending = false;
   // RFC-0190: Exclude Groups Totals
   private excludeGroupsEnabled = false;
   private excludedGroups: string[] = [];
@@ -287,15 +299,45 @@ export class SettingsModalView {
         currentUser: this.currentUser,
         permissions: this.permissions,
         enableAnnotationsOnboarding: this.config.enableAnnotationsOnboarding ?? false, // RFC-0144
+        gcdrSystem: this.resolveAnnotationsGcdrSystem(), // ED-1413
+        // RFC-0243: context of myio:device-settings-changed
+        domain: this.config.domain,
+        dashboardCustomerId: this.config.dashboardCustomerId,
       });
 
       await this.annotationsTab.init();
+      // ED-1413: the tab also lists GCDR `system` annotations — refresh the badge with them.
+      this.updateTabBadge('annotations', this.annotationsTab.getActiveCount());
       console.log('[SettingsModalView] RFC-0104: Annotations tab initialized');
     } catch (error) {
       console.error('[SettingsModalView] Failed to initialize annotations tab:', error);
       annotationsContainer.innerHTML =
         '<p style="color: #dc3545; padding: 20px; text-align: center;">Erro ao carregar anotações</p>';
     }
+  }
+
+  /**
+   * ED-1413: GCDR access for the Annotations tab to list the device's read-only
+   * `system` annotations (e.g. label changes registered via G-2). Same
+   * credentials as the other GCDR tabs; undefined when not configured.
+   */
+  private resolveAnnotationsGcdrSystem(): AnnotationsTabConfig['gcdrSystem'] {
+    const gcdrDeviceId = this.config.gcdrDeviceId;
+    if (!gcdrDeviceId) return undefined;
+    const api = resolveApi({
+      gcdrDeviceId,
+      gcdrApiBaseUrl: this.config.gcdrApiBaseUrl,
+      gcdrApiKey: this.config.gcdrApiKey,
+      gcdrTenantId: this.config.gcdrTenantId,
+    });
+    const apiKey = api.headers['X-API-Key'];
+    if (!apiKey) return undefined;
+    return {
+      gcdrDeviceId,
+      domainPath: `${api.gcdrRoot}/api/v1`,
+      apiKey,
+      tenantId: api.headers['X-Tenant-ID'] || undefined,
+    };
   }
 
   // RFC-0180: Initialize the Alarms Tab
@@ -496,6 +538,9 @@ export class SettingsModalView {
         deviceId,
         jwtToken,
         tbBaseUrl: tbBaseUrl ?? window.location.origin,
+        // RFC-0243: context of myio:device-settings-changed
+        domain: this.config.domain,
+        dashboardCustomerId: this.config.dashboardCustomerId,
       });
       await this.exclusionGroupsTab.init();
       this.updateTabBadge('exclusion-groups', this.exclusionGroupsTab.getExcludedCount());
@@ -536,11 +581,28 @@ export class SettingsModalView {
     }
 
     try {
+      // GCDR (categoria de tarifa): config do modal → fallback no orquestrador do MAIN_VIEW
+      const orch = (window as any).MyIOOrchestrator || {};
+      const cfg = this.config as any;
       this.deviceProfileTab = new DeviceProfileTab({
         container,
         deviceId,
         jwtToken,
         tbBaseUrl: tbBaseUrl ?? window.location.origin,
+        gcdr: {
+          baseUrl: cfg.gcdrApiBaseUrl || orch.gcdrApiBaseUrl || 'https://gcdr-api.a.myio-bas.com',
+          apiKey: cfg.gcdrApiKey || orch.gcdrApiKey,
+          tenantId: cfg.gcdrTenantId || orch.gcdrTenantId,
+          deviceId: this.config.gcdrDeviceId,
+        },
+        // RFC-0243: context of myio:device-settings-changed + inline notices
+        domain: this.config.domain,
+        dashboardCustomerId: this.config.dashboardCustomerId,
+        dialogContainer: this.container,
+        // RFC-0243 A2: inline ✏️ identifier → same siblings helper/dialog + GCDR history
+        spaceSiblingsResolver: this.config.spaceSiblingsResolver,
+        changedBy: () => this.resolveChangeAuthor(),
+        gcdrScope: cfg.gcdrCustomerId || orch.gcdrCustomerId || cfg.gcdrTenantId || orch.gcdrTenantId || undefined,
       });
       await this.deviceProfileTab.init();
       console.log('[SettingsModalView] DeviceProfileTab initialized');
@@ -720,9 +782,13 @@ export class SettingsModalView {
       (this.originalActiveElement as HTMLElement).focus();
     }
 
+    const wasOpen = !!this.container.parentNode;
     if (this.container.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }
+    // RFC-0243 §5 (O-7): one `myio:settings-modal-closed` per close — the TELEMETRY that renders
+    // the card scrolls + highlights it; MAIN toasts when a moved card is not on screen.
+    if (wasOpen) emitSettingsModalClosed(this.config.deviceId);
   }
 
   /**
@@ -1239,6 +1305,8 @@ export class SettingsModalView {
    * opções preenchidas em initCommercialFields após carregar o catálogo).
    */
   private getCommercialFieldsHTML(): string {
+    // Dados de cadastro só fazem sentido para lojas: medidor 3F_MEDIDOR e hidrômetro HIDROMETRO
+    if (!isCommercialProfile(this.config.deviceProfile)) return '';
     const ro = this.canEditCommercial() ? '' : ' readonly';
     // Nome do customer: config → fallback MyIOUtils.customerName (setado pelo MAIN_VIEW)
     const customerName = String(
@@ -1272,6 +1340,7 @@ export class SettingsModalView {
             </select>
           </div>
         </div>
+        <div class="commercial-twin-note" id="commercial-twin-note" hidden></div>
       </div>
     `;
   }
@@ -1281,6 +1350,14 @@ export class SettingsModalView {
     const segmentEl = this.modal.querySelector('#segment') as HTMLSelectElement | null;
     const activityEl = this.modal.querySelector('#activity') as HTMLSelectElement | null;
     if (!segmentEl || !activityEl) return;
+
+    // Loja com medidor de energia + hidrômetro (mesmo identifier): dados compartilhados entre os dois
+    const twinNote = this.modal.querySelector('#commercial-twin-note') as HTMLElement | null;
+    const twinLabel = String(saved._commercialTwinLabel || '').trim();
+    if (twinNote && twinLabel) {
+      twinNote.textContent = `Compartilhado com ${twinLabel} (mesmo identificador) — ao salvar, grava em todos.`;
+      twinNote.hidden = false;
+    }
 
     const esc = (s: string) =>
       s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -3202,6 +3279,14 @@ export class SettingsModalView {
           flex-direction: column;
           gap: 5px;
         }
+        .commercial-twin-note {
+          margin-top: 8px;
+          font-size: 11px;
+          color: #6b7280;
+        }
+        .commercial-twin-note[hidden] {
+          display: none;
+        }
         select.identity-input {
           height: 30px;
           cursor: pointer;
@@ -4248,6 +4333,7 @@ export class SettingsModalView {
         .theme-dark .commercial-title { color: #ced4da; }
         .theme-dark .commercial-sep { color: #495057; }
         .theme-dark .commercial-customer { color: #c4b5fd; }
+        .theme-dark .commercial-twin-note { color: #9ca3af; }
         .theme-dark select.identity-input:disabled { background: #1a1b1e; color: #6c757d; }
         .theme-dark .device-name-subtitle {
           color: #6c757d;
@@ -4399,6 +4485,128 @@ export class SettingsModalView {
         input.value = key === 'label' ? this.labelCase(value) : String(value);
       }
     }
+    // ED-1413: baseline for label-change detection (same normalization as getFormData)
+    // and the label exactly as ThingsBoard has it (the "from" of the change).
+    this.loadedLabel = this.labelCase(data.label ?? '').trim();
+    this.loadedLabelRaw = String(data.label ?? '').trim();
+    // RFC-0243 A2: baseline of the identifier (LUC) — its siblings are found with this value
+    this.loadedIdentifier = String(data.identifier ?? '').trim();
+  }
+
+  /** ED-1413: the controller calls this once ThingsBoard saved the new label. */
+  setLoadedLabel(label: string): void {
+    this.loadedLabel = this.labelCase(label ?? '').trim();
+    this.loadedLabelRaw = String(label ?? '').trim();
+  }
+
+  /**
+   * ED-1413: label changed vs. the loaded value? Centrals (host-owned save) are
+   * out of scope. Compared normalized (a case-only difference is not a change),
+   * but `from` is the label as stored in ThingsBoard. Clearing the label is not
+   * a change: getFormData drops an empty label and the controller only saves a
+   * non-empty one, so ThingsBoard keeps the old label too.
+   */
+  private detectLabelChange(formData: Record<string, any>): LabelChange | null {
+    if (this.config.isGateway) return null;
+    const to = typeof formData.label === 'string' ? formData.label : '';
+    if (!to || to === this.loadedLabel) return null;
+    return { from: this.loadedLabelRaw, to };
+  }
+
+  /** ED-1413: who changed it — the customer GCDR API key carries no user. */
+  private resolveChangeAuthor(): ChangeAuthor | undefined {
+    const u = this.currentUser;
+    if (u?.email) return { id: u.id || '', email: u.email, name: u.name || '' };
+    const email = String(this.config.userEmail || '').trim();
+    return email ? { id: '', email, name: '' } : undefined;
+  }
+
+  /**
+   * Both save paths (form submit + "Salvar" button) land here. ED-1413: a
+   * changed label must be confirmed first — cancelling saves nothing and keeps
+   * the modal open with the edited value.
+   */
+  private async requestSave(): Promise<void> {
+    if (this.saveConfirmPending) return;
+    this.hideError();
+    const formData = this.getFormData();
+    const labelChange = this.detectLabelChange(formData);
+    const identifierTo = this.detectIdentifierChange(formData);
+
+    if (!labelChange && identifierTo === null) {
+      this.config.onSave(formData);
+      return;
+    }
+
+    this.saveConfirmPending = true;
+    let identifierChange: IdentifierChange | undefined;
+    try {
+      if (labelChange) {
+        const choice = await openConfirmDialog({
+          title: 'Trocar etiqueta',
+          message: `Trocar a etiqueta de "${labelChange.from || '(sem etiqueta)'}" para "${labelChange.to}"?\nEssa alteração fica registrada no histórico do dispositivo.`,
+          buttons: [
+            { label: 'Cancelar', variant: 'secondary', value: 'cancel' },
+            { label: 'Confirmar', variant: 'primary', value: 'confirm', autoFocus: true },
+          ],
+          theme: this.dialogTheme(),
+          // The Settings overlay sits at z-index 9999999; mounting inside it keeps
+          // the dialog above the modal (document.body would render it behind).
+          container: this.container,
+        });
+        if (choice !== 'confirm') return;
+      }
+
+      if (identifierTo !== null) {
+        // RFC-0243 §3.6: siblings resolved BEFORE the write, with the OLD identifier
+        const from = this.loadedIdentifier;
+        const siblings = from
+          ? await findSpaceSiblings({
+              identifier: from,
+              deviceId: this.config.deviceId || '',
+              resolver: this.config.spaceSiblingsResolver,
+            })
+          : [];
+        const scope = await confirmIdentifierChange({
+          from,
+          to: identifierTo,
+          siblings,
+          container: this.container,
+          theme: this.dialogTheme(),
+        });
+        // Cancelar: nothing is written; the modal stays open and editable
+        if (scope === 'cancel') return;
+        identifierChange = { from, to: identifierTo, scope, siblings: scope === 'all' ? siblings : [] };
+      }
+    } finally {
+      this.saveConfirmPending = false;
+    }
+
+    this.config.onSave(formData, {
+      ...(labelChange ? { labelChange } : {}),
+      ...(identifierChange ? { identifierChange } : {}),
+      changedBy: this.resolveChangeAuthor(),
+    });
+  }
+
+  private dialogTheme(): 'light' | 'dark' {
+    return this.modal.classList.contains('theme-dark') ? 'dark' : 'light';
+  }
+
+  /**
+   * RFC-0243 A2: identifier (LUC) changed vs. the loaded value? Returns the new value,
+   * or null. Centrals are out of scope; clearing it is not a change (empty values are
+   * never written — `extractAttributes`).
+   */
+  private detectIdentifierChange(formData: Record<string, any>): string | null {
+    if (this.config.isGateway) return null;
+    const to = typeof formData.identifier === 'string' ? formData.identifier.trim() : '';
+    return identifierChanged(this.loadedIdentifier, to) ? to : null;
+  }
+
+  /** RFC-0243 A2: the controller calls this once ThingsBoard saved the new identifier. */
+  setLoadedIdentifier(identifier: string): void {
+    this.loadedIdentifier = String(identifier ?? '').trim();
   }
 
   private setupAccessibility(): void {
@@ -4564,10 +4772,7 @@ export class SettingsModalView {
     // Handle form submission
     this.form.addEventListener('submit', (event) => {
       event.preventDefault();
-      this.hideError();
-
-      const formData = this.getFormData();
-      this.config.onSave(formData);
+      void this.requestSave();
     });
 
     // RFC-0121: ModalHeader controller handles maximize/close/theme
@@ -4597,10 +4802,7 @@ export class SettingsModalView {
       saveBtn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        this.hideError();
-
-        const formData = this.getFormData();
-        this.config.onSave(formData);
+        void this.requestSave();
       });
     }
 

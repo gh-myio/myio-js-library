@@ -122,6 +122,185 @@ if (window.__myioMainViewLive > 1) {
   );
 }
 
+// ===================== ED-1400 deep link (#<domain> / #<domain>&settings&<tbId>) — begin
+// Trilha compartilhável/recarregável no hash da URL:
+//   - aba do MENU          → #energy | #water | #temperature | #alarm | #manual
+//   - modal Configurações  → #<domain>&settings&<tbId>   (tbId = UUID do device no ThingsBoard)
+// Aceita também os stateIds do TB como alias (telemetry_content → energy, …). Qualquer coisa
+// inválida é ignorada (sem hash válido = comportamento de sempre). O tbId só pode SELECIONAR um
+// card já carregado (o TELEMETRY procura entre os próprios itens) — nenhum fetch/ação deriva dele.
+// Registrado no escopo do módulo (antes de qualquer await do onInit): o MENU lê o deep link no
+// próprio onInit e os eventos abaixo podem disparar durante os awaits da MAIN.
+const DEEP_LINK_DOMAINS = ['energy', 'water', 'temperature', 'alarm', 'manual'];
+const DEEP_LINK_ALIASES = {
+  telemetry_content: 'energy',
+  water_content: 'water',
+  temperature_content: 'temperature',
+  alarm_content: 'alarm',
+  devices_manuals: 'manual',
+};
+// Abas que têm cards (TELEMETRY) — alarm não tem modal de Configurações de device
+const DEEP_LINK_SETTINGS_DOMAINS = ['energy', 'water', 'temperature', 'manual'];
+const DEEP_LINK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEEP_LINK_SETTINGS_MAX_ATTEMPTS = 10;
+const DEEP_LINK_SETTINGS_TTL_MS = 120000;
+
+function normalizeDeepLinkDomain(raw) {
+  const d = String(raw == null ? '' : raw)
+    .trim()
+    .toLowerCase();
+  if (DEEP_LINK_DOMAINS.includes(d)) return d;
+  return DEEP_LINK_ALIASES[d] || null;
+}
+
+/** '#water&settings&<uuid>' → { domain, action: 'settings'|null, tbId|null } | null (inválido) */
+function parseDeepLinkHash(hash) {
+  if (typeof hash !== 'string') return null;
+  let raw = hash.trim();
+  if (raw.startsWith('#')) raw = raw.slice(1);
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (!raw || raw.length > 200) return null;
+  const parts = raw.split('&').map((s) => s.trim());
+  const domain = normalizeDeepLinkDomain(parts[0]);
+  if (!domain) return null;
+  if (parts.length === 1) return { domain, action: null, tbId: null };
+  // 2º segmento só pode ser a trilha do modal: settings + UUID válido (segmentos depois são ignorados)
+  if (
+    parts.length >= 3 &&
+    parts[1].toLowerCase() === 'settings' &&
+    DEEP_LINK_SETTINGS_DOMAINS.includes(domain) &&
+    DEEP_LINK_UUID_RE.test(parts[2])
+  ) {
+    return { domain, action: 'settings', tbId: parts[2].toLowerCase() };
+  }
+  return null; // trilha malformada (UUID inválido, ação desconhecida, alarm&settings…) → inválido
+}
+
+/** { domain, action?, tbId? } → '#energy' | '#energy&settings&<uuid>' | '' (inválido) */
+function buildDeepLinkHash(link) {
+  const domain = normalizeDeepLinkDomain(link && link.domain);
+  if (!domain) return '';
+  const tbId = String((link && link.tbId) || '').trim();
+  if (link.action === 'settings' && DEEP_LINK_SETTINGS_DOMAINS.includes(domain) && DEEP_LINK_UUID_RE.test(tbId)) {
+    return `#${domain}&settings&${tbId.toLowerCase()}`;
+  }
+  return `#${domain}`;
+}
+
+/** Troca SÓ o hash (path/query intactos), sem reload nem entrada nova no histórico. */
+function setDeepLinkHash(link) {
+  try {
+    const frag = buildDeepLinkHash(link);
+    if (!frag) return false;
+    const loc = window.location;
+    if (loc.hash === frag) return true;
+    const base = String(loc.href).split('#')[0];
+    window.history.replaceState(window.history.state, '', base + frag);
+    return true;
+  } catch (e) {
+    LogHelper.warn('[MAIN_VIEW] ED-1400: setDeepLinkHash falhou:', e);
+    return false;
+  }
+}
+
+/** Remove a trilha (URL do dashboard sem '#…'), sem reload nem entrada nova no histórico. */
+function clearDeepLinkHash() {
+  try {
+    const href = String(window.location.href);
+    if (!href.includes('#')) return true;
+    window.history.replaceState(window.history.state, '', href.split('#')[0]);
+    return true;
+  } catch (e) {
+    LogHelper.warn('[MAIN_VIEW] ED-1400: clearDeepLinkHash falhou:', e);
+    return false;
+  }
+}
+
+const _deepLinkInitial = parseDeepLinkHash((window.location && window.location.hash) || '');
+// Hash presente mas inválido/desconhecido → só limpa (sem modal) e segue o padrão
+if (!_deepLinkInitial && window.location && window.location.hash) {
+  LogHelper.warn('[MAIN_VIEW] ED-1400: hash inválido ignorado e removido:', window.location.hash);
+  clearDeepLinkHash();
+}
+// Última aba anunciada (myio:dashboard-state) — o MENU aplica a aba do deep link
+let _deepLinkLastTab = null;
+// restrict_view resolvido (myio:feature-visibility-ready ou falha do detectSuperAdmin): o modal de
+// Configurações só abre depois, para o MENU poder negar antes uma aba restrita.
+let _deepLinkVisibilityReady = false;
+
+// Pendência do modal de Configurações: compartilhada entre avaliações do controller (one-shot)
+if (window.__myioDeepLinkPending === undefined) {
+  window.__myioDeepLinkPending =
+    _deepLinkInitial && _deepLinkInitial.action === 'settings'
+      ? {
+          domain: _deepLinkInitial.domain,
+          tbId: _deepLinkInitial.tbId,
+          attempts: 0,
+          matched: false,
+          expiresAt: Date.now() + DEEP_LINK_SETTINGS_TTL_MS,
+        }
+      : null;
+}
+
+// Pede ao TELEMETRY (via myio:open-device-settings) que abra o modal do card — só quando a aba
+// do deep link é a visível. A instância que tem o tbId marca detail.handled (síncrono).
+function tryDispatchDeepLinkSettings() {
+  const p = window.__myioDeepLinkPending;
+  if (!p) return;
+  if (Date.now() > p.expiresAt || p.attempts >= DEEP_LINK_SETTINGS_MAX_ATTEMPTS) {
+    LogHelper.warn('[MAIN_VIEW] ED-1400: deep link de Configurações expirou sem card correspondente', p.tbId);
+    window.__myioDeepLinkPending = null;
+    return;
+  }
+  if (!_deepLinkVisibilityReady || _deepLinkLastTab !== p.domain) return;
+  p.matched = true;
+  p.attempts++;
+  const detail = { domain: p.domain, tbId: p.tbId, handled: false };
+  window.dispatchEvent(new CustomEvent('myio:open-device-settings', { detail }));
+  if (detail.handled) {
+    LogHelper.log('[MAIN_VIEW] ED-1400: Configurações abertas pelo deep link', p.tbId);
+    window.__myioDeepLinkPending = null;
+  }
+}
+
+function _scheduleDeepLinkSettings() {
+  // setTimeout(0): roda depois dos handlers síncronos (TELEMETRY renderiza no provide-data)
+  if (window.__myioDeepLinkPending) setTimeout(tryDispatchDeepLinkSettings, 0);
+}
+
+_onWindow('myio:dashboard-state', (ev) => {
+  _deepLinkLastTab = (ev && ev.detail && ev.detail.tab) || null;
+  const p = window.__myioDeepLinkPending;
+  // Usuário saiu da aba do deep link depois de chegar nela → desiste (não abre "do nada" depois)
+  if (p && p.matched && _deepLinkLastTab !== p.domain) window.__myioDeepLinkPending = null;
+  _scheduleDeepLinkSettings();
+});
+_onWindow('myio:telemetry:provide-data', _scheduleDeepLinkSettings);
+
+function markDeepLinkVisibilityReady() {
+  _deepLinkVisibilityReady = true;
+  _scheduleDeepLinkSettings();
+}
+// registrado antes do MENU: o setTimeout(0) roda depois do MENU negar (e limpar a pendência)
+_onWindow('myio:feature-visibility-ready', markDeepLinkVisibilityReady);
+
+Object.assign(window.MyIOUtils, {
+  parseDeepLinkHash,
+  buildDeepLinkHash,
+  setDeepLinkHash,
+  clearDeepLinkHash,
+  markDeepLinkVisibilityReady,
+  /** Deep link lido no carregamento da página (cópia) ou null */
+  getDeepLink: () => (_deepLinkInitial ? { ..._deepLinkInitial } : null),
+  /** Última aba anunciada em myio:dashboard-state (null até o primeiro anúncio) */
+  getDeepLinkActiveTab: () => _deepLinkLastTab,
+});
+// ===================== ED-1400 deep link — end
+
 // ── Token ThingsBoard sempre válido ─────────────────────────────────────────────
 // Os widgets fazem fetch() direto com localStorage.jwt_token. O TB só renova esse
 // token quando o PRÓPRIO Angular faz uma requisição — com o dashboard parado além da
@@ -270,6 +449,7 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'BAKED_PROFILE_VERSION',
     'BAKED_PROFILE_KEYS',
     // modals / popups
+    'openMessageDialog', // RFC-0205 diálogo premium — ED-1400: "Acesso não permitido" do deep link (MENU)
     'openDashboardPopupEnergy',
     'openDashboardPopupWaterTank',
     // ED-1354 — Automação dos poços (bombas BOMBA_POCO + solenoide)
@@ -282,6 +462,9 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'openTelemetryImportModal', // "Importar dados" dos widgets de dispositivos manuais
     'openDashboardPopupReport',
     'openDashboardPopupSettings',
+    'DEVICE_SETTINGS_CHANGED_EVENT', // RFC-0243 — nome do evento do Settings ao vivo
+    'SETTINGS_MODAL_CLOSED_EVENT', // RFC-0243 fatia B — modal fechou (scroll + destaque no TELEMETRY)
+    'settingsProfileDomain', // RFC-0243 fatia B — regra única de domínio por deviceProfile
     'openSettingsHubModal',
     // RFC-0241 — Metas e Tarifas (MENU usa só via MyIOUtils.openGoalsTariffs; demais widgets
     // podem ler os símbolos de valoração em R$ pelo bridge)
@@ -1372,6 +1555,14 @@ function _openGoalsTariffsPricing(tab) {
       })
     );
   });
+  // Aba Categorias pode ter movido devices entre categorias → revalora ao fechar (RFC-0081).
+  handle?.on?.('close', () => {
+    window.dispatchEvent(
+      new CustomEvent('myio:tariffs-updated', {
+        detail: { customerId: c.customerId, source: 'pricing-close', ts: Date.now() },
+      })
+    );
+  });
 }
 
 /**
@@ -1448,6 +1639,7 @@ const _moneyState = {
   results: { energy: null, water: null }, // { periodKey, rev, result }
   running: { energy: null, water: null }, // { periodKey, rev, promise }
   treeCache: new Map(), // `${rev}|${domain}|${category}|${year}` → Promise
+  deviceCats: null, // { rev, promise: Promise<Map<gcdrDeviceId, tariffCategory>> } (RFC-0081)
 };
 window.MyIOUtils.valueDisplayMode = 'physical';
 window.MyIOUtils.moneyDisplayAvailable = false;
@@ -1570,8 +1762,35 @@ function _moneyLoadTree(t, sel) {
   return _moneyState.treeCache.get(key);
 }
 
+/**
+ * Categoria tarifária de cada device (GCDR device.tariffCategory, RFC-0081) — é ela que
+ * define a tarifa; a regra moneyCategoryRule (grupo → categoria) fica só como reserva.
+ * 1 listagem paginada por revisão; falha → mapa vazio (cai na regra).
+ */
+function _moneyLoadDeviceCategories(t) {
+  const rev = _moneyState.rev;
+  if (_moneyState.deviceCats?.rev === rev) return _moneyState.deviceCats.promise;
+  // Lib antiga (sem listCustomerDevices) → sem categorias por device; vale só a regra.
+  if (typeof t.client?.listCustomerDevices !== 'function') return Promise.resolve(new Map());
+  const promise = Promise.resolve()
+    .then(() => t.client.listCustomerDevices(t.customerId))
+    .then((list) => {
+      const map = new Map();
+      (list || []).forEach((d) => d?.id && d.tariffCategory && map.set(String(d.id), String(d.tariffCategory)));
+      LogHelper.log(`[MAIN_VIEW] RFC-0241: ${map.size} device(s) com categoria tarifária no GCDR`);
+      return map;
+    })
+    .catch((err) => {
+      LogHelper.warn('[MAIN_VIEW] RFC-0241: categorias dos devices indisponíveis —', err?.code || err?.message || err);
+      if (_moneyState.deviceCats?.promise === promise) _moneyState.deviceCats = null; // não fixa a falha
+      return new Map();
+    });
+  _moneyState.deviceCats = { rev, promise };
+  return promise;
+}
+
 /** Devices valoráveis do domínio a partir do STATE (grupo RFC-0207) + totais do período. */
-function _moneyDevicesOf(domain) {
+function _moneyDevicesOf(domain, catByGcdrId) {
   const st = window.STATE?.[domain] || {};
   const devices = [];
   const totals = new Map();
@@ -1580,7 +1799,8 @@ function _moneyDevicesOf(domain) {
     (st[group]?.items || []).forEach((it) => {
       const key = it?.ingestionId ? String(it.ingestionId) : '';
       if (!key) return;
-      devices.push({ key, group });
+      const category = (it.gcdrDeviceId && catByGcdrId?.get(String(it.gcdrDeviceId))) || null;
+      devices.push({ key, group, category });
       totals.set(key, Number(it.value) || 0);
     });
   });
@@ -1619,30 +1839,34 @@ function _moneyValuateDomain(domain) {
   const t = _moneyTariffClient();
   if (!t || typeof Lib.valuateDomainMoney !== 'function') return Promise.resolve(null);
 
-  const { devices, totals } = _moneyDevicesOf(domain);
   const custIng = window.MyIOOrchestrator?.getCredentials?.()?.CUSTOMER_ING_ID || '';
   const fetchTotals = window.MyIOUtils?.fetchGoalsDayTotals;
   const valueOf = (row) => Number(row?.total_value ?? row?.total_volume ?? row?.total_pulses ?? 0);
 
-  const promise = Lib.valuateDomainMoney({
-    domain,
-    startTs: Date.parse(period.startISO),
-    endTs: Date.parse(period.endISO),
-    devices,
-    rule: _moneyState.rule,
-    loadTree: (sel) => _moneyLoadTree(t, sel),
-    periodTotals: totals,
-    // Segmento de preço constante → /devices/totals (mesmo deep/filtros da MAIN)
-    fetchSegmentTotals:
-      custIng && typeof fetchTotals === 'function'
-        ? async (startTs, endTs) => {
-            const rows = await fetchTotals(custIng, domain, startTs, endTs, null);
-            const map = new Map();
-            (rows || []).forEach((row) => row?.id && map.set(String(row.id), valueOf(row)));
-            return map;
-          }
-        : undefined,
-  })
+  // Categoria por device (GCDR) primeiro; a regra por grupo é só a reserva.
+  const promise = _moneyLoadDeviceCategories(t)
+    .then((catByGcdrId) => {
+      const { devices, totals } = _moneyDevicesOf(domain, catByGcdrId);
+      return Lib.valuateDomainMoney({
+        domain,
+        startTs: Date.parse(period.startISO),
+        endTs: Date.parse(period.endISO),
+        devices,
+        rule: _moneyState.rule,
+        loadTree: (sel) => _moneyLoadTree(t, sel),
+        periodTotals: totals,
+        // Segmento de preço constante → /devices/totals (mesmo deep/filtros da MAIN)
+        fetchSegmentTotals:
+          custIng && typeof fetchTotals === 'function'
+            ? async (startTs, endTs) => {
+                const rows = await fetchTotals(custIng, domain, startTs, endTs, null);
+                const map = new Map();
+                (rows || []).forEach((row) => row?.id && map.set(String(row.id), valueOf(row)));
+                return map;
+              }
+            : undefined,
+      });
+    })
     .then((result) => {
       // Período/regra mudou durante o cálculo → descarta (a run nova publica)
       if (_moneyBaseKey(window.MyIOOrchestratorData?.[domain]?.periodKey) !== pKey || _moneyState.rev !== rev) {
@@ -1755,6 +1979,15 @@ window.MyIOUtils.setValueDisplayMode = async function setValueDisplayMode(mode, 
 };
 
 window.MyIOUtils.getValueDisplayMode = () => _moneyState.mode;
+
+/**
+ * ED-1389: modo R$ ativo E valoração do período atual pronta para o domínio. Enquanto
+ * revalora (troca de período, tarifas salvas) é false → os filhos mostram o físico (sem
+ * "-"/"sem tarifa" falso) até o `myio:money-valuation-ready`.
+ */
+window.MyIOUtils.isMoneyReady = function isMoneyReady(domain) {
+  return _moneyState.mode === 'money' && MONEY_DOMAINS.includes(domain) && !!_moneyCurrentResult(domain);
+};
 
 /** item.money do device (null = mostrar físico sem marcador: modo físico, temperatura, Entrada, ainda calculando). */
 window.MyIOUtils.getItemMoney = function getItemMoney(itemOrKey, domain) {
@@ -2099,6 +2332,17 @@ function _getWellEquipment(tbId, pumpBindings) {
   };
 }
 
+/**
+ * Limiar (W) de "bomba ligada": potência instantânea precisa ser > 150 W. Abaixo disso é
+ * ruído/standby do medidor → DESLIGADA (antes o default era 0 W e 0,0 kW aparecia como
+ * LIGADA). `thresholdW` configurado só vale se for MAIOR que o piso.
+ */
+const PUMP_ON_MIN_THRESHOLD_W = 150;
+function _pumpOnThresholdW(configured) {
+  const n = configured === null || configured === undefined || configured === '' ? NaN : Number(configured);
+  return Number.isFinite(n) ? Math.max(n, PUMP_ON_MIN_THRESHOLD_W) : PUMP_ON_MIN_THRESHOLD_W;
+}
+
 async function _refreshWellEquipment() {
   const lib = window.MyIOLibrary;
   if (!_wellEquipment.wells.length) return;
@@ -2139,7 +2383,8 @@ async function _refreshWellEquipment() {
         id: p.tbId,
         deviceProfile: 'BOMBA_POCO',
         wellLabel,
-        history: s ? lib.pumpHistoryFromConsumption(s.consumption, Number(p.thresholdW) || 0) : null,
+        // Bomba só conta como LIGADA com potência > 150 W (piso); thresholdW configurado maior vale.
+        history: s ? lib.pumpHistoryFromConsumption(s.consumption, _pumpOnThresholdW(p.thresholdW)) : null,
         powerKw: s ? lib.latestPowerKw(s.consumption) : null,
         wellLevelMca: well.waterLevel != null ? Number(well.waterLevel) : null,
         wellPercentage: well.waterPercentage != null ? Number(well.waterPercentage) : null,
@@ -2310,53 +2555,122 @@ const _manualMqttEnabled = (v) =>
     .trim()
     .toLowerCase() === 'enable';
 
-async function _manualPlan({ domain, label, identifier }) {
+/** Árvore GCDR do customer (centrais, assets, devices) — usada no formulário e no plano. */
+async function _manualLoadTree() {
+  const orch = window.MyIOOrchestrator || {};
+  if (!orch.gcdrCustomerId) return null;
+  const tree = await _manualGcdr('GET', `/customers/${orch.gcdrCustomerId}/tree?deep=1`);
+  return tree?.tree ?? tree;
+}
+
+/** Centrais (uuid válido) com a contagem de devices, mais usada primeiro. */
+function _manualCentralsOf(tree) {
+  const gDevices = tree?.devices || [];
+  return (tree?.centrals || [])
+    .filter((c) => MANUAL_PROV_UUID_RE.test(String(c.id || '')))
+    .map((c) => ({
+      id: c.id,
+      name: c.name || c.displayName || c.id,
+      deviceCount: gDevices.filter((d) => d.centralId === c.id).length,
+    }))
+    .sort((a, b) => b.deviceCount - a.deviceCount);
+}
+
+/** Formulário do "+": centrais do customer (com mais de uma, o usuário escolhe). */
+async function _manualOptions() {
+  return { centrals: _manualCentralsOf(await _manualLoadTree()) };
+}
+
+/** Asset dos devices normais = padrão do GCDR Sync / Upsell: "DevicesSemAsset<Customer>". */
+async function _manualFindSemAsset(customerTB_ID) {
+  let customerTitle = window.MyIOUtils?.customerName || '';
+  try {
+    const cust = await _manualTb('GET', `/api/customer/${encodeURIComponent(customerTB_ID)}`);
+    customerTitle = cust?.title || cust?.name || customerTitle;
+  } catch {
+    /* fallback: MyIOUtils.customerName */
+  }
+  const wanted = `DevicesSemAsset${customerTitle}`;
+  const isSem = (a) =>
+    String(a?.name || '').toUpperCase() === wanted.toUpperCase() ||
+    String(a?.name || '')
+      .toUpperCase()
+      .startsWith('DEVICESSEMAS');
+  let asset = null;
+  try {
+    const list = await _manualTb(
+      'GET',
+      `/api/customer/${encodeURIComponent(customerTB_ID)}/assets?pageSize=100&page=0&textSearch=DevicesSemAsset`
+    );
+    asset = (list?.data || []).find(isSem) || null;
+  } catch {
+    /* segue para a busca no tenant */
+  }
+  if (!asset) {
+    // o Upsell cria o asset sem dono (só relação CUSTOMER→ASSET): busca pelo nome no tenant
+    try {
+      asset = await _manualTb('GET', `/api/tenant/assets?assetName=${encodeURIComponent(wanted)}`);
+    } catch {
+      asset = null; // 404 = não existe
+    }
+  }
+  const name = asset?.name || wanted;
+  return { name, tbAssetId: asset?.id?.id || null, customerTitle };
+}
+
+async function _manualPlan({ domain, label, identifier, kind = 'manual', deviceProfile, centralId }) {
   const lib = window.MyIOLibrary;
   const orch = window.MyIOOrchestrator || {};
   const customerTB_ID = widgetSettings.customerTB_ID || orch.customerTB_ID;
   const ingestionCustomerId = orch.getCredentials?.()?.CUSTOMER_ING_ID || '';
+  const standard = kind === 'standard';
   const blockers = [];
   const warnings = [];
-  if (typeof lib?.resolveManualDeviceName !== 'function') {
-    throw new Error(
-      'Biblioteca MyIO desatualizada (sem resolveManualDeviceName) — atualize a versão da lib.'
-    );
+  const needed = standard ? 'resolveStandardDeviceName' : 'resolveManualDeviceName';
+  if (typeof lib?.[needed] !== 'function') {
+    throw new Error(`Biblioteca MyIO desatualizada (sem ${needed}) — atualize a versão da lib.`);
   }
+  const tbToken = () => window.MyIOUtils?.getFreshTbToken?.() || localStorage.getItem('jwt_token');
 
-  // 1. TB: nome reservado (sigla do asset *_DEVICES_MANUAIS + próximo NNN) — o mesmo nos 4 sistemas
-  const tbName = await lib.resolveManualDeviceName({
-    domain,
-    customerId: customerTB_ID,
-    token: () => window.MyIOUtils?.getFreshTbToken?.() || localStorage.getItem('jwt_token'),
-  });
-  const assetName = tbName.assetName;
+  // 1. TB: nome reservado — o mesmo nos 4 sistemas
+  //    manual  → "3F <SIGLA>_LOJA_<NNN>_MANUAL" no asset *_DEVICES_MANUAIS
+  //    normal  → "3F <SIGLA>_<LOJA|PROFILE>_<NNN>" no asset DevicesSemAsset<Customer>
+  let tbName;
+  if (standard) {
+    const profile = String(deviceProfile || '').toUpperCase();
+    const allowed = lib.STANDARD_DEVICE_PROFILES?.[domain] || [];
+    if (!allowed.includes(profile)) throw new Error(`Tipo inválido para ${domain}: ${deviceProfile || '—'}`);
+    tbName = await lib.resolveStandardDeviceName({ domain, deviceProfile: profile, customerId: customerTB_ID, token: tbToken });
+  } else {
+    tbName = await lib.resolveManualDeviceName({ domain, customerId: customerTB_ID, token: tbToken });
+  }
+  const sem = standard ? await _manualFindSemAsset(customerTB_ID) : null;
+  const assetName = standard ? sem.name : tbName.assetName;
 
-  // 2. GCDR: central, asset de mesmo nome e slaveIds já usados
+  // 2. GCDR: central (a escolhida no formulário), asset de mesmo nome e slaveIds já usados
   if (!orch.gcdrCustomerId) blockers.push('Customer sem gcdrCustomerId no ThingsBoard.');
   let tree = null;
   try {
-    tree = orch.gcdrCustomerId
-      ? await _manualGcdr('GET', `/customers/${orch.gcdrCustomerId}/tree?deep=1`)
-      : null;
-    tree = tree?.tree ?? tree;
+    tree = await _manualLoadTree();
   } catch (e) {
     blockers.push(`Não foi possível ler o GCDR: ${e.message}`);
   }
   const gDevices = tree?.devices || [];
-  const centrals = (tree?.centrals || []).filter((c) => MANUAL_PROV_UUID_RE.test(String(c.id || '')));
-  const central = centrals
-    .map((c) => ({ ...c, n: gDevices.filter((d) => d.centralId === c.id).length }))
-    .sort((a, b) => b.n - a.n)[0];
-  if (tree && !central) blockers.push('Nenhuma central do customer no GCDR.');
-  if (centrals.length > 1) {
-    warnings.push(
-      `Customer com ${centrals.length} centrais — usando "${central?.name}" (a com mais devices).`
-    );
+  const centrals = _manualCentralsOf(tree);
+  let central = null;
+  if (centralId) {
+    central = centrals.find((c) => c.id === centralId) || null;
+    if (tree && !central) blockers.push(`Central ${centralId} não pertence a este customer no GCDR.`);
+  } else if (centrals.length === 1) {
+    central = centrals[0];
+  } else if (centrals.length > 1) {
+    blockers.push(`Customer com ${centrals.length} centrais — escolha a central no formulário.`);
   }
+  if (tree && !centrals.length) blockers.push('Nenhuma central do customer no GCDR.');
   const gAsset = (tree?.assets || []).find(
     (a) => String(a.name || '').toUpperCase() === assetName.toUpperCase()
   );
-  if (tree && !gAsset) blockers.push(`Asset ${assetName} não existe no GCDR.`);
+  if (tree && !gAsset && !standard) blockers.push(`Asset ${assetName} não existe no GCDR.`);
 
   // 3. Central: slaves atuais (o slaveId é o row id da central)
   let centralSlaves = null;
@@ -2409,12 +2723,53 @@ async function _manualPlan({ domain, label, identifier }) {
     }
   }
 
+  // Device normal: asset DevicesSemAsset<Customer> criado onde faltar (TB / GCDR; Ingestion no passo dele)
+  const missingAsset = standard
+    ? [!sem.tbAssetId && 'ThingsBoard', tree && !gAsset && 'GCDR'].filter(Boolean)
+    : [];
+
   const sys = { gcdr: 'GCDR', ing: 'Ingestion', tb: 'ThingsBoard', central: 'Central' };
+  const steps = [];
+  if (missingAsset.length) {
+    steps.push({
+      key: 'asset',
+      system: 'Asset',
+      title: `Criar ${assetName} (${missingAsset.join(' + ')})`,
+      status: 'pending',
+    });
+  }
+  steps.push(
+    { key: 'gcdr', system: sys.gcdr, title: 'Criar device (fonte da verdade)', status: 'pending' },
+    {
+      key: 'ingestion',
+      system: sys.ing,
+      title: ingestionAsset
+        ? 'Criar device no gateway da central'
+        : `Criar asset ${assetName} e o device no gateway`,
+      status: 'pending',
+    },
+    {
+      key: 'tb',
+      system: sys.tb,
+      title: 'Criar device com centralId, slaveId e ingestionId',
+      status: 'pending',
+    },
+    {
+      key: 'central',
+      system: sys.central,
+      title: `Adicionar slave ${slaveId} (${domain === 'water' ? 'outlet + 2 canais' : 'three_phase_sensor'})`,
+      status: centralSlaves ? 'pending' : 'skipped',
+      message: centralSlaves ? undefined : 'central inacessível no plano',
+    }
+  );
+
   return {
     summary: [
       { label: 'Nome', value: tbName.name },
       { label: 'Etiqueta', value: label },
       { label: 'Identificador', value: identifier },
+      ...(standard ? [{ label: 'Tipo', value: tbName.deviceProfile }] : []),
+      ...(centrals.length > 1 && central ? [{ label: 'Central', value: central.name }] : []),
     ],
     details: [
       { label: 'Tipo', value: tbName.deviceProfile },
@@ -2423,33 +2778,11 @@ async function _manualPlan({ domain, label, identifier }) {
       { label: 'Endereço Modbus', value: `${addrLow} / ${addrHigh}` },
       { label: 'Asset', value: assetName },
     ],
-    steps: [
-      { key: 'gcdr', system: sys.gcdr, title: 'Criar device (fonte da verdade)', status: 'pending' },
-      {
-        key: 'ingestion',
-        system: sys.ing,
-        title: ingestionAsset
-          ? 'Criar device no gateway da central'
-          : `Criar asset ${assetName} e o device no gateway`,
-        status: 'pending',
-      },
-      {
-        key: 'tb',
-        system: sys.tb,
-        title: 'Criar device com centralId, slaveId e ingestionId',
-        status: 'pending',
-      },
-      {
-        key: 'central',
-        system: sys.central,
-        title: `Adicionar slave ${slaveId} (${domain === 'water' ? 'outlet + 2 canais' : 'three_phase_sensor'})`,
-        status: centralSlaves ? 'pending' : 'skipped',
-        message: centralSlaves ? undefined : 'central inacessível no plano',
-      },
-    ],
+    steps,
     blockers,
     warnings,
     context: {
+      kind,
       domain,
       label,
       identifier,
@@ -2458,6 +2791,7 @@ async function _manualPlan({ domain, label, identifier }) {
       name: tbName.name,
       deviceProfile: tbName.deviceProfile,
       assetName,
+      tbAssetId: standard ? sem.tbAssetId : tbName.assetId,
       gcdrAssetId: gAsset?.id || null,
       centralId: central?.id || null,
       centralReachable: !!centralSlaves,
@@ -2468,6 +2802,50 @@ async function _manualPlan({ domain, label, identifier }) {
       addrHigh,
     },
   };
+}
+
+/** Device normal: cria o asset DevicesSemAsset<Customer> no TB e/ou GCDR (não é desfeito no rollback). */
+async function _manualEnsureSemAsset(c) {
+  const created = [];
+  if (!c.tbAssetId) {
+    const a = await _manualTb('POST', '/api/asset', {
+      name: c.assetName,
+      type: 'default',
+      label: c.assetName,
+      customerId: { id: c.customerTB_ID, entityType: 'CUSTOMER' },
+    });
+    c.tbAssetId = a?.id?.id;
+    if (!c.tbAssetId) throw new Error('ThingsBoard não devolveu o id do asset.');
+    await _manualTb('POST', '/api/relation', {
+      from: { id: c.customerTB_ID, entityType: 'CUSTOMER' },
+      to: { id: c.tbAssetId, entityType: 'ASSET' },
+      type: 'Contains',
+      typeGroup: 'COMMON',
+    });
+    created.push('ThingsBoard');
+  }
+  if (!c.gcdrAssetId) {
+    const g = await _manualGcdr('POST', '/assets', {
+      customerId: window.MyIOOrchestrator?.gcdrCustomerId,
+      parentAssetId: null,
+      name: c.assetName,
+      displayName: c.assetName,
+      code: c.assetName,
+      type: 'OTHER',
+      metadata: { tbId: c.tbAssetId, autoCreated: true, purpose: 'fallback-for-orphan-devices' },
+    });
+    c.gcdrAssetId = g?.id || g?.asset?.id;
+    if (!c.gcdrAssetId) throw new Error('GCDR não devolveu o id do asset.');
+    created.push('GCDR');
+  }
+  if (created.includes('GCDR') || created.includes('ThingsBoard')) {
+    // mesmo vínculo que o GCDR Sync grava no asset do TB
+    await _manualTb('POST', `/api/plugins/telemetry/ASSET/${c.tbAssetId}/attributes/SERVER_SCOPE`, {
+      gcdrAssetId: c.gcdrAssetId,
+      gcdrCustomerId: window.MyIOOrchestrator?.gcdrCustomerId || null,
+    }).catch(() => undefined);
+  }
+  return created;
 }
 
 async function _manualApply(plan, onStep) {
@@ -2496,6 +2874,13 @@ async function _manualApply(plan, onStep) {
   };
 
   try {
+    // 0. Device normal: asset DevicesSemAsset<Customer> onde faltar (fica mesmo se algo falhar depois)
+    if (steps.some((s) => s.key === 'asset')) {
+      set('asset', { status: 'running' });
+      const made = await _manualEnsureSemAsset(c);
+      set('asset', { status: 'ok', message: made.length ? `criado em ${made.join(' + ')}` : 'já existia' });
+    }
+
     // 1. GCDR (fonte da verdade) — falha aqui aborta tudo
     set('gcdr', { status: 'running' });
     const g = await _manualGcdr('POST', '/devices', {
@@ -2514,7 +2899,7 @@ async function _manualApply(plan, onStep) {
         channels: [],
         addr_low: c.addrLow,
         addr_high: c.addrHigh,
-        manual: true,
+        manual: c.kind !== 'standard',
       },
     });
     ids.gcdrDeviceId = g?.id || g?.device?.id;
@@ -2566,6 +2951,10 @@ async function _manualApply(plan, onStep) {
       customerId: c.customerTB_ID,
       token: () => window.MyIOUtils?.getFreshTbToken?.() || localStorage.getItem('jwt_token'),
       name: c.name,
+      // device normal: profile escolhido + asset DevicesSemAsset<Customer>
+      ...(c.kind === 'standard'
+        ? { deviceProfile: c.deviceProfile, asset: { id: c.tbAssetId, name: c.assetName } }
+        : {}),
       extraAttributes: {
         centralId: c.centralId,
         slaveId: c.slaveId,
@@ -2635,7 +3024,9 @@ async function _manualApply(plan, onStep) {
     steps.filter((s) => s.status === 'pending').forEach((s) => set(s.key, { status: 'skipped' }));
     await rollback();
     LogHelper.error('[MAIN_VIEW] RFC-0240 manual device: falhou e foi desfeito', err);
-    return { ok: false, steps, message: `Nada foi criado: ${err.message}` };
+    const assetStep = steps.find((s) => s.key === 'asset' && s.status === 'ok');
+    const keptAsset = assetStep && assetStep.message !== 'já existia' ? ` (o asset ${c.assetName} foi mantido)` : '';
+    return { ok: false, steps, message: `Device não criado${keptAsset}: ${err.message}` };
   }
 
   const centralStep = steps.find((s) => s.key === 'central');
@@ -2650,13 +3041,13 @@ async function _manualApply(plan, onStep) {
       label: c.label,
       identifier: c.identifier,
       deviceProfile: c.deviceProfile,
-      assetId: '',
+      assetId: c.tbAssetId || '',
       assetName: c.assetName,
     },
   };
 }
 
-const _manualDeviceProvisioner = { plan: _manualPlan, apply: _manualApply };
+const _manualDeviceProvisioner = { options: _manualOptions, plan: _manualPlan, apply: _manualApply };
 
 // RFC-0051.1: Global widget settings (will be populated in onInit)
 // IMPORTANT: customerTB_ID must NEVER be 'default' - it must always be a valid ThingsBoard ID
@@ -3970,6 +4361,7 @@ Object.assign(window.MyIOUtils, {
     if (window.MyIOOrchestrator) {
       window.MyIOOrchestrator.gcdrDeviceNameMap = new Map();
       window.MyIOOrchestrator.entityNameToLabelMap = new Map();
+      window.MyIOOrchestrator.filterAlarmsToOrchestratedDevices = _filterAlarmsToOrchestratedDevices;
       // RFC-0194: reset to avoid stale config when switching customers
       window.MyIOOrchestrator.defaultDashboardId = null;
       window.MyIOOrchestrator.defaultDashboardCfg = null;
@@ -4074,7 +4466,9 @@ Object.assign(window.MyIOUtils, {
     setupResizeObserver();
 
     // RFC-XXXX: Detect SuperAdmin early (async, non-blocking)
-    detectSuperAdmin();
+    // ED-1400: em qualquer saída (inclusive sem JWT / erro, que não disparam
+    // myio:feature-visibility-ready) libera o deep link de Configurações.
+    detectSuperAdmin().finally(() => window.MyIOUtils.markDeepLinkVisibilityReady?.());
 
     // Determine the initial tab to dispatch — use the first enabled domain so that
     // water-only / temperature-only dashboards don't trigger an energy retry-loop.
@@ -4087,6 +4481,13 @@ Object.assign(window.MyIOUtils, {
             ? 'temperature'
             : 'energy';
     LogHelper.log('[MAIN_VIEW] Initial tab derived from domainsEnabled:', _initialTab);
+    // ED-1400: com deep link no hash, o MENU pode já ter anunciado a aba do link antes deste
+    // dispatch atrasado (que acontece depois do await do token) — reanunciar _initialTab
+    // sobrescreveria a aba do link no orquestrador/HEADER. Sem deep link: _initialTab de sempre.
+    const _initialTabForDispatch = () => {
+      const _menuTab = window.MyIOUtils?.getDeepLink?.() ? window.MyIOUtils?.getDeepLinkActiveTab?.() : null;
+      return _menuTab || _initialTab;
+    };
 
     // RFC-0152c: Align the state-div visibility with domainsEnabled. The template
     // ships with telemetry_content (energy) as display:block — the right default
@@ -4127,7 +4528,17 @@ Object.assign(window.MyIOUtils, {
             '[MAIN_VIEW] applyDomainStateVisibility: no domain allowed (domainsEnabled + restrict_view) — leaving all state divs hidden.'
           );
         }
-        const _activeStateId = _activeDomain ? STATE_BY_DOMAIN[_activeDomain] : null;
+        let _activeStateId = _activeDomain ? STATE_BY_DOMAIN[_activeDomain] : null;
+        // ED-1400: com deep link no hash, a aba que o MENU já selecionou (se permitida)
+        // prevalece sobre o "primeiro domínio permitido" — senão o reapply do
+        // myio:feature-visibility-ready voltava o conteúdo para energia.
+        const _dlMenuTab = window.MyIOUtils?.getDeepLink?.() ? window.MyIOUtils?.getDeepLinkActiveTab?.() : null;
+        const _dlMenuKey = _dlMenuTab === 'alarm' ? 'alarms' : _dlMenuTab;
+        if (_dlMenuKey === 'manual') {
+          _activeStateId = 'devices_manuals'; // divs de domínio ficam ocultos; o MENU mostrou o de manuais
+        } else if (_dlMenuKey && STATE_BY_DOMAIN[_dlMenuKey] && _domainAllowed(_dlMenuKey)) {
+          _activeStateId = STATE_BY_DOMAIN[_dlMenuKey];
+        }
         const _stateDivs = self.ctx.$container[0].querySelectorAll('[data-content-state]');
         _stateDivs.forEach((div) => {
           const stId = div.getAttribute('data-content-state');
@@ -4190,14 +4601,53 @@ Object.assign(window.MyIOUtils, {
 
             LogHelper.log('[MAIN_VIEW] 📦 Received attrs:', attrs);
 
-            CLIENT_ID = attrs?.client_id || '';
-            CLIENT_SECRET = attrs?.client_secret || '';
-            CUSTOMER_ING_ID = attrs?.ingestionId || '';
+            // Fonte oficial das credenciais = integration_setup (JSON gravado pelo modal
+            // Configurações → Setup de Integração, MENU). Atributos soltos do SERVER_SCOPE
+            // (client_id/client_secret/ingestionId/gcdr*) são só FALLBACK legado — quando
+            // usados, emite warning: o customer precisa de revisão no Setup das Integrações.
+            let _intSetup = {};
+            try {
+              const _rawIntSetup = attrs?.integration_setup;
+              _intSetup =
+                (typeof _rawIntSetup === 'string' ? JSON.parse(_rawIntSetup) : _rawIntSetup) || {};
+            } catch (e) {
+              console.warn('[MAIN_VIEW] integration_setup inválido (JSON quebrado):', e?.message);
+              _intSetup = {};
+            }
+            const _ing = _intSetup.ingestion || {};
+            const _gcdr = _intSetup.gcdr || {};
+            const _legacyFallbacks = [];
+            const _pickCred = (jsonVal, attrKey) => {
+              if (jsonVal) return jsonVal;
+              if (attrs?.[attrKey]) {
+                _legacyFallbacks.push(attrKey);
+                return attrs[attrKey];
+              }
+              return '';
+            };
 
-            // RFC-0180: GCDR IDs and API keys from SERVER_SCOPE attrs (single source of truth)
-            gcdrCustomerId = attrs?.gcdrCustomerId || '';
-            gcdrTenantId = attrs?.gcdrTenantId || '';
-            gcdrApiKey = attrs?.gcdrApiKey || '';
+            // client_id + client_secret: par coerente — os dois do JSON, ou os dois do legado.
+            if (_ing.client_id && _ing.client_secret) {
+              CLIENT_ID = _ing.client_id;
+              CLIENT_SECRET = _ing.client_secret;
+            } else {
+              CLIENT_ID = _pickCred('', 'client_id');
+              CLIENT_SECRET = _pickCred('', 'client_secret');
+            }
+            CUSTOMER_ING_ID = _pickCred(_ing.ingestionId, 'ingestionId');
+
+            // RFC-0180: GCDR IDs and API keys (integration_setup.gcdr → fallback attrs soltos)
+            gcdrCustomerId = _pickCred(_gcdr.gcdrCustomerId, 'gcdrCustomerId');
+            gcdrTenantId = _pickCred(_gcdr.gcdrTenantId, 'gcdrTenantId');
+            gcdrApiKey = _pickCred(_gcdr.gcdrApiKey, 'gcdrApiKey');
+
+            if (_legacyFallbacks.length) {
+              console.warn(
+                `[MAIN_VIEW] ⚠️ Customer ${customerTB_ID} usando credenciais LEGADAS do SERVER_SCOPE ` +
+                  `(${_legacyFallbacks.join(', ')}) — integration_setup incompleto. ` +
+                  'O customer precisa de revisão em Configurações → Setup de Integração.'
+              );
+            }
             // RFC-0193: read alarm notifications toggle from SERVER_SCOPE (undefined → enabled)
             alarmNotificationsEnabled = attrs?.alarmNotificationsEnabled !== false;
             // RFC-0194: customer default dashboard config (full object stored for management UI)
@@ -4422,7 +4872,7 @@ Object.assign(window.MyIOUtils, {
             );
             window.dispatchEvent(
               new CustomEvent('myio:dashboard-state', {
-                detail: { tab: _initialTab },
+                detail: { tab: _initialTabForDispatch() },
               })
             );
           }, 100);
@@ -4470,7 +4920,7 @@ Object.assign(window.MyIOUtils, {
             );
             window.dispatchEvent(
               new CustomEvent('myio:dashboard-state', {
-                detail: { tab: _initialTab },
+                detail: { tab: _initialTabForDispatch() },
               })
             );
           }, 100);
@@ -4489,7 +4939,7 @@ Object.assign(window.MyIOUtils, {
           );
           window.dispatchEvent(
             new CustomEvent('myio:dashboard-state', {
-              detail: { tab: _initialTab },
+              detail: { tab: _initialTabForDispatch() },
             })
           );
         }, 100);
@@ -4508,7 +4958,7 @@ Object.assign(window.MyIOUtils, {
         );
         window.dispatchEvent(
           new CustomEvent('myio:dashboard-state', {
-            detail: { tab: _initialTab },
+            detail: { tab: _initialTabForDispatch() },
           })
         );
       }, 100);
@@ -4659,6 +5109,10 @@ Object.assign(window.MyIOUtils, {
       if (gcdrChanged) {
         window.MyIOOrchestrator.gcdrDeviceNameMap = gcdrMap;
         LogHelper.log(`[MAIN_VIEW] gcdrDeviceNameMap updated: ${gcdrMap.size} entries`);
+        // O conjunto de devices orquestrados mudou: o widget ALARM refiltra a lista.
+        window.dispatchEvent(
+          new CustomEvent('myio:orchestrated-devices-updated', { detail: { count: gcdrMap.size } })
+        );
       }
       if (nameChanged) {
         window.MyIOOrchestrator.entityNameToLabelMap = nameMap;
@@ -4681,6 +5135,8 @@ Object.assign(window.MyIOUtils, {
     // ED-1354: para o polling das bombas/solenoide dos poços
     clearInterval(_wellEquipment.timer);
     _wellEquipment.timer = null;
+    // RFC-0243: listeners do Settings ao vivo + janelas pendentes; respostas tardias descartadas
+    _settingsLiveDispose();
 
     // Destroy orchestrator
     if (window.MyIOOrchestrator) {
@@ -5310,6 +5766,23 @@ async function _prefetchCustomerAlarms(gcdrCustomerId, gcdrTenantId, alarmsBaseU
   } catch (err) {
     LogHelper.warn('[MAIN_VIEW] _prefetchCustomerAlarms error:', err);
   }
+}
+
+// Alarmes só de devices orquestrados por esta MAIN (os do datasource, indexados no
+// gcdrDeviceNameMap pelo gcdrDeviceId). O GCDR devolve alarmes de TODOS os devices do
+// customer — inclusive os que não estão neste dashboard.
+// - alarme sem deviceId nem source opaco (UUID / gcdr:xxxxxxxx) não é de device → mantém;
+// - mapa vazio (datasource ainda não carregou) → não filtra, evita lista vazia no load;
+//   quando o mapa é preenchido a MAIN dispara myio:orchestrated-devices-updated.
+function _filterAlarmsToOrchestratedDevices(alarms) {
+  const list = Array.isArray(alarms) ? alarms : [];
+  const gcdrMap = window.MyIOOrchestrator?.gcdrDeviceNameMap;
+  if (!(gcdrMap instanceof Map) || gcdrMap.size === 0) return list;
+  const OPAQUE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|gcdr:[0-9a-f]{8})$/i;
+  return list.filter((a) => {
+    const id = a?.deviceId || (OPAQUE_RE.test(a?.source || '') ? a.source : '');
+    return !id || gcdrMap.has(String(id));
+  });
 }
 
 // RFC-0183: Build window.AlarmServiceOrchestrator — device-keyed alarm maps.
@@ -6270,11 +6743,13 @@ function categorizeItemsByGroupTemperature(items) {
  * Build group data with items, total, and count
  */
 function buildGroupData(items) {
-  const total = items.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+  // RFC-0243 B: o card pendente / "sem leitura" continua em `items`, fora do total e da contagem
+  const counted = items.filter(_settingsCountsInTotals);
+  const total = counted.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
   return {
     items: items,
     total: total,
-    count: items.length,
+    count: counted.length,
   };
 }
 
@@ -6384,6 +6859,7 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
     .filter((item) => isExcludedFromGroup(item, 'entrada'))
     .map((item) => ({
       id: item.id,
+      ingestionId: item.ingestionId || null,
       label: item.label || item.name || item.deviceIdentifier || item.id,
       value: Number(item.value) || 0,
     }));
@@ -6694,7 +7170,10 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
   const statusAggregation = aggregateDeviceStatus(allItems);
 
   // ============ BUILD TOOLTIP-READY STRUCTURE ============
-  const buildCategorySummary = (items, total, name) => ({
+  // ED-1389: `groupKey` = o mesmo nome de grupo que o total usa em getValorEfetivo.
+  // Com ele, cada device leva `excludedFromTotal` (soma 0 no kWh → fora da soma em R$).
+  // `ingestionId` é a chave de MyIOUtils.getItemMoney (modo R$ do TELEMETRY_INFO).
+  const buildCategorySummary = (items, total, name, groupKey) => ({
     summary: {
       total: total,
       count: items.length,
@@ -6708,12 +7187,15 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
         const identifier = i.identifier || '';
         const displayLabel =
           identifier && identifier !== baseLabel ? `${baseLabel} (${identifier})` : baseLabel;
-        return {
+        const dev = {
           id: i.id,
+          ingestionId: i.ingestionId || null,
           label: displayLabel,
           value: i.value, // Mantém o valor original para exibição no card
           deviceStatus: i.deviceStatus,
         };
+        if (groupKey && isExcludedFromGroup(i, groupKey)) dev.excludedFromTotal = true;
+        return dev;
       }),
       name: name,
     },
@@ -6744,36 +7226,43 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
       }),
       total: grandTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     },
-    entrada: buildCategorySummary(entrada, entradaTotal, 'Entrada'),
-    lojas: buildCategorySummary(lojas, lojasTotal, 'Lojas'),
+    entrada: buildCategorySummary(entrada, entradaTotal, 'Entrada', 'entrada'),
+    lojas: buildCategorySummary(lojas, lojasTotal, 'Lojas', 'lojas'),
     // RFC-0234: top-level group, excluded from grandTotal — consumed by
     // TELEMETRY_INFO to render the "Transformadores" widget/tooltip child.
     transformadores: buildCategorySummary(transformadores, transformadoresTotal, 'Transformadores'),
     climatizacao: {
-      ...buildCategorySummary(climatizacaoItems, climatizacaoTotal, 'Climatização'),
+      ...buildCategorySummary(climatizacaoItems, climatizacaoTotal, 'Climatização', 'climatizacao'),
       // RFC-0207 "parent": devices que HEADAM a composição (o total do card é o
       // valor deles; a composição abaixo é o breakdown aninhado). Vazio quando não
       // há pai — nesse caso o TELEMETRY_INFO renderiza a composição plana, como antes.
       parents: climatizacaoParentItems.map((i) => ({
         id: i.id,
+        ingestionId: i.ingestionId || null, // ED-1389: R$ do card vem do pai
         label: i.label || i.name || i.identifier || i.id,
         total: getValorEfetivo(i, 'climatizacao'),
+        ...(isExcludedFromGroup(i, 'climatizacao') ? { excludedFromTotal: true } : {}),
       })),
       subcategories: {
-        chillers: buildCategorySummary(chillerItems, chillerTotal, 'Chillers'),
-        fancoils: buildCategorySummary(fancoilItems, fancoilTotal, 'Fancoils'),
+        chillers: buildCategorySummary(chillerItems, chillerTotal, 'Chillers', 'climatizacao'),
+        fancoils: buildCategorySummary(fancoilItems, fancoilTotal, 'Fancoils', 'climatizacao'),
         // Rótulo genérico "Bombas": após o fix da classificação (bomba hidráulica de
         // recalque saiu de climatização → 'outros'), este balde só recebe bombas de
         // climatização de fato (BOMBA_CAG/secundária/primária, que casam por 'BOMBA'
         // no texto e ficam em climatização via identifier CAG). Chamar de "Bombas
         // Hidráulicas" ficou enganoso — são bombas do sistema de água gelada.
-        bombasClimatizacao: buildCategorySummary(bombaHidraulicaItems, bombaHidraulicaTotal, 'Bombas'),
-        cag: buildCategorySummary(cagItemsFiltered, cagTotal, 'CAG'),
-        hvacOutros: buildCategorySummary(hvacOutrosItems, hvacOutrosTotal, 'Outros HVAC'),
+        bombasClimatizacao: buildCategorySummary(bombaHidraulicaItems, bombaHidraulicaTotal, 'Bombas', 'climatizacao'),
+        cag: buildCategorySummary(cagItemsFiltered, cagTotal, 'CAG', 'climatizacao'),
+        hvacOutros: buildCategorySummary(hvacOutrosItems, hvacOutrosTotal, 'Outros HVAC', 'climatizacao'),
       },
     },
-    elevadores: buildCategorySummary(elevadoresItems, elevadoresTotal, 'Elevadores'),
-    escadasRolantes: buildCategorySummary(escadasRolantesItems, escadasRolantesTotal, 'Escadas Rolantes'),
+    elevadores: buildCategorySummary(elevadoresItems, elevadoresTotal, 'Elevadores', 'elevadores'),
+    escadasRolantes: buildCategorySummary(
+      escadasRolantesItems,
+      escadasRolantesTotal,
+      'Escadas Rolantes',
+      'escadas_rolantes'
+    ),
     outros: {
       // Filter out devices explicitly excluded from 'outros' (excludeGroupsTotals) so they
       // don't appear in the device list in TELEMETRY_INFO even though their value is already 0.
@@ -6784,7 +7273,8 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
           return getValorEfetivo(i, 'outros') > 0;
         }),
         outrosTotal,
-        'Outros'
+        'Outros',
+        'outros'
       ),
       subcategories: {
         iluminacao: buildCategorySummary(
@@ -6794,7 +7284,8 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
             return getValorEfetivo(i, 'outros') > 0;
           }),
           iluminacaoTotal,
-          'Iluminação'
+          'Iluminação',
+          'outros'
         ),
         bombasIncendio: buildCategorySummary(
           bombaIncendioItems.filter((i) => {
@@ -6803,7 +7294,8 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
             return getValorEfetivo(i, 'outros') > 0;
           }),
           bombaIncendioTotal,
-          'Bombas de Incêndio'
+          'Bombas de Incêndio',
+          'outros'
         ),
         geradores: buildCategorySummary(
           geradorItems.filter((i) => {
@@ -6812,7 +7304,8 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
             return getValorEfetivo(i, 'outros') > 0;
           }),
           geradorTotal,
-          'Geradores/Nobreaks'
+          'Geradores/Nobreaks',
+          'outros'
         ),
         geral: buildCategorySummary(
           outrosGeralItems.filter((i) => {
@@ -6821,11 +7314,12 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
             return getValorEfetivo(i, 'outros') > 0;
           }),
           outrosGeralTotal,
-          'Outros Equipamentos'
+          'Outros Equipamentos',
+          'outros'
         ),
       },
     },
-    areaComum: buildCategorySummary(areacomum, areacomumTotal, 'Área Comum'),
+    areaComum: buildCategorySummary(areacomum, areacomumTotal, 'Área Comum', 'area_comum'),
     resumo: {
       summary: {
         total: grandTotal,
@@ -6849,6 +7343,7 @@ function buildSummary(lojas, entrada, transformadores, areacomum, periodKey) {
     deviceStatusAggregation: statusAggregation,
     excludedFromCAG: excludedFromCAG.map((item) => ({
       id: item.id,
+      ingestionId: item.ingestionId || null,
       label: item.label || item.name || item.deviceIdentifier || item.id,
       value: item.value || 0,
     })),
@@ -7011,6 +7506,7 @@ function buildSummaryWater(entrada, lojas, banheiros, areacomum, periodKey) {
     details: {
       devices: items.map((i) => ({
         id: i.id,
+        ingestionId: i.ingestionId || null, // ED-1389: chave de MyIOUtils.getItemMoney (modo R$)
         label: i.label || i.name,
         value: i.value,
         deviceStatus: i.deviceStatus,
@@ -7233,7 +7729,14 @@ function populateState(domain, rawItems, periodKey, manualItems, lookupItems) {
       caixadagua: buildGroupData(caixadagua), // RFC-0107: Tanks
       retrolavagem: buildGroupData(retrolavagem), // virtual: coluna Entrada, fora do summary
       manual: buildGroupData(manual), // *_MANUAL: aba MANUAL (fora do summary; com opt-in, os de loja contam em lojas)
-      summary: buildSummaryWater(entrada, lojas, banheiros, areacomum, periodKey),
+      // RFC-0243 B: device movido ainda pendente / "sem leitura" fica fora dos totais e contagens
+      summary: buildSummaryWater(
+        entrada.filter(_settingsCountsInTotals),
+        lojas.filter(_settingsCountsInTotals),
+        banheiros.filter(_settingsCountsInTotals),
+        areacomum.filter(_settingsCountsInTotals),
+        periodKey
+      ),
       _raw: items,
     };
 
@@ -7260,7 +7763,14 @@ function populateState(domain, rawItems, periodKey, manualItems, lookupItems) {
       transformadores: buildGroupData(transformadores), // RFC-0234
       areacomum: buildGroupData(areacomum),
       manual: buildGroupData(manual), // *_MANUAL: aba MANUAL (fora do summary; com opt-in, os de loja contam em lojas)
-      summary: buildSummary(lojas, entrada, transformadores, areacomum, periodKey),
+      // RFC-0243 B: device movido ainda pendente / "sem leitura" fica fora dos totais e contagens
+      summary: buildSummary(
+        lojas.filter(_settingsCountsInTotals),
+        entrada.filter(_settingsCountsInTotals),
+        transformadores.filter(_settingsCountsInTotals),
+        areacomum.filter(_settingsCountsInTotals),
+        periodKey
+      ),
       _raw: items,
     };
 
@@ -7437,6 +7947,1022 @@ function periodKey(domain, period) {
     'default';
   return `${customerTbId}:${domain}:${period.startISO}:${period.endISO}:${period.granularity}`;
 }
+
+// ── RFC-0243: Settings → dashboard ao vivo (ED-1453, fatia A) ─────────────────────
+// O modal de Settings (lib) emite `myio:device-settings-changed` com os valores que
+// CHEGARAM ao ThingsBoard, por device. A MAIN é a ÚNICA consumidora que muta estado:
+//  1. aplica o efeito por device e campo no item em cache (fatia A: PATCH e RELABEL;
+//     fatia B / ED-1462: REMOVE, RESTATUS e MOVE-DOMAIN);
+//  2. grava o valor no overlay `_settingsLive.overrides` (por customer + device, com
+//     revisão), reaplicado na FRONTEIRA DE PUBLICAÇÃO (emitProvide: skeleton, cache e
+//     resposta final) — uma hidratação que começou antes do save não reverte o valor;
+//  3. republica cada domínio afetado UMA vez (timer de 150 ms por domínio, sobre
+//     allItems, via reemitLoadedDomains), com no máximo um requestSummary() por janela.
+// O STATE.itemsBase é do TELEMETRY (reconstruído a partir do window.STATE): nunca é tocado.
+const SETTINGS_LIVE_EVENT_FALLBACK = 'myio:device-settings-changed';
+const SETTINGS_LIVE_PUBLISH_MS = 150;
+const SETTINGS_LIVE_DOMAINS = ['energy', 'water', 'temperature'];
+// campo canônico do evento → propriedade do item orquestrado
+const SETTINGS_LIVE_FIELD_PROPS = {
+  gcdrDeviceId: 'gcdrDeviceId',
+  identifier: 'identifier',
+  deviceProfile: 'deviceProfile',
+  deviceType: 'deviceType',
+  ingestionId: 'ingestionId',
+  deviceMapInstaneousPower: 'deviceMapInstaneousPower',
+  log_annotations: 'log_annotations',
+  exclude_groups_totals: 'excludeGroupsTotals',
+  label: 'label', // por último: RELABEL reindexa com o gcdrDeviceId já atualizado
+};
+
+const _settingsLive = {
+  overrides: new Map(), // customerTbId → Map<deviceId, Map<field, { value, rev, ts, targetDomain }>>
+  rev: 0, // revisão global (monotônica) dos valores gravados no overlay
+  contextRev: 0, // sobe no destroy: respostas assíncronas do contexto anterior são descartadas
+  timers: new Map(), // domain → timeout da publicação coalescida
+  dirty: new Map(), // domain → { summary }
+  rehydrate: new Set(), // domínios sem o item em cache (no máx. 1 hidratação por janela)
+  seen: new Map(), // `${deviceId}|${field}|${valor}` → ts (evento novo + legado = aplica uma vez)
+  relabel: false,
+  summaryPending: false,
+  toasts: [], // fatia B: toasts da janela (REMOVE), mostrados no fim da publicação
+  moved: new Map(), // fatia B: deviceId → { label, domain, profile } — toast no fechamento do modal
+  closeTimers: new Set(),
+  // { reemit, hydrate, requestSummary, currentCustomerId, computeEnergyStatus, fetchDeviceValue,
+  //   periodSig } — ligados pelo orquestrador
+  hooks: null,
+  handlers: null,
+};
+
+// ── Fatia B (ED-1462): REMOVE (owner), RESTATUS, MOVE-DOMAIN, toasts ────────────
+// Entradas reservadas no overlay do device (mesmo escopo por customer — RFC-0243 §3.2):
+//  - __tombstone { domains: Set, rev, reason }: o device não volta nesses domínios na próxima
+//    hidratação DESTE dashboard (owner trocado → todos; MOVE → todos menos o destino);
+//  - __move { from, to, rev, snapshot, state: 'pending'|'ready'|'empty', value, fetching }:
+//    item injetado no destino na fronteira de publicação até a linha do alias chegar (§3.5).
+const SETTINGS_TOMBSTONE = '__tombstone';
+const SETTINGS_MOVE = '__move';
+const SETTINGS_MODAL_CLOSED_FALLBACK = 'myio:settings-modal-closed';
+const SETTINGS_CLOSE_CHECK_MS = 600; // publicação (150 ms) + render do TELEMETRY
+const SETTINGS_DOMAIN_LABELS = { energy: 'Energia', water: 'Água', temperature: 'Temperatura' };
+const SETTINGS_GROUP_LABELS = {
+  lojas: 'Lojas',
+  entrada: 'Entrada',
+  areacomum: 'Área Comum',
+  transformadores: 'Transformadores',
+  ocultos: 'Ocultos',
+  caixadagua: "Caixa d'Água",
+  climatizavel: 'Climatizável',
+  nao_climatizavel: 'Não climatizável',
+};
+
+/** Pendente (MOVE ainda sem valor) ou "sem leitura": card visível, fora de somas, médias e contagens. */
+function _settingsCountsInTotals(item) {
+  return !(item && (item._settingsPending || item._settingsNoReading));
+}
+
+function _settingsToast(type, message) {
+  try {
+    window.MyIOLibrary?.MyIOToast?.[type]?.(message, 5000);
+  } catch {
+    // toast é opcional
+  }
+}
+
+function _settingsTombstoned(device, domain) {
+  const tomb = device?.get(SETTINGS_TOMBSTONE);
+  return !!tomb && tomb.domains.has(domain);
+}
+
+/**
+ * RESTATUS (§3.4): recalcula o status do card de ENERGIA a partir do status BASE de
+ * conectividade guardado no item, com o profile e os limites ATUAIS do item.
+ */
+function _settingsRestatus(item, domain) {
+  if (domain !== 'energy' || !item || !item._baseConnectivityStatus) return false;
+  const compute = _settingsLive.hooks?.computeEnergyStatus;
+  if (typeof compute !== 'function') return false;
+  try {
+    item.deviceStatus = compute(item._baseConnectivityStatus, {
+      ...(item._statusInputs || {}),
+      deviceProfile: item.deviceProfile || '',
+      deviceMapInstaneousPower: item.deviceMapInstaneousPower || null,
+    });
+    return true;
+  } catch (err) {
+    LogHelper.warn('[MAIN_VIEW] RFC-0243: RESTATUS falhou:', err);
+    return false;
+  }
+}
+
+/** Tira o item de todos os caches de domínio (allItems / items / manualItems). Devolve os domínios afetados. */
+function _settingsSpliceFromCaches(deviceId, domains, onRemoved) {
+  const touched = [];
+  for (const domain of domains) {
+    const cached = window.MyIOOrchestratorData?.[domain];
+    if (!cached) continue;
+    let removed = false;
+    for (const k of ['allItems', 'items', 'manualItems']) {
+      if (!Array.isArray(cached[k])) continue;
+      const kept = cached[k].filter((it) => {
+        const hit = _settingsItemKey(it) === deviceId || it?.id === deviceId;
+        if (hit && onRemoved) onRemoved(it, domain);
+        return !hit;
+      });
+      if (kept.length !== cached[k].length) removed = true;
+      cached[k] = kept;
+    }
+    if (removed) touched.push(domain);
+  }
+  return touched;
+}
+
+/** REMOVE (AC-5): owner trocado para outro customer → sai deste dashboard (caches, índices, tombstone). */
+function _settingsRemoveDevice(customer, deviceId) {
+  const device = _settingsDeviceEntry(customer, deviceId);
+  device.set(SETTINGS_TOMBSTONE, {
+    domains: new Set(SETTINGS_LIVE_DOMAINS),
+    rev: ++_settingsLive.rev,
+    reason: 'owner',
+  });
+  device.delete(SETTINGS_MOVE);
+  _settingsLive.moved.delete(deviceId);
+  let label = '';
+  const touched = _settingsSpliceFromCaches(deviceId, SETTINGS_LIVE_DOMAINS, (it) => {
+    if (!label) label = it.label || it.entityLabel || it.name || '';
+    const orch = window.MyIOOrchestrator;
+    if (it.entityName && orch?.entityNameToLabelMap instanceof Map) orch.entityNameToLabelMap.delete(it.entityName);
+    const gcdr = it.gcdrDeviceId ? _settingsGcdrMap() : null;
+    if (gcdr) {
+      gcdr.delete(String(it.gcdrDeviceId));
+      gcdr.delete('gcdr:' + String(it.gcdrDeviceId).substring(0, 8));
+    }
+  });
+  const message = `${label || 'Device'} saiu deste dashboard (owner alterado)`;
+  if (touched.length === 0) {
+    _settingsToast('info', message); // nada em cache: só o tombstone (próxima hidratação)
+    return;
+  }
+  for (const domain of touched) _settingsMarkDirty(domain, true);
+  _settingsLive.relabel = true; // ALARM re-filtra pelos devices orquestrados
+  _settingsLive.toasts.push(message);
+}
+
+/** MOVE-DOMAIN (§3.5): sai da origem (tombstone + republicação, inclusive vazia), entra no destino. */
+function _settingsMoveDevice(customer, deviceId, hits, toDomain, toProfile) {
+  const device = _settingsDeviceEntry(customer, deviceId);
+  const source = hits[0]?.item;
+  const ov = (f) => device.get(f)?.value;
+  const snapshot = source
+    ? { ...source }
+    : { id: deviceId, tbId: deviceId, label: ov('label') || deviceId, identifier: ov('identifier') || '' };
+  device.set(SETTINGS_MOVE, {
+    from: hits[0]?.domain || null,
+    to: toDomain,
+    profile: toProfile,
+    rev: ++_settingsLive.rev,
+    snapshot,
+    state: 'pending',
+    value: null,
+    fetching: false,
+  });
+  device.set(SETTINGS_TOMBSTONE, {
+    domains: new Set(SETTINGS_LIVE_DOMAINS.filter((d) => d !== toDomain)),
+    rev: _settingsLive.rev,
+    reason: 'move',
+  });
+  // Origem (e um destino anterior de um MOVE ainda em curso): sai do cache e republica
+  const others = SETTINGS_LIVE_DOMAINS.filter((d) => d !== toDomain);
+  for (const domain of _settingsSpliceFromCaches(deviceId, others)) _settingsMarkDirty(domain, true);
+  // Destino já carregado: o item pendente entra na próxima publicação (e dispara a leitura);
+  // destino não carregado: entra na primeira hidratação dele.
+  const target = window.MyIOOrchestratorData?.[toDomain];
+  if (target && Array.isArray(target.allItems || target.items)) _settingsMarkDirty(toDomain, true);
+  _settingsLive.moved.set(deviceId, {
+    label: snapshot.label || snapshot.entityLabel || 'Device',
+    domain: toDomain,
+    profile: toProfile,
+  });
+}
+
+/** Item injetado no destino de um MOVE: identidade do snapshot + valor pendente / lido / "sem leitura". */
+function _settingsMoveItem(deviceId, move) {
+  const done = move.state !== 'pending';
+  const value = done ? move.value : null;
+  const s = move.snapshot || {};
+  const item = {
+    ...s,
+    tbId: deviceId,
+    id: s.id || deviceId,
+    deviceProfile: move.profile,
+    deviceType: move.profile,
+    effectiveDeviceType: move.profile,
+    value,
+    consumption: value,
+    perc: 0,
+    labelWidget: null,
+    groupLabel: null,
+    _isTankDevice: false,
+    _isHidrometerDevice: false,
+    _hasApiData: move.state === 'ready',
+    deviceStatus: s._baseConnectivityStatus || s.deviceStatus,
+    // potência instantânea do domínio de origem não vale no destino: RESTATUS fica no status base
+    _statusInputs: { ...(s._statusInputs || {}), consumption: undefined },
+    _loading: !done,
+    _settingsInjected: true,
+    _settingsPending: !done,
+    _settingsNoReading: move.state === 'empty',
+  };
+  if (move.to === 'temperature') {
+    item.temperature = value;
+    item.temperatureNoRecentReading = move.state === 'empty';
+  }
+  return item;
+}
+
+/** Valor do device no destino (O-8b). Resposta tardia (contexto, período ou outro MOVE) é descartada. */
+function _settingsMoveFetch(customer, deviceId) {
+  const move = _settingsCustomerOverrides(customer, false)?.get(deviceId)?.get(SETTINGS_MOVE);
+  if (!move || move.fetching || move.state !== 'pending') return null;
+  move.fetching = true;
+  const ctx = _settingsCaptureContext();
+  const rev = move.rev;
+  const hooks = _settingsLive.hooks || {};
+  const period = hooks.periodSig?.();
+  const ingestionId = move.snapshot?.ingestionId;
+  const fetcher = hooks.fetchDeviceValue;
+  const request =
+    typeof fetcher === 'function' && ingestionId
+      ? Promise.resolve().then(() => fetcher(move.to, ingestionId))
+      : Promise.resolve(null);
+  const finish = (res) => {
+    if (!_settingsContextValid(ctx)) return;
+    const current = _settingsCustomerOverrides(_settingsCurrentCustomer(), false)?.get(deviceId)?.get(SETTINGS_MOVE);
+    if (!current || current.rev !== rev) return; // owner trocado ou outro MOVE começou
+    current.fetching = false;
+    if (hooks.periodSig && hooks.periodSig() !== period) return; // período mudou: a nova hidratação relê
+    const raw = res && res.value;
+    const value = raw === null || raw === undefined || !Number.isFinite(Number(raw)) ? null : Number(raw);
+    current.state = value === null ? 'empty' : 'ready';
+    current.value = value;
+    _settingsMarkDirty(current.to, true);
+  };
+  return request.then(finish, (err) => {
+    LogHelper.warn('[MAIN_VIEW] RFC-0243: leitura do device movido falhou:', err);
+    finish(null);
+  });
+}
+
+/** Card do device na tela? 'visible' | 'hidden' (renderizado, mas filtrado) | 'absent'. */
+function _settingsCardOnScreen(deviceId) {
+  const els = document.querySelectorAll(`.device-card-centered[data-entity-id="${String(deviceId).replace(/"/g, '')}"]`);
+  if (els.length === 0) return 'absent';
+  for (const el of Array.from(els)) if (el.getClientRects().length > 0) return 'visible';
+  return 'hidden';
+}
+
+/** O-7: no fechamento do modal, MAIN avisa quando o card movido não está na tela. */
+function _settingsOnModalClosed(deviceId) {
+  const info = _settingsLive.moved.get(deviceId);
+  if (!info) return;
+  _settingsLive.moved.delete(deviceId);
+  const timer = setTimeout(() => {
+    _settingsLive.closeTimers.delete(timer);
+    const where = _settingsCardOnScreen(deviceId);
+    if (where === 'visible') return; // o TELEMETRY rola até o card e destaca
+    let group = null;
+    try {
+      group = window.MyIOLibrary?.resolveGroup?.({ deviceProfile: info.profile }, undefined, info.domain)?.group || null;
+    } catch {
+      group = null;
+    }
+    const dest = `${SETTINGS_DOMAIN_LABELS[info.domain] || info.domain}${group ? ` → ${SETTINGS_GROUP_LABELS[group] || group}` : ''}`;
+    _settingsToast('info', `${info.label} movido para ${dest}${where === 'hidden' ? ' (oculto pelo filtro atual)' : ''}`);
+  }, SETTINGS_CLOSE_CHECK_MS);
+  _settingsLive.closeTimers.add(timer);
+}
+
+function _settingsLiveEventName() {
+  // Lib antiga sem o símbolo → nome literal (mesmo valor)
+  return window.MyIOLibrary?.DEVICE_SETTINGS_CHANGED_EVENT || SETTINGS_LIVE_EVENT_FALLBACK;
+}
+
+function _settingsStable(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? '';
+  if (Array.isArray(value)) return `[${value.map(_settingsStable).join(',')}]`;
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${_settingsStable(value[k])}`).join(',')}}`;
+}
+
+/** Mesma normalização da lib (normalizeSettingValue): JSON objeto ≡ string, strings aparadas. */
+function _settingsNorm(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if ((s.startsWith('{') && s.endsWith('}')) || (s.startsWith('[') && s.endsWith(']'))) {
+      try {
+        return _settingsStable(JSON.parse(s));
+      } catch {
+        return s;
+      }
+    }
+    return s;
+  }
+  if (typeof value === 'object') return _settingsStable(value);
+  return String(value);
+}
+
+function _settingsCurrentCustomer() {
+  try {
+    const fromHook = _settingsLive.hooks?.currentCustomerId?.();
+    if (fromHook) return String(fromHook);
+  } catch {
+    // hook opcional
+  }
+  return String(window.MyIOOrchestrator?.customerTB_ID || window.__myioCustomerTB_ID || '');
+}
+
+/** Contexto capturado no início de uma operação assíncrona (hidratação). */
+function _settingsCaptureContext() {
+  return { contextRev: _settingsLive.contextRev, customer: _settingsCurrentCustomer(), rev: _settingsLive.rev };
+}
+
+/** Resposta de outro contexto (destroy / troca de shopping) → descartar. */
+function _settingsContextValid(ctx) {
+  if (!ctx) return true;
+  if (ctx.contextRev !== _settingsLive.contextRev) return false;
+  const current = _settingsCurrentCustomer();
+  return !(ctx.customer && current && ctx.customer !== current);
+}
+
+/**
+ * Domínio de um deviceProfile (RFC-0207: só o profile). A regra mora SÓ na lib
+ * (`resolveProfileDomain`, ED-1453) e chega aqui por `settingsProfileDomain` — a mesma do
+ * modal de Settings (shopping: SOLENOIDE = energia, por ora). Usada pelo createOrchestratorItem
+ * e pelo handler do Settings. Profile vazio → null (o chamador decide o default).
+ * Lib antiga sem `settingsProfileDomain`: cai em `getDomainFromProfile` (existe em todos os
+ * bundles), mantendo só a exceção do shopping para SOLENOIDE.
+ */
+function _settingsProfileDomain(profile) {
+  if (!String(profile ?? '').trim()) return null;
+  const lib = window.MyIOLibrary;
+  try {
+    if (typeof lib?.settingsProfileDomain === 'function') return lib.settingsProfileDomain(profile);
+    if (/SOLENOIDE/i.test(String(profile))) return 'energy';
+    if (typeof lib?.getDomainFromProfile === 'function') return lib.getDomainFromProfile(profile);
+  } catch (err) {
+    LogHelper.warn('[MAIN_VIEW] domínio do deviceProfile indisponível na lib:', err);
+  }
+  return null;
+}
+
+function _settingsItemKey(item) {
+  return String(item?.tbId || item?.id || '');
+}
+
+/** Overlay do customer atual. Troca de shopping encerra o contexto: os demais são descartados. */
+function _settingsCustomerOverrides(customer, create) {
+  if (customer) {
+    for (const key of Array.from(_settingsLive.overrides.keys())) {
+      if (key !== customer) _settingsLive.overrides.delete(key);
+    }
+  }
+  let map = _settingsLive.overrides.get(customer);
+  if (!map && create) {
+    map = new Map();
+    _settingsLive.overrides.set(customer, map);
+  }
+  return map || null;
+}
+
+/** Overlay de um device (criado sob demanda) no customer do dashboard. */
+function _settingsDeviceEntry(customer, deviceId) {
+  const map = _settingsCustomerOverrides(customer, true);
+  let device = map.get(deviceId);
+  if (!device) {
+    device = new Map();
+    map.set(deviceId, device);
+  }
+  return device;
+}
+
+function _settingsRecordOverrides(customer, deviceId, changes, crossDomainTarget) {
+  const device = _settingsDeviceEntry(customer, deviceId);
+  const rev = ++_settingsLive.rev;
+  for (const field of Object.keys(SETTINGS_LIVE_FIELD_PROPS)) {
+    if (!changes[field]) continue;
+    device.set(field, {
+      value: field === 'log_annotations' ? _settingsTbAnnotations(changes[field].to) : changes[field].to,
+      rev,
+      ts: Date.now(),
+      // Perfil de outro domínio (MOVE-DOMAIN): só vale nas publicações do domínio de destino
+      targetDomain: field === 'deviceProfile' ? crossDomainTarget || null : null,
+    });
+  }
+}
+
+/** Itens em cache do device (tbId || id) — domínio sugerido primeiro, depois os demais. */
+function _settingsFindCachedItems(deviceId, domainHint, strictDomain) {
+  const hint = SETTINGS_LIVE_DOMAINS.includes(domainHint) ? domainHint : null;
+  const order = strictDomain
+    ? [hint].filter(Boolean)
+    : [hint, ...SETTINGS_LIVE_DOMAINS.filter((d) => d !== hint)].filter(Boolean);
+  for (const domain of order) {
+    const cached = window.MyIOOrchestratorData?.[domain];
+    const list = cached?.allItems || cached?.items;
+    if (!Array.isArray(list)) continue;
+    const hits = list.filter((item) => _settingsItemKey(item) === deviceId || item?.id === deviceId);
+    if (hits.length) return hits.map((item) => ({ domain, item }));
+  }
+  return [];
+}
+
+function _settingsReadField(item, field) {
+  if (field === 'label') return item?.label;
+  return item?.[SETTINGS_LIVE_FIELD_PROPS[field]];
+}
+
+/** PATCH de um campo canônico (label: campos derivados; o `name` técnico é mantido). */
+function _settingsApplyField(item, field, value) {
+  if (!item) return;
+  if (field === 'label') {
+    const label = String(value ?? '');
+    item.label = label;
+    item.labelOrName = label;
+    item.entityLabel = label;
+    return;
+  }
+  if (field === 'deviceProfile') {
+    // deviceType/effectiveDeviceType são espelhos legados do profile (createOrchestratorItem)
+    const previous = item.deviceProfile;
+    if (!item.deviceType || item.deviceType === previous) item.deviceType = value;
+    if (!item.effectiveDeviceType || item.effectiveDeviceType === previous) item.effectiveDeviceType = value;
+  }
+  // AC-6: GCDR `system` nunca chega ao card (o modal já filtra; defesa no consumidor)
+  if (field === 'log_annotations') value = _settingsTbAnnotations(value);
+  item[SETTINGS_LIVE_FIELD_PROPS[field]] = value;
+}
+
+function _settingsGcdrMap() {
+  const orch = window.MyIOOrchestrator;
+  if (!orch) return null;
+  if (!(orch.gcdrDeviceNameMap instanceof Map)) orch.gcdrDeviceNameMap = new Map();
+  return orch.gcdrDeviceNameMap;
+}
+
+/** gcdrDeviceId trocou: remove as chaves antigas do índice do ALARM e indexa as novas. */
+function _settingsReindexGcdr(item, oldId, newId) {
+  const map = _settingsGcdrMap();
+  if (!map) return;
+  if (oldId) {
+    map.delete(String(oldId));
+    map.delete('gcdr:' + String(oldId).substring(0, 8));
+  }
+  const label = item?.label || item?.entityLabel || '';
+  if (newId && label) {
+    map.set(String(newId), label);
+    map.set('gcdr:' + String(newId).substring(0, 8), label);
+  }
+  _settingsLive.relabel = true;
+}
+
+/** RELABEL: campos derivados + índices de nome (ALARM / tooltip de alarmes do HEADER). */
+function _settingsRelabel(item, newLabel) {
+  const label = String(newLabel ?? '');
+  _settingsApplyField(item, 'label', label);
+  const orch = window.MyIOOrchestrator;
+  if (orch && item?.entityName) {
+    if (!(orch.entityNameToLabelMap instanceof Map)) orch.entityNameToLabelMap = new Map();
+    orch.entityNameToLabelMap.set(item.entityName, label);
+  }
+  const gcdrId = item?.gcdrDeviceId;
+  const map = gcdrId ? _settingsGcdrMap() : null;
+  if (map && label) {
+    // set explícito — o build a partir do ctx.data só grava chaves ausentes (!has)
+    map.set(String(gcdrId), label);
+    map.set('gcdr:' + String(gcdrId).substring(0, 8), label);
+  }
+  _settingsLive.relabel = true;
+}
+
+/**
+ * Fronteira de publicação: TODA lista que chega ao emitProvide passa por aqui.
+ *  - sem `ctx` (cache / re-emissão): aplica o overlay;
+ *  - com `ctx` (resposta de hidratação, autoritativa): contexto antigo → null (descartar);
+ *    um campo só sai do overlay quando o eco do TB traz o MESMO valor e a hidratação
+ *    começou depois da gravação (rev); senão o overlay vence.
+ * Fatia B: tombstones saem da lista; o destino de um MOVE-DOMAIN recebe o item injetado até a
+ * linha do seu alias chegar (que então vence — de-dup); limites/perfil reaplicados → RESTATUS.
+ * Devolve uma lista NOVA (o chamador publica o retorno).
+ */
+function _applySettingsOverrides(domain, items, ctx) {
+  if (ctx && !_settingsContextValid(ctx)) return null;
+  if (!Array.isArray(items)) return items;
+  const customer = _settingsCurrentCustomer();
+  const map = _settingsCustomerOverrides(customer, false);
+  if (!map || map.size === 0) return items;
+
+  // De-dup (§3.5.7): a linha autoritativa do alias do destino encerra o MOVE
+  for (const item of items) {
+    if (item?._settingsInjected) continue;
+    const device = map.get(_settingsItemKey(item));
+    if (device?.get(SETTINGS_MOVE)?.to === domain) device.delete(SETTINGS_MOVE);
+  }
+
+  const out = [];
+  const present = new Set();
+  const applyFields = (item, device, authoritative) => {
+    let restatus = false;
+    for (const [field, ov] of Array.from(device.entries())) {
+      if (field.startsWith('__')) continue;
+      if (ov.targetDomain && ov.targetDomain !== domain) continue;
+      if (
+        authoritative &&
+        ov.rev <= ctx.rev &&
+        _settingsNorm(_settingsReadField(item, field)) === _settingsNorm(ov.value)
+      ) {
+        device.delete(field); // TB confirmou o valor
+        continue;
+      }
+      _settingsApplyField(item, field, ov.value);
+      if (field === 'deviceMapInstaneousPower' || field === 'deviceProfile') restatus = true;
+    }
+    if (restatus) _settingsRestatus(item, domain);
+  };
+
+  for (const item of items) {
+    const key = _settingsItemKey(item);
+    const device = map.get(key);
+    if (!device) {
+      out.push(item);
+      present.add(key);
+      continue;
+    }
+    if (item?._settingsInjected) {
+      // item injetado vindo do cache: regenerado com o estado atual do MOVE (ou descartado)
+      const move = device.get(SETTINGS_MOVE);
+      if (!move || move.to !== domain || present.has(key)) continue;
+      const fresh = _settingsMoveItem(key, move);
+      applyFields(fresh, device, false);
+      out.push(fresh);
+      present.add(key);
+      continue;
+    }
+    if (_settingsTombstoned(device, domain)) continue;
+    applyFields(item, device, !!ctx);
+    if (device.size === 0) map.delete(key);
+    out.push(item);
+    present.add(key);
+  }
+
+  // Destino de um MOVE-DOMAIN sem a linha do alias: injeta o item (pendente até o valor chegar)
+  for (const [key, device] of Array.from(map.entries())) {
+    const move = device.get(SETTINGS_MOVE);
+    if (!move || move.to !== domain || present.has(key)) continue;
+    const injected = _settingsMoveItem(key, move);
+    applyFields(injected, device, false);
+    out.push(injected);
+    present.add(key);
+    if (move.state === 'pending' && !move.fetching) {
+      setTimeout(() => _settingsMoveFetch(customer, key), 0); // fora do emitProvide em curso
+    }
+  }
+  return out;
+}
+
+function _settingsSchedule(domain) {
+  if (_settingsLive.timers.has(domain)) return;
+  _settingsLive.timers.set(
+    domain,
+    setTimeout(() => _settingsFlush(domain), SETTINGS_LIVE_PUBLISH_MS)
+  );
+}
+
+function _settingsMarkDirty(domain, summary) {
+  const dirty = _settingsLive.dirty.get(domain) || { summary: false };
+  dirty.summary = dirty.summary || !!summary;
+  _settingsLive.dirty.set(domain, dirty);
+  _settingsSchedule(domain);
+}
+
+function _settingsMarkRehydrate(domain) {
+  if (!SETTINGS_LIVE_DOMAINS.includes(domain)) return;
+  _settingsLive.rehydrate.add(domain);
+  _settingsSchedule(domain);
+}
+
+/** Fim da janela de um domínio: uma publicação; ao fechar a última, ALARM + requestSummary uma vez. */
+function _settingsFlush(domain) {
+  _settingsLive.timers.delete(domain);
+  const hooks = _settingsLive.hooks || {};
+  const dirty = _settingsLive.dirty.get(domain);
+  _settingsLive.dirty.delete(domain);
+  const needsRehydrate = _settingsLive.rehydrate.delete(domain);
+  if (dirty) {
+    try {
+      const customer = _settingsCurrentCustomer();
+      hooks.reemit?.([domain], customer || undefined, { allowEmpty: true });
+    } catch (err) {
+      LogHelper.warn(`[MAIN_VIEW] RFC-0243: falha ao republicar ${domain}:`, err);
+    }
+    if (dirty.summary) _settingsLive.summaryPending = true;
+  } else if (needsRehydrate) {
+    try {
+      hooks.hydrate?.(domain);
+    } catch (err) {
+      LogHelper.warn(`[MAIN_VIEW] RFC-0243: falha ao hidratar ${domain}:`, err);
+    }
+  }
+  if (_settingsLive.timers.size > 0) return;
+  // Fatia B: toasts da janela (REMOVE) — a MAIN é a dona dos toasts (O-7)
+  for (const message of _settingsLive.toasts.splice(0)) _settingsToast('info', message);
+  if (_settingsLive.relabel) {
+    _settingsLive.relabel = false;
+    // O ALARM reenriquece a lista já aberta com os índices de nome (sem novo fetch)
+    window.dispatchEvent(
+      new CustomEvent('myio:orchestrated-devices-updated', {
+        detail: { source: 'settings', count: window.MyIOOrchestrator?.gcdrDeviceNameMap?.size || 0 },
+      })
+    );
+  }
+  if (_settingsLive.summaryPending) {
+    _settingsLive.summaryPending = false;
+    try {
+      hooks.requestSummary?.();
+    } catch {
+      // ENERGY summary é opcional neste dashboard
+    }
+  }
+}
+
+/** Campos ainda não aplicados nesta janela (o mesmo valor do evento novo + legado = uma vez). */
+function _settingsFreshChanges(deviceId, changes) {
+  const now = Date.now();
+  for (const [key, ts] of Array.from(_settingsLive.seen.entries())) {
+    if (now - ts >= SETTINGS_LIVE_PUBLISH_MS) _settingsLive.seen.delete(key);
+  }
+  const fresh = {};
+  for (const field of Object.keys(changes || {})) {
+    const change = changes[field];
+    if (!change || typeof change !== 'object') continue;
+    if (field === 'attributes') {
+      fresh.attributes = change;
+      continue;
+    }
+    const key = `${deviceId}|${field}|${_settingsNorm(change.to)}`;
+    if (_settingsLive.seen.has(key)) continue;
+    _settingsLive.seen.set(key, now);
+    fresh[field] = change;
+  }
+  return fresh;
+}
+
+function _onDeviceSettingsChanged(detail) {
+  if (!detail || !Array.isArray(detail.entities) || detail.entities.length === 0) return;
+  const customer = _settingsCurrentCustomer();
+  if (detail.dashboardCustomerId && customer && String(detail.dashboardCustomerId) !== customer) {
+    LogHelper.log(`[MAIN_VIEW] RFC-0243: evento de outro shopping (${detail.dashboardCustomerId}) ignorado`);
+    return;
+  }
+  const customerKey = customer || String(detail.dashboardCustomerId || '');
+
+  for (const entity of detail.entities) {
+    const deviceId = String(entity?.deviceId || '');
+    if (!deviceId) continue;
+    const changes = _settingsFreshChanges(deviceId, entity.changes);
+
+    // REMOVE (fatia B, AC-5): owner de outro customer → o device sai deste dashboard
+    if (changes.ownerCustomerId && customerKey) {
+      const newOwner = String(changes.ownerCustomerId.to || '');
+      if (newOwner && newOwner !== customerKey) {
+        _settingsRemoveDevice(customerKey, deviceId);
+        continue;
+      }
+      // voltou para este dashboard: some o tombstone (reaparece na próxima hidratação)
+      const back = _settingsCustomerOverrides(customerKey, false)?.get(deviceId);
+      if (back?.get(SETTINGS_TOMBSTONE)?.reason === 'owner') back.delete(SETTINGS_TOMBSTONE);
+    }
+
+    const fields = Object.keys(changes).filter((f) => SETTINGS_LIVE_FIELD_PROPS[f]);
+    if (fields.length === 0) continue; // só informativo (attributes / Type TB)
+
+    const hits = _settingsFindCachedItems(deviceId, detail.domain, detail._strictDomain === true);
+
+    // MOVE-DOMAIN (fatia B, §3.5): origem e destino resolvidos ANTES de aplicar o perfil
+    let crossDomainTarget = null;
+    if (changes.deviceProfile) {
+      const toDomain = _settingsProfileDomain(changes.deviceProfile.to);
+      const fromDomain =
+        hits[0]?.domain ||
+        (changes.deviceProfile.from ? _settingsProfileDomain(changes.deviceProfile.from) : null) ||
+        detail.domain ||
+        null;
+      if (toDomain && fromDomain && toDomain !== fromDomain) crossDomainTarget = toDomain;
+    }
+
+    _settingsRecordOverrides(customerKey, deviceId, changes, crossDomainTarget);
+
+    if (hits.length === 0) {
+      if (crossDomainTarget) _settingsMoveDevice(customerKey, deviceId, hits, crossDomainTarget, changes.deviceProfile.to);
+      else if (detail.domain) _settingsMarkRehydrate(detail.domain);
+      continue;
+    }
+
+    // Ordem do mapa de campos: gcdrDeviceId antes do label
+    const ordered = Object.keys(SETTINGS_LIVE_FIELD_PROPS).filter((f) => fields.includes(f));
+    for (const { domain, item } of hits) {
+      let applied = false;
+      let summary = false;
+      let restatus = false;
+      for (const field of ordered) {
+        const to = changes[field].to;
+        if (field === 'deviceProfile' && crossDomainTarget) continue;
+        if (field === 'exclude_groups_totals') {
+          if (domain !== 'energy') continue; // água: sem regra de exclusão no summary (RFC-0243 §7)
+          summary = true;
+        }
+        if (field === 'label') {
+          _settingsRelabel(item, to);
+        } else if (field === 'gcdrDeviceId') {
+          const oldId = item.gcdrDeviceId;
+          _settingsApplyField(item, field, to);
+          _settingsReindexGcdr(item, oldId, to);
+        } else {
+          _settingsApplyField(item, field, to);
+        }
+        // RESTATUS (§3.4): limites novos ou perfil novo (a faixa aplicada pode mudar)
+        if (field === 'deviceMapInstaneousPower' || field === 'deviceProfile') restatus = true;
+        applied = true;
+      }
+      if (restatus) _settingsRestatus(item, domain);
+      if (applied) _settingsMarkDirty(domain, summary);
+    }
+
+    if (crossDomainTarget) {
+      _settingsMoveDevice(customerKey, deviceId, hits, crossDomainTarget, changes.deviceProfile.to);
+    } else if (changes.deviceProfile) {
+      // troca de grupo no mesmo domínio: toast no fechamento se o card não estiver na tela
+      const { domain, item } = hits[0];
+      _settingsLive.moved.set(deviceId, {
+        label: item.label || item.entityLabel || 'Device',
+        domain,
+        profile: changes.deviceProfile.to,
+      });
+    }
+  }
+}
+
+/** log_annotations do card: só as do TB (sem `system` do GCDR — §3.6 / AC-6). */
+function _settingsTbAnnotations(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.annotations)) return doc;
+  if (!doc.annotations.some((a) => a && a.type === 'system')) return doc;
+  return { ...doc, annotations: doc.annotations.filter((a) => !(a && a.type === 'system')) };
+}
+
+function _settingsLiveRegister() {
+  // Remount (controller avaliado de novo): solta os handlers da avaliação anterior
+  const previous = window.__myioSettingsLiveHandlers;
+  if (previous) {
+    window.removeEventListener(previous.eventName, previous.onSettings);
+    window.removeEventListener('myio:device-exclusion-updated', previous.onLegacyExclusion);
+    if (previous.onModalClosed) window.removeEventListener(previous.closedEventName, previous.onModalClosed);
+  }
+  const handlers = {
+    eventName: _settingsLiveEventName(),
+    closedEventName: window.MyIOLibrary?.SETTINGS_MODAL_CLOSED_EVENT || SETTINGS_MODAL_CLOSED_FALLBACK,
+    onModalClosed: (ev) => {
+      const id = ev && ev.detail && ev.detail.deviceId;
+      if (id) _settingsOnModalClosed(String(id));
+    },
+    onSettings: (ev) => {
+      try {
+        _onDeviceSettingsChanged(ev && ev.detail);
+      } catch (err) {
+        LogHelper.error('[MAIN_VIEW] RFC-0243: erro ao aplicar device-settings-changed:', err);
+      }
+    },
+    // Emissor legado (ExclusionGroupsTab antigo / outras telas): adaptador do handler novo —
+    // só energia, busca por tbId || id, sem mutar o periodKey do cache.
+    onLegacyExclusion: (ev) => {
+      const d = ev && ev.detail;
+      if (!d || !d.deviceId) return;
+      LogHelper.log(`[MAIN_VIEW] Configuração de exclusão atualizada para o device ${d.deviceId}.`);
+      try {
+        _onDeviceSettingsChanged({
+          source: 'exclusion',
+          domain: 'energy',
+          _strictDomain: true,
+          entities: [
+            { deviceId: String(d.deviceId), changes: { exclude_groups_totals: { to: d.exclude_groups_totals } } },
+          ],
+        });
+      } catch (err) {
+        LogHelper.error('[MAIN_VIEW] RFC-0243: erro ao aplicar device-exclusion-updated:', err);
+      }
+    },
+  };
+  window.addEventListener(handlers.eventName, handlers.onSettings);
+  window.addEventListener('myio:device-exclusion-updated', handlers.onLegacyExclusion);
+  window.addEventListener(handlers.closedEventName, handlers.onModalClosed);
+  _settingsLive.handlers = handlers;
+  window.__myioSettingsLiveHandlers = handlers;
+}
+
+/** onDestroy: tira os listeners, cancela as janelas e sobe a revisão do contexto. */
+function _settingsLiveDispose() {
+  const handlers = _settingsLive.handlers;
+  if (handlers) {
+    window.removeEventListener(handlers.eventName, handlers.onSettings);
+    window.removeEventListener('myio:device-exclusion-updated', handlers.onLegacyExclusion);
+    window.removeEventListener(handlers.closedEventName, handlers.onModalClosed);
+    if (window.__myioSettingsLiveHandlers === handlers) window.__myioSettingsLiveHandlers = null;
+    _settingsLive.handlers = null;
+  }
+  for (const timer of _settingsLive.timers.values()) clearTimeout(timer);
+  _settingsLive.timers.clear();
+  for (const timer of _settingsLive.closeTimers) clearTimeout(timer);
+  _settingsLive.closeTimers.clear();
+  _settingsLive.toasts.length = 0;
+  _settingsLive.moved.clear();
+  _settingsLive.dirty.clear();
+  _settingsLive.rehydrate.clear();
+  _settingsLive.seen.clear();
+  _settingsLive.relabel = false;
+  _settingsLive.summaryPending = false;
+  _settingsLive.overrides.clear();
+  _settingsLive.contextRev += 1;
+}
+
+/**
+ * RFC-0243 §3.6 (fatia A2) — `MyIOOrchestrator.findDevicesByIdentifier(identifier)`.
+ * Devices DESTE painel com o mesmo identifier (LUC), sem diferenciar maiúsculas/espaços, em
+ * TODOS os aliases do datasource da MAIN (energia, água, temperatura), hidratados ou não.
+ * Fonte: as linhas cruas do `ctx.data` (dataKey `identifier`). Complemento: os itens já
+ * hidratados (`MyIOOrchestratorData[*].allItems`) para um device cujo alias não traz o
+ * dataKey `identifier`. O overlay de settings vence (um LUC trocado agora já vale aqui).
+ * Sem linhas nem cache → []. O modal (lib `findSpaceSiblings`) exclui o device aberto.
+ * @param {Array} rows - self.ctx.data
+ * @param {string} identifier
+ * @param {Object} aliasesByDomain - { energy: 'all3fs', ... } (ALLOWED_ALIASES_BY_DOMAIN)
+ * @returns {Array<{tbId, name, label, deviceProfile, domain, identifier, gcdrDeviceId}>}
+ */
+function _settingsFindDevicesByIdentifier(rows, identifier, aliasesByDomain) {
+  const wanted = String(identifier ?? '')
+    .trim()
+    .toLowerCase();
+  if (!wanted) return [];
+  const domainByAlias = {};
+  for (const [domain, alias] of Object.entries(aliasesByDomain || {})) {
+    domainByAlias[String(alias).toLowerCase()] = domain;
+  }
+
+  const byId = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const ds = row?.datasource;
+    const tbId = ds?.entityId?.id || ds?.entityId;
+    if (!tbId || typeof tbId !== 'string') continue;
+    if (ds.entityType && ds.entityType !== 'DEVICE') continue;
+    let entry = byId.get(tbId);
+    if (!entry) {
+      const alias = String(ds.aliasName || ds.name || '').toLowerCase();
+      entry = {
+        tbId,
+        name: ds.entityName || '',
+        label: ds.entityLabel || ds.entityName || '',
+        domain: domainByAlias[alias] || null,
+      };
+      byId.set(tbId, entry);
+    }
+    const key = String(row?.dataKey?.name || '').toLowerCase();
+    const val = row?.data?.[0]?.[1] ?? null;
+    if (key === 'identifier') entry.identifier = val;
+    else if (key === 'deviceprofile') entry.deviceProfile = val;
+    else if (key === 'gcdrdeviceid') entry.gcdrDeviceId = val;
+    else if (key === 'label' && val && String(val).trim() !== '') entry.label = val;
+  }
+
+  // Complemento: alias sem o dataKey `identifier` → item já hidratado
+  for (const domain of SETTINGS_LIVE_DOMAINS) {
+    const cached = window.MyIOOrchestratorData?.[domain];
+    const list = cached?.allItems || cached?.items;
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const tbId = _settingsItemKey(item);
+      if (!tbId) continue;
+      const entry = byId.get(tbId) || { tbId, name: item.entityName || item.name || '', label: '', domain };
+      if (entry.identifier === undefined || entry.identifier === null || entry.identifier === '') {
+        entry.identifier = item.identifier;
+      }
+      if (!entry.deviceProfile) entry.deviceProfile = item.deviceProfile;
+      if (!entry.gcdrDeviceId) entry.gcdrDeviceId = item.gcdrDeviceId;
+      if (!entry.label) entry.label = item.label || item.entityLabel || '';
+      if (!entry.domain) entry.domain = domain;
+      byId.set(tbId, entry);
+    }
+  }
+
+  // Overlay de settings (troca de LUC/etiqueta ainda não ecoada pelo TB)
+  const overrides = _settingsCustomerOverrides(_settingsCurrentCustomer(), false);
+  const out = [];
+  for (const entry of byId.values()) {
+    const ov = overrides?.get(entry.tbId);
+    if (ov?.get(SETTINGS_TOMBSTONE)?.reason === 'owner') continue; // saiu deste dashboard (fatia B)
+    const current = ov?.get('identifier') ? ov.get('identifier').value : entry.identifier;
+    if (
+      String(current ?? '')
+        .trim()
+        .toLowerCase() !== wanted
+    )
+      continue;
+    const deviceProfile = ov?.get('deviceProfile') ? ov.get('deviceProfile').value : entry.deviceProfile;
+    out.push({
+      tbId: entry.tbId,
+      name: entry.name || '',
+      label: (ov?.get('label') ? ov.get('label').value : entry.label) || entry.name || '',
+      deviceProfile: deviceProfile || null,
+      domain: ov?.get(SETTINGS_MOVE)?.to || entry.domain || _settingsProfileDomain(deviceProfile) || null,
+      identifier: current,
+      gcdrDeviceId: (ov?.get('gcdrDeviceId') ? ov.get('gcdrDeviceId').value : entry.gcdrDeviceId) || null,
+    });
+  }
+  return out;
+}
+
+/**
+ * RFC-0243 fatia C (AC-14) — `MyIOOrchestrator.getObservedDeviceProfiles(domain)`.
+ * Valores de `deviceProfile` em uso NESTE painel, para as sugestões do combobox do Settings
+ * (lib `getDeviceProfileSuggestions`). Mesma fonte de `findDevicesByIdentifier`: as linhas cruas
+ * do `ctx.data` (todos os aliases) + os itens já hidratados; o overlay de settings vence (perfil
+ * trocado agora, device movido de domínio, owner removido). Domínio do device: movimento do
+ * overlay → alias → regra única `_settingsProfileDomain`. Sem `domain` → todos os domínios.
+ * Sem linhas nem cache → []. Lib antiga simplesmente não chama.
+ * @param {Array} rows - self.ctx.data
+ * @param {string} [domain] - 'energy' | 'water' | 'temperature'
+ * @param {Object} aliasesByDomain - ALLOWED_ALIASES_BY_DOMAIN
+ * @returns {Array<{profile: string, count: number}>} mais usados primeiro
+ */
+function _settingsObservedDeviceProfiles(rows, domain, aliasesByDomain) {
+  const domainByAlias = {};
+  for (const [dom, alias] of Object.entries(aliasesByDomain || {})) {
+    domainByAlias[String(alias).toLowerCase()] = dom;
+  }
+
+  const byId = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const ds = row?.datasource;
+    const tbId = ds?.entityId?.id || ds?.entityId;
+    if (!tbId || typeof tbId !== 'string') continue;
+    if (ds.entityType && ds.entityType !== 'DEVICE') continue;
+    let entry = byId.get(tbId);
+    if (!entry) {
+      entry = { domain: domainByAlias[String(ds.aliasName || ds.name || '').toLowerCase()] || null };
+      byId.set(tbId, entry);
+    }
+    if (String(row?.dataKey?.name || '').toLowerCase() === 'deviceprofile') {
+      entry.deviceProfile = row?.data?.[0]?.[1] ?? null;
+    }
+  }
+  for (const dom of SETTINGS_LIVE_DOMAINS) {
+    const cached = window.MyIOOrchestratorData?.[dom];
+    const list = cached?.allItems || cached?.items;
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const tbId = _settingsItemKey(item);
+      if (!tbId) continue;
+      const entry = byId.get(tbId) || { domain: dom };
+      if (!entry.deviceProfile) entry.deviceProfile = item.deviceProfile;
+      if (!entry.domain) entry.domain = dom;
+      byId.set(tbId, entry);
+    }
+  }
+
+  const overrides = _settingsCustomerOverrides(_settingsCurrentCustomer(), false);
+  const counts = new Map();
+  for (const [tbId, entry] of byId) {
+    const ov = overrides?.get(tbId);
+    if (ov?.get(SETTINGS_TOMBSTONE)?.reason === 'owner') continue; // saiu deste dashboard
+    const profile = String((ov?.get('deviceProfile') ? ov.get('deviceProfile').value : entry.deviceProfile) ?? '').trim();
+    if (!profile) continue;
+    const dom = ov?.get(SETTINGS_MOVE)?.to || entry.domain || _settingsProfileDomain(profile) || null;
+    if (domain && dom !== domain) continue;
+    const key = profile.toUpperCase();
+    const hit = counts.get(key);
+    if (hit) hit.count += 1;
+    else counts.set(key, { profile, count: 1 });
+  }
+  return Array.from(counts.values()).sort((a, b) => b.count - a.count || a.profile.localeCompare(b.profile));
+}
+
+/** O orquestrador liga a publicação (reemitLoadedDomains / hydrateDomain / requestSummary). */
+function _settingsLiveBind(hooks) {
+  _settingsLive.hooks = hooks || null;
+}
+
+// Módulo (antes de qualquer await do onInit — CLAUDE.md padrão 1)
+_settingsLiveRegister();
+// ── fim RFC-0243 ──────────────────────────────────────────────────────────────────
 
 let SHORT_DELAY_IN_MINS_TO_BYPASS_OFFLINE_STATUS = 60; // overridden in onInit from settingsSchema
 // ========== ORCHESTRATOR SINGLETON ==========
@@ -8615,6 +10141,36 @@ const MyIOOrchestrator = (() => {
   }
 
   /**
+   * RFC-0078 + RFC-0243 §3.4 — refina o status de conectividade de um device de ENERGIA pelas
+   * faixas de potência instantânea. Só um `power_on` com leitura (`consumption` definido) é
+   * refinado; limites do device (deviceMapInstaneousPower, TIER 0) vencem os do customer
+   * (MyIOUtils.mapInstantaneousPower, TIER 2). Usado na primeira carga (createOrchestratorItem)
+   * e no RESTATUS do Settings — sempre a partir do status BASE, para um card em alerta pelos
+   * limites antigos poder voltar a normal com a mesma leitura.
+   * @param {string} baseStatus - status de conectividade (convertConnectionStatusToDeviceStatus)
+   * @param {{connectionStatus, consumption, telemetryTimestamp, deviceProfile, deviceMapInstaneousPower}} inputs
+   */
+  function _computeEnergyStatus(baseStatus, inputs = {}) {
+    if (baseStatus !== 'power_on' || inputs.consumption === undefined) return baseStatus;
+    const raw = inputs.deviceMapInstaneousPower;
+    const deviceMapLimits = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+    const customerLimits = window.MyIOUtils?.mapInstantaneousPower || null;
+    const limitsToUse = deviceMapLimits || customerLimits;
+    if (!limitsToUse) return baseStatus;
+    // deviceType em desuso — a chave do mapInstantaneousPower é o profile
+    const ranges = extractLimitsFromJSON(limitsToUse, inputs.deviceProfile || '3F_MEDIDOR', 'consumption');
+    if (!ranges || typeof window.MyIOLibrary?.calculateDeviceStatusWithRanges !== 'function') return baseStatus;
+    const delayMins = window.MyIOUtils?.getDelayTimeConnectionInMins?.(inputs.deviceProfile || '') ?? 1440;
+    return window.MyIOLibrary.calculateDeviceStatusWithRanges({
+      connectionStatus: inputs.connectionStatus,
+      lastConsumptionValue: inputs.consumption,
+      ranges: ranges,
+      telemetryTimestamp: inputs.telemetryTimestamp,
+      delayTimeConnectionInMins: delayMins,
+    });
+  }
+
+  /**
    * RFC-0111: Factory function to create orchestrator items with centralized deviceStatus logic
    *
    * This function creates a standardized item object with:
@@ -8634,14 +10190,12 @@ const MyIOOrchestrator = (() => {
 
     // RFC-0110 v5: Determine domain and telemetry timestamp for device status calculation
     // deviceType em desuso (2026-07-14) — domínio sai SÓ do deviceProfile
-    const effectiveDeviceType = (meta.deviceProfile || '').toLowerCase();
-    const isWaterDevice =
-      effectiveDeviceType.includes('hidrometro') ||
-      effectiveDeviceType.includes('water') ||
-      effectiveDeviceType.includes('tank');
-    const isTempDevice =
-      effectiveDeviceType.includes('termostato') || effectiveDeviceType.includes('temperature');
-    const domain = isWaterDevice ? 'water' : isTempDevice ? 'temperature' : 'energy';
+    // RFC-0243 fatia B: regra ÚNICA de domínio (lib settingsProfileDomain, a mesma do modal).
+    // Reservatórios (CISTERNA / CISTERNA_ENTRADA / CAIXA_DAGUA) são água: o status usa
+    // waterLevelTs/waterPercentageTs; BOMBA_CISTERNA / BOMBA_POCO são bombas (energia).
+    const domain = _settingsProfileDomain(meta.deviceProfile) || 'energy';
+    const isWaterDevice = domain === 'water';
+    const isTempDevice = domain === 'temperature';
     // RFC-0188: Prefer lastTelemetryTs from Data Apps API (ingestion backend) over TB broker timestamps.
     // Priority: apiRow.lastTelemetryTs (direct, water/energy) → overrides.lastTelemetryTs (temperature RFC-0189) → meta timestamps
     const apiRowLastTs = apiRow?.lastTelemetryTs ? new Date(apiRow.lastTelemetryTs).getTime() : null;
@@ -8682,34 +10236,22 @@ const MyIOOrchestrator = (() => {
       );
     }
 
-    // RFC-0078: For energy devices with 'power_on' status, refine using power ranges
+    // RFC-0078: For energy devices with 'power_on' status, refine using power ranges.
+    // RFC-0243 §3.4: a sequência mora em _computeEnergyStatus; o status BASE e as entradas
+    // ficam no item para o RESTATUS (limites/perfil novos) partir do status base.
     const isEnergyDevice = domain === 'energy';
-    if (isEnergyDevice && deviceStatus === 'power_on' && meta.consumption !== undefined) {
-      // Use device-level limits (TIER 0) first, then customer-level (TIER 2)
-      const deviceMapLimits = meta.deviceMapInstaneousPower
-        ? typeof meta.deviceMapInstaneousPower === 'string'
-          ? JSON.parse(meta.deviceMapInstaneousPower)
-          : meta.deviceMapInstaneousPower
-        : null;
-      const customerLimits = window.MyIOUtils?.mapInstantaneousPower || null;
-      const limitsToUse = deviceMapLimits || customerLimits;
-
-      if (limitsToUse) {
-        // deviceType em desuso — a chave do mapInstantaneousPower é o profile
-        const profileForRanges = meta.deviceProfile || '3F_MEDIDOR';
-        const ranges = extractLimitsFromJSON(limitsToUse, profileForRanges, 'consumption');
-
-        if (ranges && typeof window.MyIOLibrary?.calculateDeviceStatusWithRanges === 'function') {
-          const delayMins = window.MyIOUtils?.getDelayTimeConnectionInMins?.(deviceProfile) ?? 1440;
-          deviceStatus = window.MyIOLibrary.calculateDeviceStatusWithRanges({
-            connectionStatus: meta.connectionStatus,
-            lastConsumptionValue: meta.consumption,
-            ranges: ranges,
-            telemetryTimestamp: telemetryTimestamp,
-            delayTimeConnectionInMins: delayMins,
-          });
-        }
-      }
+    const baseConnectivityStatus = deviceStatus;
+    const statusInputs = {
+      connectionStatus: meta.connectionStatus,
+      consumption: meta.consumption,
+      telemetryTimestamp: telemetryTimestamp,
+    };
+    if (isEnergyDevice) {
+      deviceStatus = _computeEnergyStatus(baseConnectivityStatus, {
+        ...statusInputs,
+        deviceProfile: meta.deviceProfile,
+        deviceMapInstaneousPower: meta.deviceMapInstaneousPower,
+      });
     }
 
     // DEBUG: Forced tracking for specific device
@@ -8762,6 +10304,9 @@ const MyIOOrchestrator = (() => {
       // Status (RFC-0109 + RFC-0110)
       deviceStatus: deviceStatus,
       connectionStatus: meta.connectionStatus || 'unknown',
+      // RFC-0243 §3.4: entradas do RESTATUS (status antes das faixas de potência)
+      _baseConnectivityStatus: baseConnectivityStatus,
+      _statusInputs: statusInputs,
 
       // Central/gateway info
       centralId: meta.centralId || apiRow?.centralId || null,
@@ -10372,6 +11917,10 @@ const MyIOOrchestrator = (() => {
       return inFlight.get(key);
     }
 
+    // RFC-0243: contexto/revisão do overlay do Settings no início da run — a resposta
+    // (skeleton e final) é reconciliada com o que foi salvo enquanto ela voava.
+    const settingsCtx = _settingsCaptureContext();
+
     // Busy global só se nada aparecer em BUSY_GRACE_MS; os cards provisórios (cadastro + spinner
     // por card) e o resultado final o cancelam/fecham.
     let busyTimer = null;
@@ -10405,7 +11954,7 @@ const MyIOOrchestrator = (() => {
       : (items) => {
           if (hydrateLatestKey.get(domain) !== key) return;
           skeletonItems = items;
-          emitProvide(domain, `${key}:loading`, items);
+          emitProvide(domain, `${key}:loading`, items, { settingsCtx });
           stopBusy(true);
           releaseContractBusy();
           openLoadingToast(domain);
@@ -10430,7 +11979,7 @@ const MyIOOrchestrator = (() => {
         emitHydrated(domain, key, items.length);
 
         // Emit data to widgets
-        emitProvide(domain, key, items);
+        emitProvide(domain, key, items, { settingsCtx });
         LogHelper.log(`[Orchestrator] 📡 Emitted provide-data for ${domain} with ${items.length} items`);
         if (items.length > 0) markDomainBuilt(domain, period);
 
@@ -10452,7 +12001,8 @@ const MyIOOrchestrator = (() => {
             emitProvide(
               domain,
               `${key}:failed`,
-              skeletonItems.map((it) => ({ ...it, _loading: false }))
+              skeletonItems.map((it) => ({ ...it, _loading: false })),
+              { settingsCtx }
             );
             toast('error', `Não foi possível carregar os dados de ${DOMAIN_LABEL[domain]}.`, 5000);
           }
@@ -10511,14 +12061,25 @@ const MyIOOrchestrator = (() => {
   }
 
   // Emit data to widgets
-  function emitProvide(domain, pKey, items) {
+  // opts.settingsCtx: contexto capturado no início da hidratação (resposta autoritativa — RFC-0243)
+  // opts.allowEmpty: domínio JÁ carregado que ficou vazio é publicado (RFC-0243 §3.3)
+  function emitProvide(domain, pKey, items, opts = {}) {
     // Avaliação destruída (onDestroy) com requisição ainda em voo: descarta, não regrava o STATE
     if (_mainViewLifetime.signal.aborted) return;
     const now = Date.now();
     const key = `${domain}_${pKey}`;
 
-    // Don't emit empty arrays
-    if (!items || items.length === 0) {
+    // RFC-0243: fronteira de publicação — overlay do Settings sobre toda lista emitida
+    // (skeleton, cache e resposta final); resposta de outro contexto é descartada.
+    const reconciled = _applySettingsOverrides(domain, items, opts.settingsCtx);
+    if (reconciled === null) {
+      LogHelper.warn(`[Orchestrator] ⏭️ RFC-0243: resposta obsoleta de ${domain} (contexto mudou) — não emitida`);
+      return;
+    }
+    items = reconciled;
+
+    // Don't emit empty arrays — exceto "carregado e agora vazio" (RFC-0243)
+    if (!items || (items.length === 0 && !opts.allowEmpty)) {
       LogHelper.warn(`[Orchestrator] ⚠️ Skipping emitProvide for ${domain} - no items to emit`);
       return;
     }
@@ -10609,14 +12170,17 @@ const MyIOOrchestrator = (() => {
   // (mesmo truque do `myio:device-exclusion-updated`: fura o dedup de 100ms e os guards
   // de periodKey do TELEMETRY / TELEMETRY_INFO). Com `customerId`, só o cache desse
   // customer (periodKey = "customerTB_ID:domain:…") — nunca republica outro shopping.
-  function reemitLoadedDomains(domains, customerId) {
+  // opts.allowEmpty (RFC-0243): um domínio JÁ carregado cujo allItems ficou vazio é publicado
+  // vazio (grupos/totais zeram); sem cache ("ainda sem dados") continua pulando.
+  function reemitLoadedDomains(domains, customerId, opts = {}) {
     domains.forEach((domain) => {
       const cached = window.MyIOOrchestratorData?.[domain];
       const source = cached?.allItems || cached?.items;
-      if (!source || source.length === 0) return;
+      if (!source) return;
+      if (source.length === 0 && !(opts.allowEmpty && Array.isArray(cached.allItems))) return;
       const baseKey = String(cached.periodKey || '').split('_recalc_')[0];
       if (customerId && baseKey.split(':')[0] !== String(customerId)) return;
-      emitProvide(domain, `${baseKey}_recalc_${Date.now()}`, source);
+      emitProvide(domain, `${baseKey}_recalc_${Date.now()}`, source, { allowEmpty: !!opts.allowEmpty });
     });
   }
 
@@ -11043,49 +12607,80 @@ const MyIOOrchestrator = (() => {
     }
   });
 
-  // Fired by ExclusionGroupsTab after saving per-device exclude_groups_totals to TB SERVER_SCOPE.
-  // Updates the in-memory cache immediately so the dashboard reflects the change without waiting
-  // for the next TB onDataUpdated push.
-  _onWindow('myio:device-exclusion-updated', (ev) => {
-    if (!ev.detail) return; // guard against malformed CustomEvent
-    const { deviceId, exclude_groups_totals } = ev.detail;
-    LogHelper.log(`[MAIN_VIEW] Configuração de exclusão atualizada para o device ${deviceId}.`);
-
-    const cachedEnergy = window.MyIOOrchestratorData?.energy;
-
-    if (cachedEnergy && (cachedEnergy.allItems || cachedEnergy.items || []).length > 0) {
-      // Energy items use item.id = TB entityId (UUID). item.tbId is only present on water items.
-      const itemToUpdate = (cachedEnergy.allItems || cachedEnergy.items).find((i) => i.id === deviceId);
-
-      if (itemToUpdate) {
-        // Patch the cached item so getValorEfetivo picks up the new rule immediately.
-        itemToUpdate.excludeGroupsTotals = exclude_groups_totals;
-        LogHelper.log(
-          `[MAIN_VIEW] Item ${itemToUpdate.label} atualizado no cache. Forçando re-renderização...`
-        );
-
-        // Re-emit with a fresh periodKey to bypass the 100ms duplicate-emission guard in
-        // emitProvide. The _recalc_ suffix is stripped on the next real onDataUpdated so
-        // the key never accumulates across multiple saves.
-        // NOTE: cachedEnergy.periodKey is mutated here intentionally; it will be overwritten
-        // with a clean key on the next TB data push.
-        const baseKey = cachedEnergy.periodKey.split('_recalc_')[0];
-        const novaChave = baseKey + '_recalc_' + Date.now();
-
-        cachedEnergy.periodKey = novaChave;
-
-        // Clear the emission lock for the new key (it doesn't exist yet, but be explicit).
-        delete OrchestratorState.lastEmission[`energy_${novaChave}`];
-
-        // allItems: re-emitir só o subconjunto do filtro "Status Disp." perderia os demais
-        emitProvide('energy', novaChave, cachedEnergy.allItems || cachedEnergy.items);
-      } else if (currentPeriod) {
-        hydrateDomain('energy', currentPeriod, { force: true });
-      }
-    } else if (currentPeriod) {
-      hydrateDomain('energy', currentPeriod, { force: true });
-    }
+  // RFC-0243: `myio:device-exclusion-updated` (legado) e `myio:device-settings-changed` são
+  // ouvidos no bloco RFC-0243 (escopo de módulo, removíveis no onDestroy). O legado virou
+  // adaptador do handler novo: sem mutar o periodKey do cache, busca por tbId || id, só energia,
+  // aplicado uma vez mesmo quando os dois eventos chegam. Aqui só ligamos a publicação.
+  _settingsLiveBind({
+    reemit: (domains, customerId, opts) => reemitLoadedDomains(domains, customerId, opts),
+    hydrate: (domain) => {
+      if (!currentPeriod) return;
+      hydrateDomain(domain, currentPeriod, { force: true }).catch((err) =>
+        LogHelper.warn(`[Orchestrator] RFC-0243: hidratação de ${domain} falhou:`, err)
+      );
+    },
+    requestSummary: () => window.MyIOOrchestrator?.requestSummary?.(),
+    // Fatia B: RESTATUS a partir do status base; valor de um device movido (O-8b); período vigente
+    computeEnergyStatus: (baseStatus, inputs) => _computeEnergyStatus(baseStatus, inputs),
+    fetchDeviceValue: (domain, ingestionId) => _fetchSingleDeviceValue(domain, ingestionId),
+    periodSig: () => (currentPeriod ? periodSig(currentPeriod) : null),
   });
+
+  /**
+   * RFC-0243 fatia B (O-8b) — valor de UM device no domínio de destino de um MOVE-DOMAIN.
+   * Não há rota de um device na MAIN para energia/água, e hydrateDomain(force) não traz o device
+   * (admissão por alias, F0-12). A linha sai do /summary do cliente (em cache por período — em
+   * geral já pré-carregado) e, sem ele, do /devices/totals. Sem linha ou sem valor → value null
+   * ("sem leitura").
+   * @returns {Promise<{ value: number|null } | null>}
+   */
+  async function _fetchSingleDeviceValue(domain, ingestionId) {
+    if (!currentPeriod || !ingestionId || !DATA_DOMAINS.includes(domain)) return null;
+    const MyIO = window.MyIOLibrary;
+    const rowValue = (row) => {
+      if (!row) return null;
+      const v = domain === 'water' ? (row.total_value ?? row.total_volume ?? row.total_pulses) : row.total_value;
+      return v === null || v === undefined ? null : Number(v);
+    };
+    let summary = null;
+    try {
+      summary = await loadCustomerSummary(domain, currentPeriod);
+    } catch (err) {
+      LogHelper.warn(`[Orchestrator] RFC-0243: /summary ${domain} do device movido falhou:`, err?.message || err);
+    }
+    if (summary && Array.isArray(summary.devices)) {
+      const dev = summary.devices.find((d) => d && d.id === ingestionId);
+      if (!dev) return { value: null };
+      if (domain === 'temperature') {
+        const r = MyIO?.latestHourlyTemperature?.(dev, { offset: 0, validRange: { min: 15, max: 40 } });
+        return { value: r ? r.value : null };
+      }
+      if (typeof MyIO?.summaryDeviceToTotalsRow !== 'function') return { value: null };
+      return { value: rowValue(MyIO.summaryDeviceToTotalsRow(dev, MyIO.summaryLookbackFromIso?.(summary.period) ?? null)) };
+    }
+    if (domain === 'temperature') return { value: null };
+    const creds = window.MyIOOrchestrator?.getCredentials?.();
+    if (!MyIO?.buildMyioIngestionAuth || !creds?.CLIENT_ID || !creds?.CLIENT_SECRET || !creds?.CUSTOMER_ING_ID) {
+      return { value: null };
+    }
+    const token = await MyIO.buildMyioIngestionAuth({
+      dataApiHost: getDataApiHost(),
+      clientId: creds.CLIENT_ID,
+      clientSecret: creds.CLIENT_SECRET,
+    }).getToken();
+    const url = new URL(`${getDataApiHost()}/telemetry/customers/${creds.CUSTOMER_ING_ID}/${domain}/devices/totals`);
+    url.searchParams.set('startTime', currentPeriod.startISO);
+    url.searchParams.set('endTime', currentPeriod.endISO);
+    url.searchParams.set('deep', '1');
+    const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) emitTokenExpired();
+      throw new Error(`API error: ${res.status}`);
+    }
+    const json = await res.json();
+    const rows = Array.isArray(json) ? json : (json?.data ?? []);
+    return { value: rowValue(rows.find((r) => r && r.id === ingestionId)) };
+  }
 
   // Request-data listener with pending listeners support
   // RFC-0130: Enhanced with retry logic for resilient data loading
@@ -11253,6 +12848,27 @@ const MyIOOrchestrator = (() => {
     // water-only/temperature-only dashboards instead of hardcoding 'energy'.
     getFirstEnabledDomain: firstEnabledDomain,
     getCurrentPeriod: () => currentPeriod,
+    // RFC-0243 A2: sensores do espaço (mesmo LUC) deste painel — todas as linhas do
+    // datasource (todos os aliases), hidratados ou não. Usado pelo modal de Settings
+    // (lib `findSpaceSiblings`); lib antiga simplesmente não chama.
+    findDevicesByIdentifier: (identifier) => {
+      try {
+        return _settingsFindDevicesByIdentifier(self?.ctx?.data, identifier, ALLOWED_ALIASES_BY_DOMAIN);
+      } catch (err) {
+        LogHelper.warn('[Orchestrator] RFC-0243: findDevicesByIdentifier falhou:', err);
+        return [];
+      }
+    },
+    // RFC-0243 C: deviceProfiles em uso neste painel (sugestões do combobox do Settings,
+    // lib `getDeviceProfileSuggestions`); lib antiga simplesmente não chama.
+    getObservedDeviceProfiles: (domain) => {
+      try {
+        return _settingsObservedDeviceProfiles(self?.ctx?.data, domain, ALLOWED_ALIASES_BY_DOMAIN);
+      } catch (err) {
+        LogHelper.warn('[Orchestrator] RFC-0243: getObservedDeviceProfiles falhou:', err);
+        return [];
+      }
+    },
     getStats: () => ({
       totalRequests: metrics.totalRequests,
       inFlightCount: inFlight.size,
@@ -11359,12 +12975,15 @@ const MyIOOrchestrator = (() => {
       LogHelper.log('[Orchestrator] requestSummary called by ENERGY widget');
 
       const cachedData = window.MyIOOrchestratorData?.energy;
-      if (!cachedData || !cachedData.items || cachedData.items.length === 0) {
+      // RFC-0243 B: domínio carregado que ficou vazio (REMOVE / MOVE do último card) publica zeros
+      const loadedAndEmpty = !!cachedData && Array.isArray(cachedData.allItems) && Array.isArray(cachedData.items);
+      if (!cachedData || !cachedData.items || (cachedData.items.length === 0 && !loadedAndEmpty)) {
         LogHelper.warn('[Orchestrator] requestSummary: No energy data cached yet');
         return;
       }
 
-      const items = cachedData.items;
+      // RFC-0243 B: device movido ainda pendente / "sem leitura" fica fora dos totais
+      const items = cachedData.items.filter(_settingsCountsInTotals);
       let customerTotal = 0;
       let equipmentsTotal = 0;
       let lojasTotal = 0;

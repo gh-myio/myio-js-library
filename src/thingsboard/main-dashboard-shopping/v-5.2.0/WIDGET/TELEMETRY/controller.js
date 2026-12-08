@@ -2005,6 +2005,41 @@ let WIDGET_DOMAIN = 'energy'; // Will be set in onInit
 // Pattern: _deviceDataExport_{domain}_{group} (e.g. _deviceDataExport_energy_lojas)
 let _exportKey = '_deviceDataExport';
 
+// ===================== ED-1400: deep link do modal Configurações (#<domain>&settings&<tbId>)
+// tbId (minúsculo) → handleActionSettings do card renderizado (mesmo caminho do clique).
+// Repovoado a cada renderList: só cards JÁ carregados podem ser abertos pelo deep link.
+const _settingsOpenerByTbId = new Map();
+
+/** Aba do MENU em que este widget aparece (hash usa o domínio da aba, não o do widget) */
+function _deepLinkTabDomain() {
+  if (_isManualWidget()) return 'manual';
+  if (WIDGET_DOMAIN === 'tank') return 'water';
+  return WIDGET_DOMAIN;
+}
+
+function _writeDeepLinkHash(link) {
+  try {
+    window.MyIOUtils?.setDeepLinkHash?.(link);
+  } catch (e) {
+    LogHelper.warn('[TELEMETRY] ED-1400: falha ao gravar hash:', e);
+  }
+}
+
+/** myio:open-device-settings { domain, tbId } (MAIN_VIEW, deep link) → abre o card se for deste widget */
+function _onOpenDeviceSettings(ev) {
+  const detail = ev && ev.detail;
+  if (!detail || detail.handled || !detail.tbId) return;
+  if (detail.domain !== _deepLinkTabDomain()) return;
+  const open = _settingsOpenerByTbId.get(String(detail.tbId).toLowerCase());
+  if (typeof open !== 'function') return; // tbId desconhecido neste widget → nada
+  detail.handled = true; // síncrono: a MAIN encerra a pendência e as outras instâncias ignoram
+  LogHelper.log('[TELEMETRY] ED-1400: abrindo Configurações pelo deep link', detail.tbId);
+  Promise.resolve()
+    .then(() => open())
+    .catch((err) => LogHelper.warn('[TELEMETRY] ED-1400: deep link de Configurações falhou:', err));
+}
+window.addEventListener('myio:open-device-settings', _onOpenDeviceSettings);
+
 // RFC-0063: Classification mode configuration
 let USE_IDENTIFIER_CLASSIFICATION = false; // Flag to enable identifier-based classification
 let USE_HYBRID_CLASSIFICATION = false; // Flag to enable hybrid mode (identifier + labels)
@@ -2488,10 +2523,18 @@ function applyFilters(enriched, searchTerm, selectedIds, sortMode, alarmFilter) 
 function recomputePercentages(visible) {
   // ED-1354: poço na coluna Entrada mostra nível (M.C.A), não volume — fora da soma e do %
   // Retrolavagem (virtual = Entrada − Σ consumos): fora da soma; % = fração da Entrada
-  const groupSum = visible.reduce((acc, x) => acc + (x._isWell || x._isRetrolavagem ? 0 : x.value || 0), 0);
+  // RFC-0243 B: valor pendente / "sem leitura" (device movido) fica fora da soma e do %
+  const outOfTotals = (x) => x._isWell || x._isRetrolavagem || x.dataLoading || x.noReading;
+  const groupSum = visible.reduce((acc, x) => acc + (outOfTotals(x) ? 0 : x.value || 0), 0);
   const updated = visible.map((x) => ({
     ...x,
-    perc: x._isWell ? x.perc : groupSum > 0 ? (x.value / groupSum) * 100 : 0,
+    perc: x._isWell
+      ? x.perc
+      : x.dataLoading || x.noReading
+        ? 0
+        : groupSum > 0
+          ? (x.value / groupSum) * 100
+          : 0,
   }));
   return { visible: updated, groupSum };
 }
@@ -3137,6 +3180,93 @@ function renderHeader(count, groupSum, items) {
   _moneyHeaderTouched = !!moneyTotal;
 }
 
+// ── RFC-0243 §5 (O-7): scroll + destaque do card depois que o Settings fecha ──────
+// O modal dispara `myio:settings-modal-closed` { deviceId }. A instância que renderiza o card
+// rola até ele e o destaca por ~2 s. Se o card ainda não está aqui (a MAIN republica em 150 ms,
+// ou o device mudou de coluna/domínio), tenta de novo depois do PRÓXIMO render (até 5 s).
+// Único listener novo do TELEMETRY: removível no onDestroy e sem duplicar num remount.
+const TLM_SETTINGS_CLOSED_FALLBACK = 'myio:settings-modal-closed';
+const TLM_SETTINGS_FOCUS_TTL_MS = 5000;
+const TLM_SETTINGS_FOCUS_RETRY_MS = 300;
+const TLM_SETTINGS_HIGHLIGHT_MS = 2000;
+let _tlmSettingsFocus = null; // { deviceId, until }
+let _tlmSettingsClosedHandle = null; // { key, eventName, handler, timer }
+
+function _tlmSettingsHighlightStyle() {
+  if (document.getElementById('myio-settings-highlight-style')) return;
+  const style = document.createElement('style');
+  style.id = 'myio-settings-highlight-style';
+  style.textContent =
+    '.device-card-centered.myio-settings-highlight{outline:3px solid #7C3AED;outline-offset:2px;' +
+    'box-shadow:0 0 0 6px rgba(124,58,237,.25);transition:outline-color .3s,box-shadow .3s;}';
+  document.head.appendChild(style);
+}
+
+/** Rola até o card alvo e o destaca; true quando o card visível está nesta instância. */
+function _tlmSettingsFocusCard() {
+  const target = _tlmSettingsFocus;
+  if (!target) return false;
+  if (Date.now() > target.until) {
+    _tlmSettingsFocus = null;
+    return false;
+  }
+  const card = $list().find(`.device-card-centered[data-entity-id="${target.deviceId}"]`)[0];
+  if (!card || !(card.getClientRects && card.getClientRects().length > 0)) return false;
+  _tlmSettingsFocus = null;
+  try {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch {
+    /* navegador sem opções de scrollIntoView */
+  }
+  _tlmSettingsHighlightStyle();
+  card.classList.add('myio-settings-highlight');
+  setTimeout(() => card.classList.remove('myio-settings-highlight'), TLM_SETTINGS_HIGHLIGHT_MS);
+  return true;
+}
+
+function _tlmOnSettingsClosed(ev) {
+  const id = String(ev?.detail?.deviceId || '').replace(/"/g, '');
+  if (!id) return;
+  _tlmSettingsFocus = { deviceId: id, until: Date.now() + TLM_SETTINGS_FOCUS_TTL_MS };
+  // Salvou com o modal aberto: o render já aconteceu → tenta depois da janela da MAIN
+  const handle = _tlmSettingsClosedHandle;
+  if (handle) {
+    clearTimeout(handle.timer);
+    handle.timer = setTimeout(_tlmSettingsFocusCard, TLM_SETTINGS_FOCUS_RETRY_MS);
+  }
+}
+
+function _tlmSettingsClosedRegister() {
+  const key = String(self?.ctx?.widget?.id || self?.ctx?.widgetConfig?.id || 'telemetry');
+  const registry = (window.__myioTelemetrySettingsClosed = window.__myioTelemetrySettingsClosed || new Map());
+  const previous = registry.get(key); // remount sem onDestroy: solta o listener da avaliação anterior
+  if (previous) {
+    window.removeEventListener(previous.eventName, previous.handler);
+    clearTimeout(previous.timer);
+  }
+  const handle = {
+    key,
+    eventName: window.MyIOUtils?.SETTINGS_MODAL_CLOSED_EVENT || TLM_SETTINGS_CLOSED_FALLBACK,
+    handler: _tlmOnSettingsClosed,
+    timer: null,
+  };
+  window.addEventListener(handle.eventName, handle.handler);
+  registry.set(key, handle);
+  _tlmSettingsClosedHandle = handle;
+}
+
+function _tlmSettingsClosedDispose() {
+  const handle = _tlmSettingsClosedHandle;
+  if (!handle) return;
+  window.removeEventListener(handle.eventName, handle.handler);
+  clearTimeout(handle.timer);
+  const registry = window.__myioTelemetrySettingsClosed;
+  if (registry && registry.get(handle.key) === handle) registry.delete(handle.key);
+  _tlmSettingsClosedHandle = null;
+  _tlmSettingsFocus = null;
+}
+// ── fim RFC-0243 §5 ──────────────────────────────────────────────────────────────
+
 function renderList(visible) {
   const $ul = $list().empty();
   TLMDBG('renderList ENTER', {
@@ -3147,6 +3277,8 @@ function renderList(visible) {
   });
   // RFC-0152: Reset per-render device data export buffer
   window[_exportKey] = [];
+  // ED-1400: openers de Configurações do render atual
+  _settingsOpenerByTbId.clear();
 
   // Calculate average temperature for all temperature devices (for TempComparisonTooltip)
   // Only count active sensors, exclude offline devices
@@ -3161,7 +3293,14 @@ function renderList(visible) {
         item.deviceStatus === 'offline' ||
         item.deviceStatus === 'no_info';
       // Sem leitura recente não entra na média (não é 0 °C)
-      if (!isOffline && !item.temperatureNoRecentReading && item.value !== null && item.value !== undefined) {
+      if (
+        !isOffline &&
+        !item.temperatureNoRecentReading &&
+        !item.dataLoading && // RFC-0243 B: valor pendente não entra na média
+        !item.noReading &&
+        item.value !== null &&
+        item.value !== undefined
+      ) {
         totalTemp += Number(item.value || 0);
         tempDeviceCount++;
       }
@@ -3246,6 +3385,7 @@ function renderList(visible) {
       log_annotations: it.log_annotations || null,
       // Card desenhado antes da telemetria chegar (MAIN_VIEW): spinner no valor, status neutro
       dataLoading: !!it.dataLoading,
+      noReading: !!it.noReading, // RFC-0243 B (lib antiga ignora → mostra 0)
       // ED-1354: B1/B2/S (bombas BOMBA_POCO + solenoide) no card do poço
       equipmentIndicators: _equipmentIndicatorsOf(it),
     };
@@ -3288,6 +3428,7 @@ function renderList(visible) {
       LogHelper.warn('[TELEMETRY] MyIOAuth not initialized yet, skipping token cache');
     }
 
+    let _openSettingsForCard = null; // ED-1400: capturado do handleActionSettings abaixo
     const $card = MyIO.renderCardComponentV5({
       entityObject,
       useNewComponents: true, // Habilitar novos componentes
@@ -3914,6 +4055,10 @@ function renderList(visible) {
 
           if (!ingestionToken) throw new Error('No ingestion token');
 
+          // ED-1390 (RFC-0241 Part B): modo R$ → relatório todo em reais. Lido no clique;
+          // null fora do modo R$ ou enquanto a MAIN valora (aí o relatório abre físico).
+          const reportMoney = window.MyIOUtils?.getReportMoney?.(WIDGET_DOMAIN) || null;
+
           await MyIO.openDashboardPopupReport({
             ingestionId: it.ingestionId, // sempre ingestionId
             identifier: it.identifier,
@@ -3930,6 +4075,7 @@ function renderList(visible) {
               clientSecret: CLIENT_SECRET,
               ingestionToken,
             },
+            ...(reportMoney ? { money: reportMoney } : {}),
           });
         } catch (err) {
           LogHelper.warn('[DeviceCards] Report open blocked:', err?.message || err);
@@ -3939,7 +4085,7 @@ function renderList(visible) {
         }
       },
 
-      handleActionSettings: async () => {
+      handleActionSettings: (_openSettingsForCard = async () => {
         showBusy(null, 3000); // mensagem fixa
         // resolve TB id “fresh”
         let tbId = it.tbId;
@@ -3968,6 +4114,11 @@ function renderList(visible) {
         }
 
         const jwt = await getTbToken();
+
+        // ED-1400: modal aberto → #<aba>&settings&<tbId>; fechado/salvo → #<aba>
+        const _dlTab = _deepLinkTabDomain();
+        const _restoreTabHash = () => _writeDeepLinkHash({ domain: _dlTab });
+        _writeDeepLinkHash({ domain: _dlTab, action: 'settings', tbId });
 
         try {
           // RFC-0080 + RFC-0091: Get customerId from MAIN widget via window.MyIOUtils
@@ -4041,19 +4192,23 @@ function renderList(visible) {
             masterAdminPassword: masterAdminPassword || null,
             onSaved: (payload) => {
               LogHelper.log('[Settings Saved]', payload);
+              // salvar fecha o modal sem chamar onClose (SettingsController.handleSave)
+              _restoreTabHash();
               //hideBusy();
               // Mostra modal global de sucesso com contador e reload
               // showGlobalSuccessModal(6);
             },
             onClose: () => {
               $('.myio-device-settings-overlay').remove();
+              _restoreTabHash();
               hideBusy();
             },
           });
         } catch (e) {
+          _restoreTabHash();
           hideBusy();
         }
-      },
+      }),
 
       handleClickCard: () => {
         //LogHelper.log("Card clicado:", entityObject);
@@ -4066,6 +4221,9 @@ function renderList(visible) {
         LogHelper.log('[TELEMETRY] handleSelect called (no-op):', entityObj.labelOrName);
       },
     });
+
+    // ED-1400: deep link de Configurações só alcança cards renderizados
+    if (_openSettingsForCard && it.tbId) _settingsOpenerByTbId.set(String(it.tbId).toLowerCase(), _openSettingsForCard);
 
     // Append the returned element to wrapper
     if ($card && $card[0] && entityObject.log_annotations) {
@@ -4143,6 +4301,9 @@ function renderList(visible) {
     requested: Array.isArray(visible) ? visible.length : 0,
     $ulChildren: $ul && $ul.children ? $ul.children().length : '(n/a)',
   });
+
+  // RFC-0243 §5: card pedido pelo fechamento do Settings → scroll + destaque após este render
+  if (_tlmSettingsFocus) _tlmSettingsFocusCard();
 
   // RFC-0152: Log device export data if enabled via settings
   if (window.MyIOUtils?.enableDeviceDataExport && window[_exportKey].length > 0) {
@@ -4239,8 +4400,27 @@ function _isManualWidget() {
   return mapLabelWidgetToStateGroup(self.ctx?.settings?.labelWidget || '') === 'manual';
 }
 
-/** "+" nos widgets "…MANUAL": cadastro simples (etiqueta + identificador) no asset *_DEVICES_MANUAIS */
-function _openManualDeviceModal() {
+/**
+ * Profile pré-selecionado no "+" dos widgets normais: o mais comum entre os devices já listados
+ * neste widget (ex.: Lojas → 3F_MEDIDOR); sem itens → loja do domínio.
+ */
+function _defaultStandardProfile() {
+  const counts = {};
+  (STATE.itemsBase || []).forEach((i) => {
+    const p = String(i.deviceProfile || '').toUpperCase();
+    if (p && !p.endsWith('_MANUAL')) counts[p] = (counts[p] || 0) + 1;
+  });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top || (WIDGET_DOMAIN === 'water' ? 'HIDROMETRO' : '3F_MEDIDOR');
+}
+
+/**
+ * "+" nos widgets: mesmo fluxo simples (etiqueta + identificador → revisar → criar nos 4 sistemas).
+ * - widget "…MANUAL": device *_MANUAL no asset *_DEVICES_MANUAIS
+ * - widget normal (kind 'standard'): + select de Tipo; asset DevicesSemAsset<Customer>
+ * Com mais de uma central no customer, o modal pede a central.
+ */
+function _openManualDeviceModal(kind = 'manual') {
   const open = window.MyIOUtils?.openManualDeviceModal || window.MyIOLibrary?.openManualDeviceModal;
   if (typeof open !== 'function') {
     console.error('[TELEMETRY] openManualDeviceModal unavailable — update the MyIO library bundle');
@@ -4255,6 +4435,8 @@ function _openManualDeviceModal() {
   }
   open({
     domain: WIDGET_DOMAIN === 'water' ? 'water' : 'energy',
+    kind,
+    ...(kind === 'standard' ? { defaultDeviceProfile: _defaultStandardProfile() } : {}),
     customerId,
     token: () => getTbToken(),
     provisioner,
@@ -4304,9 +4486,14 @@ function _openTelemetryImportModal() {
   });
 }
 
-function _openPresetupModal() {
+function _openPresetupModal(ev) {
   if (_isManualWidget()) {
-    _openManualDeviceModal();
+    _openManualDeviceModal('manual');
+    return;
+  }
+  // Widget normal: mesmo fluxo simples do manual. Shift+clique mantém o Pre-Setup do gateway.
+  if (!ev?.shiftKey) {
+    _openManualDeviceModal('standard');
     return;
   }
   const lib = window.MyIOUtils;
@@ -4873,6 +5060,7 @@ function _fmtDeviceValue(value) {
 // Reorders the checklist .check-item nodes by STATE.sortMode.
 // Sorts by the raw numeric value (data-value) — never the formatted kWh/MWh string —
 // so mixed display units don't break the order. Moving existing nodes keeps checkboxes.
+// ED-1405: data-value is the modal's effective value (kWh/m³, or R$ when R$ mode has full coverage).
 function _sortChecklistDom($m) {
   const $cl = $m.find('#deviceChecklist');
   if (!$cl.length) return;
@@ -4921,19 +5109,26 @@ function _isTempOffline(it) {
 }
 
 // Builds the ColumnSummaryTooltip payload from the current STATE.itemsBase.
+// Chamado a cada hover (ColumnSummaryTooltip.attach) → segue o modo kWh/m³ ↔ R$ atual.
+// ED-1406: modo R$ com cobertura completa → valores, total e média em R$ ("Custo médio/total");
+// incompleta → físico + "Cobertura incompleta (n de m)" (moneyCoverage). Mesma base do ED-1405.
 function _buildColumnSummaryData() {
   const isTemp = WIDGET_DOMAIN === 'temperature';
-  const devices = (STATE.itemsBase || []).map((it) => ({
+  const list = STATE.itemsBase || [];
+  const base = isTemp ? null : _filterValueBase(list);
+  const devices = list.map((it) => ({
     name: it.label || it.identifier || it.id || 'Sem nome',
-    value: Number(it.value) || 0,
+    value: base ? base.valueOf(it) : Number(it.value) || 0,
     ...(isTemp ? { offline: _isTempOffline(it) } : {}),
   }));
   return {
     title: (self.ctx && self.ctx.settings && self.ctx.settings.labelWidget) || '',
     periodLabel: _buildPeriodLabel(),
-    unit: _getExportUnit(),
+    unit: base && base.money ? '' : _getExportUnit(),
     devices: devices,
-    formatValue: _fmtDeviceValue,
+    formatValue: base && base.money ? base.fmt : _fmtDeviceValue,
+    ...(base && base.money ? { measureLabel: 'Custo' } : {}),
+    ...(base && base.coverage ? { moneyCoverage: base.coverage } : {}),
     // Temperatura: "Temperatura média" + mín/máx dos online; sem total, pizza ou %
     ...(isTemp ? { mode: 'average', measureLabel: 'Temperatura' } : {}),
   };
@@ -4964,9 +5159,71 @@ function _fmtPct(value, total) {
   return p.toFixed(2).replace('.', ',') + '%';
 }
 
+// ED-1405: base ('money' | 'physical') da última abertura da modal de filtro — a Faixa
+// digitada numa base (kWh/m³) não pode ser aplicada na outra (R$).
+let _filterRangeBase = null;
+
+// ED-1405 (RFC-0241 Part B): base de valor da modal de filtro — lista (data-value, %,
+// ordenação, Faixa) e Resumo — e, desde o ED-1406, do tooltip (i) "Resumo — <coluna>".
+// R$ só com cobertura COMPLETA (mesma regra do total do grupo, renderHeader); incompleta →
+// físico + "Cobertura incompleta (n de m)"; valoração pendente ou modo físico → físico sem
+// marcador. Nunca uma média/participação em R$ parcial.
+function _filterValueBase(list) {
+  const moneyTotal = _isMoneyMode() ? window.MyIOUtils.formatMoneyTotal?.(list || [], WIDGET_DOMAIN) : null;
+  // Símbolo da lib pelo bridge da MAIN (LIB_SYMBOLS), não window.MyIOLibrary direto.
+  const fmtBRL = window.MyIOUtils.formatMoneyBRL;
+  if (moneyTotal?.complete && typeof fmtBRL !== 'function') {
+    console.error('[TELEMETRY] ED-1405: MyIOUtils.formatMoneyBRL indisponível — modal de filtro no físico');
+  }
+  const money = !!moneyTotal?.complete && typeof fmtBRL === 'function';
+  const valueOf = money
+    ? (it) => Number(window.MyIOUtils.getItemMoney(it, WIDGET_DOMAIN)?.amount) || 0
+    : (it) => Number(it.value) || 0;
+  return {
+    money,
+    marker: !money && moneyTotal ? moneyTotal.markerHTML || '' : '',
+    // ED-1406: o mesmo "n de m" para o tooltip (a lib monta o marcador)
+    coverage: !money && moneyTotal ? { covered: moneyTotal.covered, total: moneyTotal.total } : null,
+    valueOf,
+    total: money ? Number(moneyTotal.amount) || 0 : (list || []).reduce((s, it) => s + valueOf(it), 0),
+    // formatMoneyBRL recebe string decimal (arredonda half-up na exibição). 9 casas preservam o
+    // meio centavo exato (ex.: 12.345) e só divergem do amount exato (card / total do grupo,
+    // 12 casas) quando o valor está a ~1e-9 de uma fronteira de meio centavo.
+    fmt: money ? (n) => fmtBRL(Number(n).toFixed(9)) : _fmtDeviceValue,
+  };
+}
+
+// ED-1405: textos da modal de filtro que dependem da base (Faixa + opções de ordenação).
+function _filterValueLabels(base) {
+  if (WIDGET_DOMAIN === 'temperature') {
+    return {
+      unit: `(${_getExportUnit()})`,
+      rangeLabel: 'Faixa de Temperatura ',
+      sortDesc: 'Temperatura ↓',
+      sortAsc: 'Temperatura ↑',
+    };
+  }
+  if (base && base.money) {
+    return { unit: '(R$)', rangeLabel: 'Faixa de Custo ', sortDesc: 'Custo ↓', sortAsc: 'Custo ↑' };
+  }
+  return {
+    unit: `(${_getExportUnit()})`,
+    rangeLabel: 'Faixa de Consumo ',
+    sortDesc: 'Consumo ↓',
+    sortAsc: 'Consumo ↑',
+  };
+}
+
+// ED-1405: texto do valor de UM device na modal de filtro (lista e Resumo), sempre na base
+// da modal: R$ só com cobertura completa; senão o físico (nunca R$ misturado com kWh na lista).
+function _filterItemValueText(it, v, base) {
+  return base && base.money ? window.MyIOUtils.formatItemValue(it, WIDGET_DOMAIN) : _fmtDeviceValue(v);
+}
+
 // Renders the consumption summary card (3rd column): average, 3 highest,
 // 3 lowest and the 3 devices closest to the average.
-function _renderFilterStats($m, list) {
+// ED-1405: no modo R$ com cobertura completa tudo sai em R$ ("Resumo de Custo estimado").
+function _renderFilterStats($m, list, base) {
   const $card = $m.find('#filterStatsCard');
   if (!$card.length) return;
   if (!list || !list.length) {
@@ -4980,11 +5237,13 @@ function _renderFilterStats($m, list) {
     return;
   }
 
+  base = base || _filterValueBase(list);
   const items = list.map((it) => ({
     name: it.label || it.identifier || it.id || 'Sem nome',
-    v: Number(it.value) || 0,
+    v: base.valueOf(it),
+    it,
   }));
-  const total = items.reduce((s, x) => s + x.v, 0);
+  const total = base.total;
   const avg = items.length ? total / items.length : 0;
 
   const desc = [...items].sort((a, b) => b.v - a.v);
@@ -4994,20 +5253,23 @@ function _renderFilterStats($m, list) {
     .sort((a, b) => Math.abs(a.v - avg) - Math.abs(b.v - avg))
     .slice(0, 3);
 
+  // Mesmo texto da lista (_filterItemValueText: R$ do device só com a base em R$)
+  const fmtRow = (x) => _filterItemValueText(x.it, x.v, base);
   const row = (x) => {
     const color = x.v > 0 ? '#16a34a' : '#94a3b8';
     return `<div class="filter-stats-row">
       <span class="filter-stats-name" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</span>
-      <span class="filter-stats-val" style="color:${color};">${escapeHtml(_fmtDeviceValue(x.v))}</span>
+      <span class="filter-stats-val" style="color:${color};">${escapeHtml(fmtRow(x))}</span>
       <span class="filter-stats-pct">${_fmtPct(x.v, total)}</span>
     </div>`;
   };
+  const head = base.money ? 'Resumo de Custo estimado' : 'Resumo de Consumo';
 
   $card.html(`
-    <div class="filter-stats-head">📊 Resumo de Consumo</div>
+    <div class="filter-stats-head">📊 ${head}${base.marker}</div>
     <div class="filter-stats-avg">
       <span class="filter-stats-avg-label">Média (${items.length})</span>
-      <span class="filter-stats-avg-val">${escapeHtml(_fmtDeviceValue(avg))}</span>
+      <span class="filter-stats-avg-val">${escapeHtml(base.fmt(avg))}</span>
     </div>
     <div class="filter-stats-group">
       <span class="filter-stats-group-label">▲ 3 maiores</span>
@@ -5105,8 +5367,12 @@ function openFilterModal() {
 
   const selected = STATE.selectedIds;
   const frag = document.createDocumentFragment();
-  // Group total — used for each device's "% of total" (mirrors line ~2111)
-  const _totalValue = list.reduce((s, it) => s + (Number(it.value) || 0), 0);
+  // ED-1405: base de valor (kWh/m³, ou R$ com cobertura completa) — data-value, %, ordenação,
+  // Faixa e Resumo usam a mesma. _base.total = total do grupo para o "% of total".
+  const _base = _filterValueBase(list);
+  const _baseKey = _base.money ? 'money' : 'physical';
+  if (_filterRangeBase && _filterRangeBase !== _baseKey) $m.find('#consMin, #consMax').val('');
+  _filterRangeBase = _baseKey;
 
   for (const it of list) {
     const safeId =
@@ -5121,21 +5387,21 @@ function openFilterModal() {
     // Quick filters: tag the row with its quick-filter ids for sidebar filtering
     it._qfTags = _quickFilterTags(it);
     label.setAttribute('data-filter-tags', it._qfTags.join(' '));
-    const _v = Number(it.value) || 0;
+    const _v = _base.valueOf(it); // ED-1405: R$ no modo R$ completo, senão Number(it.value) || 0
     // Temperatura: sem "%" (participação não se aplica a média °C) e "sem leitura" ≠ 0 °C
     const _isTemp = WIDGET_DOMAIN === 'temperature';
     const _noRead = _isTemp && _isTempOffline(it);
     const _vColor = _noRead ? '#94a3b8' : _isTemp || _v > 0 ? '#16a34a' : '#94a3b8';
     label.setAttribute('data-value', String(_v));
+    // ED-1405: texto do valor na base da modal (R$ incompleto → físico, como data-value/%/Faixa)
+    const _vText = _noRead ? 'sem leitura' : escapeHtml(_filterItemValueText(it, _v, _base));
     label.innerHTML = `
       <input type="checkbox" id="chk-${safeId}" data-entity="${escapeHtml(it.id)}" ${
         checked ? 'checked' : ''
       }>
       <span class="check-item-name">${escapeHtml(it.label || it.identifier || it.id)}</span>
-      <span class="check-item-value" style="color:${_vColor};">${
-        _noRead ? 'sem leitura' : escapeHtml(_isMoneyMode() ? window.MyIOUtils.formatItemValue(it, WIDGET_DOMAIN) : _fmtDeviceValue(_v))
-      }</span>
-      ${_isTemp ? '' : `<span class="check-item-pct">${_fmtPct(_v, _totalValue)}</span>`}
+      <span class="check-item-value" style="color:${_vColor};">${_vText}</span>
+      ${_isTemp ? '' : `<span class="check-item-pct">${_fmtPct(_v, _base.total)}</span>`}
     `;
     frag.appendChild(label);
   }
@@ -5145,17 +5411,17 @@ function openFilterModal() {
   // Quick filters: build the quick-filter sidebar and apply current filter visibility
   _renderQuickFilterTabs($m, list);
   _applyChecklistVisibility($m);
-  _renderFilterStats($m, list);
+  _renderFilterStats($m, list, _base);
   $m.find('#sortModeSelect').val(STATE.sortMode || 'cons_desc');
   $m.find('#alarmFilterSelect').val(STATE.alarmFilter || 'ativado');
-  $m.find('#consRangeUnit').text(`(${_getExportUnit()})`);
-  // Temperatura: textos de "Consumo" viram "Temperatura"
-  const _isTempModal = WIDGET_DOMAIN === 'temperature';
-  $m.find('#sortModeSelect option[value="cons_desc"]').text(_isTempModal ? 'Temperatura ↓' : 'Consumo ↓');
-  $m.find('#sortModeSelect option[value="cons_asc"]').text(_isTempModal ? 'Temperatura ↑' : 'Consumo ↑');
+  // Temperatura: textos de "Consumo" viram "Temperatura"; ED-1405: modo R$ completo → "Custo" (R$)
+  const _lbl = _filterValueLabels(_base);
+  $m.find('#consRangeUnit').text(_lbl.unit);
+  $m.find('#sortModeSelect option[value="cons_desc"]').text(_lbl.sortDesc);
+  $m.find('#sortModeSelect option[value="cons_asc"]').text(_lbl.sortAsc);
   const $rangeLbl = $m.find('#consRangeUnit').parent();
   if ($rangeLbl.length && $rangeLbl[0].firstChild && $rangeLbl[0].firstChild.nodeType === 3) {
-    $rangeLbl[0].firstChild.nodeValue = _isTempModal ? 'Faixa de Temperatura ' : 'Faixa de Consumo ';
+    $rangeLbl[0].firstChild.nodeValue = _lbl.rangeLabel;
   }
 
   const $footer = $m.find('.shops-modal-footer');
@@ -6515,7 +6781,10 @@ function _emitVisibleTotals(visibleItems) {
     const widgetType = detectWidgetType();
     if (!widgetType || (widgetType !== 'lojas' && widgetType !== 'entrada')) return;
     const periodKey = buildPeriodKey();
-    const items = visibleItems || STATE.lastVisible || STATE.itemsEnriched;
+    // RFC-0243 B: device movido pendente / "sem leitura" fica fora do total e da contagem
+    const items = (visibleItems || STATE.lastVisible || STATE.itemsEnriched).filter(
+      (x) => !x.dataLoading && !x.noReading
+    );
     const totalKwh = items.reduce((sum, x) => sum + (x.value || 0), 0);
     const isFiltered = STATE.alarmFilter !== 'ativado';
     const payload = {
@@ -6656,11 +6925,15 @@ function _syncWidgetContainerHeight() {
 }
 
 self.onInit = async function () {
+  // ED-1400: idempotente (mesma referência) — cobre um onInit após onDestroy sem reavaliar o módulo
+  window.addEventListener('myio:open-device-settings', _onOpenDeviceSettings);
   TLMDBG('onInit START', {
     labelWidget: self.ctx?.settings?.labelWidget,
     DOMAIN: self.ctx?.settings?.DOMAIN,
     widgetId: self.ctx?.widget?.id,
   });
+  // RFC-0243 §5: antes de qualquer await (CLAUDE.md padrão 1)
+  _tlmSettingsClosedRegister();
   $(self.ctx.$container).css({
     height: '100%',
     overflow: 'hidden',
@@ -7159,6 +7432,7 @@ self.onInit = async function () {
                 gcdrAssetId: item.gcdrAssetId || null,
                 gcdrSyncAt: item.gcdrSyncAt || null,
                 dataLoading: !!item._loading,
+                noReading: !!item._settingsNoReading, // RFC-0243 B: movido sem série no domínio
               };
             });
 
@@ -7349,6 +7623,8 @@ self.onInit = async function () {
         gcdrSyncAt: item.gcdrSyncAt || null,
         // Telemetria ainda chegando (cards desenhados antes do /summary)
         dataLoading: !!item._loading,
+        // RFC-0243 B: device movido de domínio sem série no novo domínio → "Sem leitura"
+        noReading: !!item._settingsNoReading,
       };
     });
 
@@ -7488,8 +7764,12 @@ self.onInit = async function () {
     const btn = $root().find('#btnPresetup')[0];
     // Widget "…MANUAL": o "+" cria device manual e fica visível para todos os usuários
     if (btn) btn.style.display = isSuperAdmin || _isManualWidget() ? '' : 'none';
-    if (btn && _isManualWidget()) {
-      btn.title = WIDGET_DOMAIN === 'water' ? 'Novo hidrômetro manual' : 'Novo medidor de energia manual';
+    if (btn) {
+      btn.title = _isManualWidget()
+        ? WIDGET_DOMAIN === 'water'
+          ? 'Novo hidrômetro manual'
+          : 'Novo medidor de energia manual'
+        : `${WIDGET_DOMAIN === 'water' ? 'Novo hidrômetro' : 'Novo medidor de energia'} (Shift+clique: Pre-Setup)`;
       btn.setAttribute('aria-label', btn.title);
     }
     // "Importar dados" (planilha → Ingestion): só no widget de dispositivos manuais
@@ -7853,6 +8133,10 @@ self.onDestroy = function () {
   window.removeEventListener('myio:alarms-updated', refreshAlarmBadges);
   window.removeEventListener('myio:incidents-updated', refreshIncidentBadges);
   window.removeEventListener('myio:group-filter-changed', _groupFilterChangedHandler);
+  // ED-1400
+  window.removeEventListener('myio:open-device-settings', _onOpenDeviceSettings);
+  _settingsOpenerByTbId.clear();
+  _tlmSettingsClosedDispose(); // RFC-0243 §5
 
   // Cleanup TempSensorSummaryTooltip if attached
   if (_tempTooltipCleanup) {
