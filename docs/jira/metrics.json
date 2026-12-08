@@ -4,8 +4,8 @@
     "projectName": "Engineer Dashboard",
     "board": 166,
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-01",
-    "today": "2026-12-01",
+    "generatedAt": "2026-12-08",
+    "today": "2026-12-08",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian"
   },
   "rules": {
@@ -694,7 +694,7 @@
       "end": "2026-09-21",
       "complete": "",
       "state": "future",
-      "scope": 121,
+      "scope": 141,
       "done": 42,
       "burndown": [
         {
@@ -795,6 +795,11 @@
         {
           "date": "2026-12-01",
           "remaining": 79,
+          "ideal": 0
+        },
+        {
+          "date": "2026-12-08",
+          "remaining": 99,
           "ideal": 0
         }
       ],
@@ -3977,6 +3982,14 @@
       "type": "Tarefa",
       "priority": "Medium",
       "date": "2026-11-24"
+    },
+    {
+      "key": "ED-1470",
+      "summary": "Souza Aguiar · Gerador e Rede: correção do histórico de 18/11/2026 (partida G4 e falha Rede 1)",
+      "assignee": "Rodrigo Lago",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-12-07"
     }
   ]
 }

@@ -11,43 +11,43 @@
       "end": "2026-09-21",
       "state": "future"
     },
-    "generatedAt": "2026-12-01",
+    "generatedAt": "2026-12-08",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian",
     "scope": "Tickets em aberto (status != Concluído). Inclui Tarefa, Subtarefa e Bug. Exclui Épicos e História/Story."
   },
   "summary": {
-    "sprintOpen": 79,
-    "backlogOpen": 573,
-    "total": 652
+    "sprintOpen": 99,
+    "backlogOpen": 578,
+    "total": 677
   },
   "aggregates": {
     "sprint": {
       "byStatus": {
         "PENDENTE": 9,
         "EM REVISÃO": 5,
-        "Itens Novos": 61,
-        "Em Andamento": 4
+        "Itens Novos": 80,
+        "Em Andamento": 5
       },
       "byType": {
-        "Tarefa": 72,
+        "Tarefa": 92,
         "Bug": 7
       },
       "byPriority": {
-        "Medium": 56,
-        "Highest": 12,
+        "Medium": 72,
+        "Highest": 13,
         "Low": 2,
-        "High": 9
+        "High": 12
       },
       "byAssignee": {
         "Letícia Camargo": 7,
-        "Rodrigo Lago": 51,
-        "Victor Hugo da Silva": 19,
-        "Luiz Guilherme Martinho Sampaio Ito": 1,
+        "Rodrigo Lago": 67,
+        "Victor Hugo da Silva": 22,
+        "Luiz Guilherme Martinho Sampaio Ito": 2,
         "Leandro Gadioli Rodrigues": 1
       },
       "byGroup": {
-        "GCDR / Plataforma": 36,
-        "Relatórios / Dashboard": 25,
+        "GCDR / Plataforma": 50,
+        "Relatórios / Dashboard": 27,
         "Souza Aguiar": 2,
         "Shopping da Ilha / SDI": 2,
         "Campinas": 3,
@@ -55,30 +55,32 @@
         "Taboão": 4,
         "Ilha Plaza": 1,
         "Moxuara": 2,
-        "Melicidade": 1
+        "Melicidade": 1,
+        "Sá Cavalcante": 3,
+        "Obramax": 1
       }
     },
     "backlog": {
       "byStatus": {
-        "Itens Novos": 171,
+        "Itens Novos": 176,
         "EM REVISÃO": 9,
         "PENDENTE": 391,
         "Em Andamento": 2
       },
       "byType": {
-        "Tarefa": 444,
+        "Tarefa": 449,
         "Subtarefa": 87,
         "Bug": 42
       },
       "byPriority": {
         "High": 23,
-        "Medium": 532,
+        "Medium": 537,
         "Low": 11,
         "Lowest": 5,
         "Highest": 2
       },
       "byAssignee": {
-        "Rodrigo Lago": 109,
+        "Rodrigo Lago": 114,
         "Letícia Camargo": 29,
         "Luiz Guilherme Martinho Sampaio Ito": 385,
         "Leticia Saraiva": 5,
@@ -88,7 +90,7 @@
       "byGroup": {
         "Souza Aguiar": 3,
         "Relatórios / Dashboard": 7,
-        "GCDR / Plataforma": 113,
+        "GCDR / Plataforma": 115,
         "Raiz Educação": 2,
         "Central / Firmware / HW": 389,
         "Contagem": 2,
@@ -97,14 +99,16 @@
         "Mestre Álvaro": 2,
         "Rio Poty": 2,
         "Moxuara": 1,
-        "Campinas": 2,
+        "Campinas": 3,
         "BAS": 10,
         "West Plaza": 1,
         "Melicidade": 2,
         "Shopping da Ilha / SDI": 4,
         "TrensRJ": 2,
         "Taboão": 5,
-        "Praia da Costa": 2
+        "Praia da Costa": 2,
+        "Montserrat": 1,
+        "Mogi": 1
       }
     }
   },
@@ -755,7 +759,7 @@
       "cat": "new",
       "priority": "Medium",
       "assignee": "Victor Hugo da Silva",
-      "updated": "2026-11-25",
+      "updated": "2026-12-03",
       "group": "Relatórios / Dashboard",
       "kind": "theme"
     },
@@ -1135,6 +1139,266 @@
       "updated": "2026-12-01",
       "group": "GCDR / Plataforma",
       "kind": "theme"
+    },
+    {
+      "key": "ED-1447",
+      "summary": "ALARMS: categorias de OS + anotações system na aba Incidentes (RFC-0095)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1448",
+      "summary": "Sá Cavalcante - Permissão para usuários aprovarem e arquivarem anotações no painel",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "Sá Cavalcante",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1449",
+      "summary": "Incidentes: modal OS/Chamado mostra UUID do cliente + contador de subcategorias no picker",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1450",
+      "summary": "QR Checker → GCDR (RFC-0097): ensaio da migração em banco local — relatório final e reexecução pendentes",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1451",
+      "summary": "QR Checker → GCDR: definir o cliente da visita 146 \"Manutenção Entrada Geral AC + Climatização\"",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1452",
+      "summary": "QR Checker → GCDR (RFC-0097): executar a migração em produção (Dokploy)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "High",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1453",
+      "summary": "Dashboard Shopping v-5.2.0: Settings do device atualiza o dashboard na hora, orquestrado pela MAIN (RFC-0243, fatia A)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Victor Hugo da Silva",
+      "updated": "2026-12-03",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1454",
+      "summary": "Central Obramax Guadalupe: conferir versão do firmware (downgrade se preciso) e demonstrar a atualização de central pelo GCDR",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Em Andamento",
+      "cat": "indeterminate",
+      "priority": "Medium",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "updated": "2026-12-03",
+      "group": "Obramax",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1455",
+      "summary": "Nova produção do GCDR na AWS (ECS Fargate, ambiente prd, gcdr.prd.myio-bas.com) com IP fixo MYIO — registro do que foi feito e plano de corte do Dokploy",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1457",
+      "summary": "GCDR: anotação Sistema para troca de identifier (LUC) em POST /devices/:id/changes + batchId (RFC-0243)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Victor Hugo da Silva",
+      "updated": "2026-12-03",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1458",
+      "summary": "RFC-0098 Fase 1 (GCDR): regra INSIGHTS — migrations, API, bundle com assignments e tela de regra",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1459",
+      "summary": "RFC-0098 Fases 2–3 (Ingestion): insights-orchestrator governado pelas regras INSIGHTS do GCDR",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1460",
+      "summary": "RFC-0098 (Alarmes): INSIGHTS em NON_THRESHOLD, rótulos dos 5 INSIGHTS_* no painel e fechamento único dos ruleId sintéticos no corte",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1461",
+      "summary": "[BUG] Alarmes: no-consumption.evaluator não enxerga as regras NO_CONSUMPTION do bundle (lê rules[], GCDR manda noConsumptionRules[])",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1462",
+      "summary": "Dashboard Shopping v-5.2.0: troca de owner, status do card, troca de domínio e anotações ao vivo (RFC-0243, fatia B)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Victor Hugo da Silva",
+      "updated": "2026-12-03",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1464",
+      "summary": "ALARMS → ECS prd (desligar Dokploy)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Highest",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-03",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1466",
+      "summary": "GCDR: pré-requisitos, correções e melhorias para o SSO do Cloud (login único com conta MyIO)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "High",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-08",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1467",
+      "summary": "Migração Dokploy → ECS prd: corte GCDR + ALARMS, nomes públicos definitivos e desligamento do Dokploy",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "High",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-04",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1468",
+      "summary": "Sá Cavalcante: regras de potência geral (\"Consumo Geral Alto\" / \"SMA Estouro de Demanda\") inativadas e alarmes fechados — refazer em kWh",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-04",
+      "group": "Sá Cavalcante",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1469",
+      "summary": "Sá Cavalcante: padronização das regras de alarme (6 shoppings) + destinatários WhatsApp (grupos, consentimento, ativação)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-04",
+      "group": "Sá Cavalcante",
+      "kind": "unit"
     }
   ],
   "backlog": [
@@ -8570,7 +8834,7 @@
       "cat": "new",
       "priority": "High",
       "assignee": "Rodrigo Lago",
-      "updated": "2026-12-01",
+      "updated": "2026-12-07",
       "group": "Campinas",
       "kind": "unit"
     },
@@ -8584,6 +8848,71 @@
       "priority": "Medium",
       "assignee": "Rodrigo Lago",
       "updated": "2026-12-01",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1456",
+      "summary": "Ingestion: backfill por comportamento do 3F SCMS105 (Mont Serrat) nos buracos de 05 e 06/11/2026",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-02",
+      "group": "Montserrat",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1463",
+      "summary": "Campinas Shopping: GCDR tree reduced to the Subestação Principal central (presetup GCDR sync)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-03",
+      "group": "Campinas",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1465",
+      "summary": "Mogi - Ajustes de erros no Relatório Geral de Energia ocorridos na apresentação (Filtros & Ordenação e erro 401)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-03",
+      "group": "Mogi",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1471",
+      "summary": "GCDR: scopes das chaves de API dos dashboards (devices:write e annotations) — casos pendentes",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-07",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1472",
+      "summary": "GCDR: descontinuar o login por PIN de operador (/auth/operator-pin)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-08",
       "group": "GCDR / Plataforma",
       "kind": "theme"
     }

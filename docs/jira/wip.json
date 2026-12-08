@@ -2,7 +2,7 @@
   "meta": {
     "project": "ED",
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-01",
+    "generatedAt": "2026-12-08",
     "status": [
       "Em Andamento",
       "EM REVISÃO"
@@ -10,7 +10,7 @@
     "wipLimit": 1,
     "note": "WIP = tickets com status \"Em Andamento\" ou \"EM REVISÃO\". Acordo: 1 por pessoa (inclui \"Aguardando Demanda\" quando ocioso)."
   },
-  "total": 20,
+  "total": 21,
   "peopleOver": 3,
   "people": [
     {
@@ -89,13 +89,20 @@
     },
     {
       "name": "Luiz Guilherme Martinho Sampaio Ito",
-      "count": 5,
+      "count": 6,
       "over": true,
       "byStatus": {
-        "Em Andamento": 2,
+        "Em Andamento": 3,
         "EM REVISÃO": 3
       },
       "tickets": [
+        {
+          "key": "ED-1454",
+          "type": "Tarefa",
+          "status": "Em Andamento",
+          "summary": "Central Obramax Guadalupe: conferir versão do firmware (downgrade se preciso) e demonstrar a atualização de central pelo GCDR",
+          "updated": "2026-12-03"
+        },
         {
           "key": "ED-1131",
           "type": "Tarefa",
