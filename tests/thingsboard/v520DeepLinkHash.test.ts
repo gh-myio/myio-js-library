@@ -59,9 +59,13 @@ function loadMain(href: string) {
     'window',
     'LogHelper',
     'CustomEvent',
+    '_onWindow',
     `${extractMainDeepLinkBlock()}\nreturn { parseDeepLinkHash, buildDeepLinkHash, setDeepLinkHash, tryDispatchDeepLinkSettings };`
   );
-  const api = factory(win, LOG, CustomEvent);
+  // ED-1361: os listeners do bloco passam pelo _onWindow (tempo de vida da avaliação)
+  const onWindow = (type: string, handler: EventListener, options?: AddEventListenerOptions) =>
+    win.addEventListener(type, handler, options);
+  const api = factory(win, LOG, CustomEvent, onWindow);
   return { win, api };
 }
 
