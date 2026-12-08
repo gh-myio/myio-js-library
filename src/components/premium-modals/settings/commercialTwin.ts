@@ -8,7 +8,15 @@
  *    lhe falta com os valores do hidrômetro;
  *  - ao salvar (em qualquer um dos dois), os 4 campos são gravados em ambos.
  * Outros deviceProfiles não exibem a seção.
+ *
+ * RFC-0243 O-11 (união): no save, os dados comerciais vão para a UNIÃO de
+ *  (a) o(s) gêmeo(s) do ThingsBoard (`findCommercialTwins`, como sempre) e
+ *  (b) os irmãos do espaço NESTE painel (`findSpaceSiblings`, só perfis de loja),
+ * de-duplicada por TB id e sem o device aberto (`unionCommercialTargets` /
+ * `resolveCommercialTargets`).
  */
+
+import type { SpaceSibling } from './spaceSiblings';
 
 export const COMMERCIAL_KEYS = ['abl', 'contract', 'segment', 'activity'] as const;
 export type CommercialKey = (typeof COMMERCIAL_KEYS)[number];
@@ -157,4 +165,108 @@ export async function findCommercialTwins(params: FindCommercialTwinsParams): Pr
     }
   }
   return twins;
+}
+
+// ─── RFC-0243 O-11: união gêmeo do TB + irmãos do painel ─────────────────────
+
+/** De onde veio o alvo da sincronização comercial. */
+export type CommercialTargetSource = 'twin' | 'sibling' | 'both';
+
+/** Um device que recebe os dados comerciais no save. */
+export interface CommercialSyncTarget {
+  /** TB device UUID */
+  id: string;
+  /** Nome exibido nas mensagens ("label – name" ou o que existir). */
+  name: string;
+  source: CommercialTargetSource;
+  /** Valores comerciais conhecidos ANTES da gravação (só os do gêmeo do TB; irmão = {}). */
+  attrs: Partial<Record<CommercialKey, string>>;
+}
+
+function siblingDisplayName(s: SpaceSibling): string {
+  const label = String(s.label ?? '').trim();
+  const name = String(s.name ?? '').trim();
+  if (label && name && label !== name) return `${label} – ${name}`;
+  return label || name || s.tbId;
+}
+
+/**
+ * União (a) gêmeos do TB + (b) irmãos do espaço: de-duplicada por TB id, sem o device aberto.
+ * Dos irmãos entram só os sensores de loja (3F_MEDIDOR / HIDROMETRO, RFC-0243 §3.6) — um irmão
+ * sem `deviceProfile` conhecido não recebe ABL/contrato (o gêmeo do TB continua coberto por (a)).
+ * Ordem: gêmeos primeiro (como hoje), depois os irmãos novos.
+ */
+export function unionCommercialTargets(input: {
+  deviceId: string;
+  twins?: CommercialTwin[] | null;
+  siblings?: SpaceSibling[] | null;
+}): CommercialSyncTarget[] {
+  const self = String(input.deviceId || '');
+  const byId = new Map<string, CommercialSyncTarget>();
+  for (const t of input.twins || []) {
+    const id = String(t?.id || '').trim();
+    if (!id || id === self || byId.has(id)) continue;
+    byId.set(id, { id, name: t.label || t.name || id, source: 'twin', attrs: { ...(t.attrs || {}) } });
+  }
+  for (const s of input.siblings || []) {
+    const id = String(s?.tbId || '').trim();
+    if (!id || id === self) continue;
+    if (!isCommercialProfile(s.deviceProfile)) continue;
+    const existing = byId.get(id);
+    if (existing) {
+      if (existing.source === 'twin') existing.source = 'both';
+      continue;
+    }
+    byId.set(id, { id, name: siblingDisplayName(s), source: 'sibling', attrs: {} });
+  }
+  return Array.from(byId.values());
+}
+
+export interface ResolveCommercialTargetsResult {
+  targets: CommercialSyncTarget[];
+  /** Gêmeos do TB encontrados (para a herança ao abrir). */
+  twins: CommercialTwin[];
+  /** A busca no TB falhou — os irmãos (b) ainda entram. */
+  twinsFailed: boolean;
+  /** O resolver do painel falhou — os gêmeos (a) ainda entram. */
+  siblingsFailed: boolean;
+}
+
+/**
+ * Resolve (a) e (b) em paralelo; a falha de um lado não derruba o outro.
+ * `extraSiblings`: irmãos que acabaram de receber o LUC novo neste save ("atualizar todos") —
+ * o índice da MAIN só os enxerga no LUC novo depois do evento.
+ */
+export async function resolveCommercialTargets(input: {
+  deviceId: string;
+  findTwins: () => Promise<CommercialTwin[]>;
+  findSiblings: () => Promise<SpaceSibling[]>;
+  extraSiblings?: SpaceSibling[];
+}): Promise<ResolveCommercialTargetsResult> {
+  const [twinsRes, siblingsRes] = await Promise.allSettled([
+    Promise.resolve().then(() => input.findTwins()),
+    Promise.resolve().then(() => input.findSiblings()),
+  ]);
+  const twinsFailed = twinsRes.status === 'rejected';
+  const siblingsFailed = siblingsRes.status === 'rejected';
+  if (twinsFailed) {
+    console.warn(
+      '[SettingsModal] RFC-0243 O-11: busca do gêmeo no TB falhou — segue com os irmãos do painel:',
+      twinsRes.reason
+    );
+  }
+  if (siblingsFailed) {
+    console.warn(
+      '[SettingsModal] RFC-0243 O-11: irmãos do painel indisponíveis — segue com o gêmeo do TB:',
+      siblingsRes.reason
+    );
+  }
+  const twins = twinsRes.status === 'fulfilled' && Array.isArray(twinsRes.value) ? twinsRes.value : [];
+  const siblings = siblingsRes.status === 'fulfilled' && Array.isArray(siblingsRes.value) ? siblingsRes.value : [];
+  const targets = unionCommercialTargets({
+    deviceId: input.deviceId,
+    twins,
+    siblings: [...siblings, ...(input.extraSiblings || [])],
+  });
+  return { targets, twins, twinsFailed, siblingsFailed };
 }

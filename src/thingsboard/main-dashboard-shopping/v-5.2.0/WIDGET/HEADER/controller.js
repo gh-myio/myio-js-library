@@ -1243,6 +1243,14 @@ self.onInit = async function ({ strt: presetStart, end: presetEnd } = {}) {
       return _OFFLINE_TYPES.some((ex) => t.startsWith(ex)) || a.alarmType === 'connectivity';
     }
 
+    // Só alarmes de devices orquestrados pela MAIN_VIEW (mesma regra do widget ALARM):
+    // o GCDR devolve alarmes de TODOS os devices do customer (repetidores, MQTT Sync,
+    // devices removidos do dashboard…). Sem a função da MAIN → não filtra.
+    function _onlyOrchestrated(alarms) {
+      const fn = window.MyIOOrchestrator?.filterAlarmsToOrchestratedDevices;
+      return typeof fn === 'function' ? fn(alarms || []) : alarms || [];
+    }
+
     const AlarmNotificationTooltip = {
       containerId: 'myio-ant-tooltip',
       _hideTimer: null,
@@ -1300,13 +1308,13 @@ self.onInit = async function ({ strt: presetStart, end: presetEnd } = {}) {
 
         const _offlineFilter = (a) => showOffline || !_isOfflineAlarm(a);
 
-        const all = (adm ? adm.listAll() : []).filter(_offlineFilter);
-        const closed = (adm ? adm.listByStatus('CLOSED') : []).filter(_offlineFilter);
+        const all = _onlyOrchestrated(adm ? adm.listAll() : []).filter(_offlineFilter);
+        const closed = _onlyOrchestrated(adm ? adm.listByStatus('CLOSED') : []).filter(_offlineFilter);
 
         // "Ativos agora" = same source as the badge (customerAlarms = _prefetchCustomerAlarms result)
         // alarmDayMap only covers today's date range — would under-count older open alarms
         const customerAlarms = window.MyIOOrchestrator?.customerAlarms || [];
-        const active = (
+        const active = _onlyOrchestrated(
           customerAlarms.length > 0
             ? customerAlarms
             : adm
@@ -2591,7 +2599,8 @@ self.onInit = async function ({ strt: presetStart, end: presetEnd } = {}) {
     let _lastAlarmList = [];
     function _countVisible(alarms) {
       const showOffline = window.MyIOOrchestrator?.showOfflineAlarms === true;
-      return showOffline ? alarms.length : alarms.filter((a) => !_isOfflineAlarm(a)).length;
+      const mine = _onlyOrchestrated(alarms);
+      return showOffline ? mine.length : mine.filter((a) => !_isOfflineAlarm(a)).length;
     }
     function _updateAlarmNotifBadge(count) {
       const badge = document.getElementById('tbx-alarm-notif-badge');
@@ -2620,6 +2629,10 @@ self.onInit = async function ({ strt: presetStart, end: presetEnd } = {}) {
     });
     // Re-compute badge when offline toggle changes
     window.addEventListener('myio:offline-alarms-toggle', () => {
+      _updateAlarmNotifBadge(_countVisible(_lastAlarmList));
+    });
+    // Re-compute badge when the MAIN finishes indexing its devices (filtro de orquestrados)
+    window.addEventListener('myio:orchestrated-devices-updated', () => {
       _updateAlarmNotifBadge(_countVisible(_lastAlarmList));
     });
     // Seed badge if myio:alarms-updated already fired before this listener was registered

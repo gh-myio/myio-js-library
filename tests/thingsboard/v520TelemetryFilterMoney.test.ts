@@ -6,7 +6,7 @@
  * getItemMoney / formatMoneyTotal / formatItemValue extraídos do MAIN_VIEW, com o estado
  * da valoração stubado e os helpers reais da lib (sumItemMoney, formatBRL, …).
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { ColumnSummaryTooltip } from '../../src/utils/tooltips/ColumnSummaryTooltip';
 import { extractFunction, readControllerSource } from './helpers/extractControllerFunction';
 import {
@@ -39,6 +39,7 @@ const TLM_FUNCTIONS = [
   '_isTempOffline',
   '_filterValueBase',
   '_filterValueLabels',
+  '_filterItemValueText',
   '_renderFilterStats',
   '_renderTemperatureFilterStats',
   '_buildPeriodLabel',
@@ -70,7 +71,7 @@ function makeMainMoney(win: any, mode: string, byKey: Map<string, Money> | null)
   );
 }
 
-function makeTelemetry(opts: {
+type TelemetryOpts = {
   domain: Domain;
   mode: 'money' | 'physical';
   money?: Record<string, Money>;
@@ -78,7 +79,12 @@ function makeTelemetry(opts: {
   ready?: boolean;
   /** STATE.itemsBase (tooltip da coluna) */
   items?: unknown[];
-}) {
+  /** ajusta o window do widget depois de montado (ex.: bridge sem um símbolo) */
+  tweakWin?: (win: any) => void;
+};
+
+/** window do widget: lib real + MAIN real (valoração stubada em byKey). */
+function makeWin(opts: TelemetryOpts) {
   const win: any = {
     MyIOLibrary: { sumItemMoney, formatMoneyBRL: formatBRL, buildMoneyCoverageMarkerHTML, formatItemMoney },
     MyIOUtils: {
@@ -88,20 +94,92 @@ function makeTelemetry(opts: {
       formatTemperatureWithSettings: fmtC,
     },
   };
+  // Bridge da MAIN (defineLibBridge / LIB_SYMBOLS): símbolo da lib lido ao vivo via MyIOUtils
+  Object.defineProperty(win.MyIOUtils, 'formatMoneyBRL', {
+    configurable: true,
+    get: () => win.MyIOLibrary?.formatMoneyBRL,
+  });
   const byKey = opts.ready === false ? null : new Map(Object.entries(opts.money || {}));
   Object.assign(win.MyIOUtils, makeMainMoney(win, opts.mode, byKey));
+  opts.tweakWin?.(win);
+  return win;
+}
+
+/** Avalia funções reais do TELEMETRY; `params` resolve os globais do widget que elas usam. */
+function sandbox(
+  opts: TelemetryOpts,
+  names: string[],
+  params: Record<string, unknown> = {},
+  prelude = ''
+): Record<string, (...a: any[]) => any> {
   const body =
-    TLM_FUNCTIONS.map((n) => extractFunction(TLM_SRC, n)).join('\n') +
-    `\nreturn { ${TLM_FUNCTIONS.join(', ')} };`;
-  const STATE = { itemsBase: opts.items || [] };
+    prelude + names.map((n) => extractFunction(TLM_SRC, n)).join('\n') + `\nreturn { ${names.join(', ')} };`;
+  // STATE.itemsBase (tooltip da coluna, #180) e self.ctx; `params` sobrescreve
+  const allParams: Record<string, unknown> = { STATE: { itemsBase: opts.items || [] }, self: SELF, ...params };
   // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
-  return new Function('window', 'WIDGET_DOMAIN', 'MyIO', 'STATE', 'self', body)(
-    win,
+  return new Function('window', 'WIDGET_DOMAIN', 'MyIO', ...Object.keys(allParams), body)(
+    makeWin(opts),
     opts.domain,
     undefined,
-    STATE,
-    SELF
-  ) as Record<string, (...a: any[]) => any>;
+    ...Object.values(allParams)
+  );
+}
+
+function makeTelemetry(opts: TelemetryOpts) {
+  return sandbox(opts, TLM_FUNCTIONS);
+}
+
+/**
+ * openFilterModal REAL. $m falso: a checklist é uma <div> do jsdom; o resto da modal (Resumo,
+ * selects, Faixa, rodapé) vira no-op — aqui só interessa a lista "Selecionar Lojas".
+ */
+function openFilterList(opts: TelemetryOpts, items: unknown[]): HTMLElement {
+  const checklist = document.createElement('div');
+  const $cl = {
+    length: 1,
+    0: checklist,
+    empty() {
+      checklist.innerHTML = '';
+      return this;
+    },
+    html(s: string) {
+      checklist.innerHTML = s;
+      return this;
+    },
+  };
+  const noop: any = { length: 0 };
+  for (const k of ['val', 'text', 'parent', 'show', 'find', 'html', 'empty']) noop[k] = () => noop;
+  const $m: any = { find: (sel: string) => (sel === '#deviceChecklist' ? $cl : noop), removeClass: () => $m };
+  const sb = sandbox(
+    opts,
+    [...TLM_FUNCTIONS, 'openFilterModal'],
+    {
+      $modal: () => $m,
+      STATE: { itemsBase: items, selectedIds: null, sortMode: 'cons_desc' },
+      _quickFilterTags: () => [],
+      _sortChecklistDom: () => {},
+      _renderQuickFilterTabs: () => {},
+      _applyChecklistVisibility: () => {},
+      syncChecklistSelectionVisual: () => {},
+    },
+    'let _filterRangeBase = null;\n'
+  );
+  sb.openFilterModal();
+  return checklist;
+}
+
+/** Linhas da checklist: nome → [valor exibido, %, data-value]. */
+function checklistRows(checklist: HTMLElement): Record<string, [string, string, string]> {
+  return Object.fromEntries(
+    [...checklist.querySelectorAll('.check-item')].map((row) => [
+      row.querySelector('.check-item-name')?.textContent?.trim() || '',
+      [
+        row.querySelector('.check-item-value')?.textContent?.trim() || '',
+        row.querySelector('.check-item-pct')?.textContent?.trim() || '',
+        row.getAttribute('data-value') || '',
+      ],
+    ])
+  );
 }
 
 /** $m falso: só o card do resumo. */
@@ -343,6 +421,92 @@ describe('ED-1405 — rótulos da Faixa / ordenação', () => {
       sortDesc: 'Temperatura ↓',
       sortAsc: 'Temperatura ↑',
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lista "Selecionar Lojas" (openFilterModal real): texto, % e data-value na MESMA base
+// ---------------------------------------------------------------------------
+describe('ED-1405 — lista "Selecionar Lojas" (openFilterModal)', () => {
+  it('R$ + cobertura incompleta → lista toda no físico (nenhum R$ misturado com a Faixa em kWh)', () => {
+    const rows = checklistRows(
+      openFilterList({ domain: 'energy', mode: 'money', money: { ...STORES_MONEY, 'ING-L3': missing } }, STORES)
+    );
+    expect(Object.keys(rows)).toHaveLength(6);
+    for (const [value] of Object.values(rows)) {
+      expect(value).toMatch(/kWh|MWh/);
+      expect(value).not.toContain('R$');
+    }
+    // L1 tem R$ completo (100,00), mas a base da modal é kWh → texto em kWh, como data-value e %
+    expect(rows['Loja L1']).toEqual(['200,000 kWh', '9,30%', '200']);
+    expect(rows['C&A']).toEqual(['1,500 MWh', '69,77%', '1500']); // 1500 / 2150
+  });
+
+  it('R$ + cobertura completa → texto, % e data-value em R$', () => {
+    const rows = checklistRows(openFilterList({ domain: 'energy', mode: 'money', money: STORES_MONEY }, STORES));
+    expect(rows['C&A']).toEqual(['R$ 900,00', '75,00%', '900']);
+    expect(rows['Loja L1']).toEqual(['R$ 100,00', '8,33%', '100']);
+    for (const [value] of Object.values(rows)) expect(value).not.toMatch(/kWh|MWh/);
+  });
+
+  it('modo físico e valoração pendente → mesma lista', () => {
+    const phys = openFilterList({ domain: 'energy', mode: 'physical' }, STORES);
+    const pending = openFilterList({ domain: 'energy', mode: 'money', money: STORES_MONEY, ready: false }, STORES);
+    expect(checklistRows(phys)['C&A']).toEqual(['1,500 MWh', '69,77%', '1500']);
+    expect(pending.innerHTML).toBe(phys.innerHTML);
+  });
+
+  it('água, R$ + cobertura incompleta → m³', () => {
+    const rows = checklistRows(
+      openFilterList({ domain: 'water', mode: 'money', money: { ...WATER_MONEY, 'ING-W3': missing } }, WATER)
+    );
+    expect(rows['Loja W1']).toEqual(['10,00 m³', '28,57%', '10']); // 10 / 35
+    for (const [value] of Object.values(rows)) expect(value).not.toContain('R$');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review #179: formatMoneyBRL pelo bridge MyIOUtils; média em R$ com 9 casas
+// ---------------------------------------------------------------------------
+describe('ED-1405 — formatMoneyBRL via bridge MyIOUtils e precisão da média', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a média em R$ usa MyIOUtils.formatMoneyBRL (bridge), não window.MyIOLibrary direto', () => {
+    const viaBridge = vi.fn((s: string) => `bridge:${formatBRL(s)}`);
+    const sb = makeTelemetry({
+      domain: 'energy',
+      mode: 'money',
+      money: STORES_MONEY,
+      tweakWin: (win) => Object.defineProperty(win.MyIOUtils, 'formatMoneyBRL', { configurable: true, value: viaBridge }),
+    });
+    expect(textOf(renderStats(sb, STORES), '.filter-stats-avg-val')).toBe('bridge:R$ 200,00');
+    expect(viaBridge).toHaveBeenCalled();
+  });
+
+  it('bridge sem formatMoneyBRL → físico (sem R$) + console.error', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sb = makeTelemetry({
+      domain: 'energy',
+      mode: 'money',
+      money: STORES_MONEY,
+      tweakWin: (win) =>
+        Object.defineProperty(win.MyIOUtils, 'formatMoneyBRL', { configurable: true, get: () => undefined }),
+    });
+    const out = renderStats(sb, STORES);
+    expect(out).not.toContain('R$');
+    expect(out).toBe(renderStats(makeTelemetry({ domain: 'energy', mode: 'physical' }), STORES));
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toContain('MyIOUtils.formatMoneyBRL indisponível');
+  });
+
+  it('média a ~4e-7 abaixo do meio centavo: 9 casas → R$ 12,34 (6 casas arredondariam para R$ 12,35)', () => {
+    const list = [dev('A', 10), dev('B', 20)];
+    const sb = makeTelemetry({
+      domain: 'energy',
+      mode: 'money',
+      money: { 'ING-A': complete('12.3449996'), 'ING-B': complete('12.3449996') },
+    });
+    expect(textOf(renderStats(sb, list), '.filter-stats-avg-val')).toBe('R$ 12,34');
   });
 });
 

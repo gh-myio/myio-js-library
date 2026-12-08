@@ -42,6 +42,9 @@ let _closedAlarmsMode = false; // true = fetch CLOSED alarms (history mode)
 let _closedAlarmsHandler = null;
 let _alarmsUpdatedHandler = null;
 let _offlineToggleHandler = null;
+let _orchestratedDevicesHandler = null;
+let _lastRawAlarms = null; // última lista crua (antes do filtro de devices orquestrados) — p/ refiltrar
+let _lastRawSummary = null; // summary da API correspondente (só vale quando o filtro não remove nada)
 
 let LogHelper = {
   log: (...a) => {},
@@ -184,11 +187,20 @@ self.onInit = async function () {
     if (_closedAlarmsMode) return; // closed-alarms view manages its own data
     const alarms = ev.detail?.alarms;
     if (Array.isArray(alarms)) {
-      LogHelper.log('myio:alarms-updated → injecting', alarms.length, 'alarms into panel');
-      _panelInstance?.updateAlarms?.(_enrichAlarms(alarms));
+      LogHelper.log('myio:alarms-updated → injecting', alarms.length, 'alarms into panel (antes do filtro)');
+      _lastRawAlarms = alarms;
+      _lastRawSummary = null;
+      _renderAlarms(alarms, null); // filtra p/ devices orquestrados + enriquece
     }
   };
   window.addEventListener('myio:alarms-updated', _alarmsUpdatedHandler);
+
+  // myio:orchestrated-devices-updated — a MAIN terminou de (re)indexar os devices do datasource:
+  // refiltra a última lista recebida (alarmes de devices fora do dashboard saem do painel).
+  _orchestratedDevicesHandler = () => {
+    if (Array.isArray(_lastRawAlarms)) _renderAlarms(_lastRawAlarms, _lastRawSummary);
+  };
+  window.addEventListener('myio:orchestrated-devices-updated', _orchestratedDevicesHandler);
 
   // myio:offline-alarms-toggle — fired by HEADER when user toggles offline alarm visibility
   _offlineToggleHandler = () => {
@@ -375,6 +387,12 @@ self.onDestroy = function () {
     window.removeEventListener('myio:offline-alarms-toggle', _offlineToggleHandler);
     _offlineToggleHandler = null;
   }
+  if (_orchestratedDevicesHandler) {
+    window.removeEventListener('myio:orchestrated-devices-updated', _orchestratedDevicesHandler);
+    _orchestratedDevicesHandler = null;
+  }
+  _lastRawAlarms = null;
+  _lastRawSummary = null;
   if (_refreshTimer) {
     clearInterval(_refreshTimer);
     _refreshTimer = null;
@@ -485,8 +503,32 @@ async function _fetchAlarmsAndUpdate(resolvedCustomerId, states) {
     to: to || undefined,
   });
 
-  const alarms = _enrichAlarms(response.data ?? []);
-  const summary = response.summary;
+  _lastRawAlarms = response.data ?? [];
+  _lastRawSummary = response.summary ?? null;
+  _renderAlarms(_lastRawAlarms, _lastRawSummary);
+}
+
+/**
+ * Só alarmes de devices orquestrados pela MAIN_VIEW (regra em
+ * MyIOOrchestrator.filterAlarmsToOrchestratedDevices). Sem a MAIN (ou mapa ainda vazio) → não filtra.
+ */
+function _filterOrchestrated(rawAlarms) {
+  const fn = window.MyIOOrchestrator?.filterAlarmsToOrchestratedDevices;
+  return typeof fn === 'function' ? fn(rawAlarms) : rawAlarms || [];
+}
+
+/**
+ * Filtra (devices orquestrados) + enriquece + atualiza painel, stats e badge.
+ * O summary da API conta TODOS os devices do customer — só é usado quando o filtro não removeu nada.
+ */
+function _renderAlarms(rawAlarms, summaryFromApi) {
+  const raw = rawAlarms || [];
+  const visibleRaw = _filterOrchestrated(raw);
+  const summary = visibleRaw.length === raw.length ? summaryFromApi : null;
+  if (visibleRaw.length !== raw.length) {
+    LogHelper.log('[ALARM] Ocultados', raw.length - visibleRaw.length, 'alarme(s) de devices fora da MAIN');
+  }
+  const alarms = _enrichAlarms(visibleRaw);
 
   const byState = { OPEN: 0, ACK: 0, SNOOZED: 0, ESCALATED: 0, CLOSED: 0 };
   const bySev = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };

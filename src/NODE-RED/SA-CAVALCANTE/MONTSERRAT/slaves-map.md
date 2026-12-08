@@ -2,11 +2,25 @@
 
 > Central: **Montserrat (Sá Cavalcante)** · Gateway `186bbdcb-95bc-4290-bf33-1ce89e48ffb4` · Central ID `—` · Frequência `—`
 > IPv6: `200:abb2:e99:ec3d:eaf8:2d90:7bd9:42cc`
-> Total slaves: **195** · channels: **128** · ambients: **128** · `ambients_rfir_slaves_rel`: **203** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **196** · channels: **131** · ambients: **128** · `ambients_rfir_slaves_rel`: **204** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 14:59 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
-> Tipos de slave: `three_phase_sensor` 129 · `outlet` 66
+> Capturado em **2026-11-30 21:00 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
+> Tipos de slave: `three_phase_sensor` 129 · `outlet` 67
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[27,72,1,1]` |
+| `FREQUENCY` | ✅ `115` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+Outras chaves: `NODERED_ENABLED` = true
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -207,6 +221,7 @@
 | 193 | 213 | 249 | three_phase_sensor |  | 3 | — | ⚠ sem ambient | — |
 | 194 | 244 | 249 | three_phase_sensor | 3F SCMS207HIL2_medidor1_direita | 3 | — | 129 207HI | — |
 | 195 | 216 | 249 | three_phase_sensor | 3F SCMS207HIL1_MEDIDOR2_esquerda | 3 | — | 129 207HI | — |
+| 196 | 19 | 249 | outlet | HIDR. SCMS207HIL2 | 2 | — | 129 207HI | 0 · presence_sensor · `Energia ` ⚠ espaço<br>0 · lamp · Teste<br>1 · presence_sensor · HIDR. SCMS207HI X10 |
 
 ## Ambients
 
@@ -339,4 +354,4 @@
 | 126 | 106L_L1 | 187 |
 | 127 | Depósito Chiqueiro Sorvetes | 191 |
 | 128 | Depósito Kopenhagen | 192 |
-| 129 | 207HI | 194, 195 |
+| 129 | 207HI | 194, 195, 196 |

@@ -2,7 +2,7 @@
   "meta": {
     "project": "ED",
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-11-24",
+    "generatedAt": "2026-12-01",
     "status": [
       "Em Andamento",
       "EM REVISÃO"
@@ -10,7 +10,7 @@
     "wipLimit": 1,
     "note": "WIP = tickets com status \"Em Andamento\" ou \"EM REVISÃO\". Acordo: 1 por pessoa (inclui \"Aguardando Demanda\" quando ocioso)."
   },
-  "total": 21,
+  "total": 20,
   "peopleOver": 3,
   "people": [
     {
@@ -30,48 +30,6 @@
           "updated": "2026-11-03"
         },
         {
-          "key": "ED-1306",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Restaurar usuário excluído (lista de excluídos, restauração auditada e aviso no recadastro)",
-          "updated": "2026-10-01"
-        },
-        {
-          "key": "ED-1302",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Exclusão de usuário com vínculos: análise antes de excluir, exclusão segura e retorno do usuário",
-          "updated": "2026-10-01"
-        },
-        {
-          "key": "ED-1301",
-          "type": "Bug",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Usuário bloqueado não é recuperado pela tela de usuários (Ativar, Redefinir senha e Reenviar verificação não funcionam)",
-          "updated": "2026-11-09"
-        },
-        {
-          "key": "ED-1300",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Bloqueio de conta (6ª tentativa), notificação de bloqueio e Turnstile no login",
-          "updated": "2026-11-09"
-        },
-        {
-          "key": "ED-1297",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Fluxo \"Esqueci a senha\" com magic link e template MYIO",
-          "updated": "2026-11-09"
-        },
-        {
-          "key": "ED-1283",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "Report-Gaps: modal \"Verificar na Central\" com comparação de telemetria bruta (central × ingestion)",
-          "updated": "2026-09-29"
-        },
-        {
           "key": "ED-1048",
           "type": "Tarefa",
           "status": "EM REVISÃO",
@@ -84,6 +42,48 @@
           "status": "EM REVISÃO",
           "summary": "[GCDR][RULE][EDIT] - Ao entrar na tela de edição, ajustar em Scope Profile x Devices - Sem exibição de devices",
           "updated": "2026-11-16"
+        },
+        {
+          "key": "ED-1297",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Fluxo \"Esqueci a senha\" com magic link e template MYIO",
+          "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1300",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Bloqueio de conta (6ª tentativa), notificação de bloqueio e Turnstile no login",
+          "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1301",
+          "type": "Bug",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Usuário bloqueado não é recuperado pela tela de usuários (Ativar, Redefinir senha e Reenviar verificação não funcionam)",
+          "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1302",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Exclusão de usuário com vínculos: análise antes de excluir, exclusão segura e retorno do usuário",
+          "updated": "2026-10-01"
+        },
+        {
+          "key": "ED-1306",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Restaurar usuário excluído (lista de excluídos, restauração auditada e aviso no recadastro)",
+          "updated": "2026-10-01"
+        },
+        {
+          "key": "ED-1283",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "Report-Gaps: modal \"Verificar na Central\" com comparação de telemetria bruta (central × ingestion)",
+          "updated": "2026-09-29"
         }
       ]
     },
@@ -92,16 +92,16 @@
       "count": 5,
       "over": true,
       "byStatus": {
-        "EM REVISÃO": 3,
-        "Em Andamento": 2
+        "Em Andamento": 2,
+        "EM REVISÃO": 3
       },
       "tickets": [
         {
-          "key": "ED-1349",
+          "key": "ED-1131",
           "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "Firmware da central: provisionar SYSTEM_API_KEY em /run/myio/cloud para habilitar POST /system/restart e /v3/ha/switchover pela nuvem",
-          "updated": "2026-10-15"
+          "status": "Em Andamento",
+          "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
+          "updated": "2026-10-29"
         },
         {
           "key": "ED-1211",
@@ -111,11 +111,11 @@
           "updated": "2026-09-16"
         },
         {
-          "key": "ED-1202",
-          "type": "Subtarefa",
+          "key": "ED-1349",
+          "type": "Tarefa",
           "status": "EM REVISÃO",
-          "summary": "Remove dead code and fix two latent defects it was hiding",
-          "updated": "2026-08-27"
+          "summary": "Firmware da central: provisionar SYSTEM_API_KEY em /run/myio/cloud para habilitar POST /system/restart e /v3/ha/switchover pela nuvem",
+          "updated": "2026-10-15"
         },
         {
           "key": "ED-1200",
@@ -125,30 +125,23 @@
           "updated": "2026-08-27"
         },
         {
-          "key": "ED-1131",
-          "type": "Tarefa",
-          "status": "Em Andamento",
-          "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
-          "updated": "2026-10-29"
+          "key": "ED-1202",
+          "type": "Subtarefa",
+          "status": "EM REVISÃO",
+          "summary": "Remove dead code and fix two latent defects it was hiding",
+          "updated": "2026-08-27"
         }
       ]
     },
     {
       "name": "Victor Hugo da Silva",
-      "count": 5,
+      "count": 4,
       "over": true,
       "byStatus": {
-        "Em Andamento": 4,
+        "Em Andamento": 3,
         "EM REVISÃO": 1
       },
       "tickets": [
-        {
-          "key": "ED-1389",
-          "type": "Tarefa",
-          "status": "Em Andamento",
-          "summary": "[Shopping v5.2.0] Modo R$ — TELEMETRY_INFO todo em reais + remover label \"Custo estimado\" dos cards",
-          "updated": "2026-11-23"
-        },
         {
           "key": "ED-1386",
           "type": "Tarefa",

@@ -4,9 +4,21 @@
 > IPv6: `201:ca6e:c33b:3a06:f4dd:d148:5d85:6315`
 > Total slaves: **361** · channels: **243** · ambients: **281** · `ambients_rfir_slaves_rel`: **389** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 14:41 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
+> Capturado em **2026-12-02 11:33 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 242 · `outlet` 119
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[137,194,222,30]` |
+| `FREQUENCY` | ✅ `117` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -240,7 +252,7 @@
 | 235 | 235 | 248 | three_phase_sensor | 3F MOTR. SCMPAC-CasaAR15 | 3 | 1 | 224 AC-CasaAR15 | — |
 | 236 | 236 | 248 | three_phase_sensor | 3F MOTR. SCMPAC-CasaAR16 x2 x2A | 3 | 0 | 225 AC-CasaAR16 | — |
 | 237 | 237 | 248 | three_phase_sensor | 3F SCMPAC-CasaAR17 | 3 | 1 | 226 AC-CasaAR17 | — |
-| 238 | 238 | 248 | three_phase_sensor | 3F ENTRADA SCMPAC-Entrada Geral x1390 x40.5A x36.25V | 3 | 0 | 227 AC-Entrada Geral, 266 Medidor Geral CAG | — |
+| 238 | 238 | 248 | three_phase_sensor | 3F O.L.D. ENTRADA SCMPAC-Entrada Geral x1390 x40.5A x36.25V | 3 | 0 | 227 AC-Entrada Geral, 266 Medidor Geral CAG | — |
 | 239 | 239 | 248 | outlet | HIDR. SCMP101 | 2 | — | 1 101 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMP101 x10 |
 | 240 | 240 | 248 | outlet | HIDR. SCMP102A | 2 | — | 5 102A | 0 · presence_sensor · Energia<br>0 · lamp · Check<br>1 · flow_sensor · HIDR. SCMP102A x10 |
 | 241 | 241 | 248 | outlet | HIDR. SCMP103A | 2 | — | 228 103A | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMP103A x10 |

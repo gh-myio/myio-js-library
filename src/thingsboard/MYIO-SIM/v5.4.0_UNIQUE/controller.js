@@ -2218,6 +2218,72 @@ body.filter-modal-open { overflow: hidden !important; }
     }
   }
 
+  // === 6.0.1 ⚡ Demandas: botão à direita do 🎯 Metas → Painel à Vista Realtime ===
+  // O toolbar é da lib (MenuComponent); o botão é inserido ao lado de #menuGoalsBtn e
+  // re-inserido se o menu re-renderizar. Dados: orquestrador + telemetria TB (só GET).
+  const _openDemandPanel = createDemandPanelOpener({
+    getDevices: (domain, context) => window.MyIOOrchestrator?.getDevices?.(domain, context) || [],
+    tbGet: async (path) => {
+      try {
+        const r = await fetch(path, {
+          headers: { 'X-Authorization': `Bearer ${localStorage.getItem('jwt_token') || ''}` },
+        });
+        return r.ok ? r.json() : null;
+      } catch (err) {
+        LogHelper.warn('[MAIN_UNIQUE] Demandas: GET falhou', path, err?.message || err);
+        return null;
+      }
+    },
+    // Medidores de ENTRADA = profileId ENTRADA na API de ingestion (getEntradaDevices, mais abaixo
+    // neste onInit; lambda evita TDZ — só é chamado ao abrir o painel).
+    getEntradaDevices: () => getEntradaDevices(),
+    // Consumo HOJE × PERÍODO: total do intervalo (kWh | m³) de 1 device na API de ingestion (série 1d).
+    // Número (0 = sem consumo/sem dados) | null = falha (5xx/timeout após os retries do fetchDeviceSeries).
+    ingestionTotal: async (ingestionId, domain, startISO, endISO) => {
+      const pts = await fetchDeviceSeries(ingestionId, domain, startISO, endISO, '1d').catch(() => null);
+      return pts ? pts.reduce((s, pt) => s + (Number(pt?.value) || 0), 0) : null;
+    },
+    // Período do menu do HO (mesma fonte do refreshRealEntradaSummary)
+    getPeriod: () => {
+      const startISO = self.ctx?.$scope?.startDateISO;
+      const endISO = self.ctx?.$scope?.endDateISO;
+      if (startISO && endISO) return { startISO, endISO };
+      const fb =
+        typeof MyIOLibrary?.getDefaultPeriodCurrentMonthSoFar === 'function'
+          ? MyIOLibrary.getDefaultPeriodCurrentMonthSoFar()
+          : null;
+      return fb?.startISO && fb?.endISO ? { startISO: fb.startISO, endISO: fb.endISO } : null;
+    },
+    log: LogHelper,
+  });
+  const _ensureDemandButton = () => {
+    const goalsBtn = menuContainer?.querySelector('#menuGoalsBtn');
+    if (!goalsBtn || menuContainer.querySelector('#menuDemandBtn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'menuDemandBtn';
+    btn.className = goalsBtn.className.replace('myio-toolbar-item--goals', 'myio-toolbar-item--demand');
+    btn.title = 'Painel de demandas de energia (realtime)';
+    btn.innerHTML = '<span class="ico">⚡</span><span>Demandas</span>';
+    btn.style.cssText = 'background:#1f2937;color:#fde047;border-color:#1f2937;';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // Shoppings filhos do datasource 'customers' (mesma fonte do Metas × Consumo)
+      const shoppings = (_currentCustomersCards || [])
+        .filter((c) => c.entityType === 'CUSTOMER' && (c.customerId || c.entityId))
+        .map((c) => ({ customerId: c.customerId || c.entityId, title: c.title || '' }));
+      if (!shoppings.length) {
+        LogHelper.warn('[MAIN_UNIQUE] Demandas: nenhum shopping no datasource customers');
+        return;
+      }
+      _openDemandPanel(shoppings);
+    });
+    goalsBtn.insertAdjacentElement('afterend', btn);
+  };
+  if (menuContainer) {
+    _ensureDemandButton();
+    new MutationObserver(_ensureDemandButton).observe(menuContainer, { childList: true, subtree: true });
+  }
+
   // === 6.1 RFC-0121: RENDER TELEMETRY GRID COMPONENT ===
   const telemetryGridContainer = document.getElementById('telemetryGridContainer');
 
@@ -10856,6 +10922,1257 @@ async function enrichShoppingCardsWithDefaultDashboards(welcomeModal) {
  * Extracts: title, dashboardId, entityId, entityType, subtitle
  * Cards without dashboardId are not clickable
  */
+// ── ⚡ Demandas — "Painel à Vista Realtime" (multi-shopping) ─────────────────────
+// Modal com, por shopping: demanda = média móvel 15 min da potência das entradas (telemetria TB
+// `consumption` em W) vs. limites da planilha (contratada/atenção/crítico/multa por posto e
+// horário de ponta do shopping), estouros do dia (janelas de 15 min), consumo de energia/água
+// HOJE × PERÍODO (API de ingestion: medidores ENTRADA / hidrômetros de entrada), fator de potência (fp_a/b/c /255), temperatura por sensor e
+// equipamentos parados. Refresh a cada 30 s enquanto aberto. Só leituras (GET).
+// deps: { getDevices(domain, ctx) → [], tbGet(path) → Promise<json|null>,
+//         getEntradaDevices() → Promise<[{id, customerId, name}]> (ingestion, profile ENTRADA),
+//         ingestionTotal(ingestionId, 'energy'|'water', startISO, endISO) → Promise<number|null> (kWh | m³),
+//         getPeriod() → {startISO, endISO} (período do menu do HO), log, decorate? }
+function createDemandPanelOpener(deps) {
+  const OVERLAY_ID = 'myio-demand-panel-overlay';
+  const REFRESH_MS = 30000;
+  const STALE_MS = 2 * 60 * 60 * 1000; // entrada sem telemetria há > 2h = ignorada
+  const IDEAL_MIN = 23.0;
+  const IDEAL_MAX = 25.5;
+  const FP_MIN = 0.92;
+  const MONO = "ui-monospace,'JetBrains Mono','Roboto Mono',Consolas,monospace";
+  const C = { green: '#22c55e', yellow: '#facc15', orange: '#f97316', red: '#ef4444', blue: '#60a5fa', muted: '#8a8f98' };
+  const THEME_KEY = 'myio:demandPanel:theme';
+  const log = deps.log || console;
+
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const fmt = (v, dec = 0) =>
+    v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  // Sigla estilo "SDI"/"SMA": 'S' (Shopping) + iniciais; nome de 1 palavra → 1ª + 3ª letra
+  const sigla = (title) => {
+    const words = norm(title).toUpperCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return '';
+    const core = words.length === 1 ? words[0][0] + (words[0][2] || '') : words.map((w) => w[0]).join('');
+    return (/^SHOPPING\b/.test(words[0]) ? core : 'S' + core).slice(0, 3);
+  };
+  const isOnline = (d) => /power_on|online|normal|ok|running|active/i.test(d?.deviceStatus || '');
+  const isOffline = (d) => /offline|no_info/i.test(d?.deviceStatus || '');
+
+  // ── Limites de demanda por shopping (planilha Parametros_alarme_demanda_2026-11-26.xlsx) ──
+  // Fallback fixo até virar atributo. kW: [contratada, atenção (90%), crítico (100%), multa (≥105%)].
+  // peak = horário de ponta em minutos do dia [início, fim) — só em dias úteis.
+  // mode: 'split' = gauges COND e CAG com limites próprios (só a Ilha);
+  //       'sum'   = 1 gauge com a SOMA dos medidores (Moxuara: 1 contrato, 2 medidores);
+  //       'main'  = 1 gauge com o(s) medidor(es) ENTRADA (esperado: 1 só, ex.: Mestre Álvaro).
+  // Mestre Álvaro está em 'main' até confirmação — trocar para 'sum' se o CAG entrar no contrato.
+  const DEMAND_LIMITS = [
+    { match: /\bilha\b/, mode: 'split', peak: [18 * 60, 21 * 60], units: {
+      COND: { P: [2750, 2475, 2750, 2888], FP: [2750, 2475, 2750, 2888] },
+      CAG: { P: [900, 810, 900, 945], FP: [950, 855, 950, 998] } } },
+    { match: /mestre alvaro/, mode: 'main', peak: [18 * 60, 21 * 60], units: { '': { P: [2050, 1845, 2050, 2153], FP: [2050, 1845, 2050, 2153] } } },
+    { match: /metropole/, mode: 'main', peak: [18 * 60 + 30, 21 * 60 + 30], units: { '': { P: [2250, 2025, 2250, 2363], FP: [2550, 2295, 2550, 2678] } } },
+    { match: /montserrat/, mode: 'main', peak: [18 * 60, 21 * 60], units: { '': { P: [1100, 990, 1100, 1155], FP: [1100, 990, 1100, 1155] } } },
+    { match: /moxuara/, mode: 'sum', peak: [18 * 60, 21 * 60], units: { '': { P: [1650, 1485, 1650, 1733], FP: [2360, 2124, 2360, 2478] } } },
+    { match: /rio poty/, mode: 'main', peak: [17 * 60 + 30, 20 * 60 + 30], units: { '': { P: [2980, 2682, 2980, 3129], FP: [3280, 2952, 3280, 3444] } } },
+  ];
+  // Hora de Brasília independente do fuso do browser: America/Sao_Paulo = UTC−3 fixo (sem
+  // horário de verão desde 2019). Posto, 00:00 do dia e janelas de 15 min usam este relógio.
+  const BRT_OFFSET_MS = -3 * 60 * 60 * 1000;
+  const brt = (ms) => new Date(ms + BRT_OFFSET_MS); // ler SEMPRE com getUTC*()
+  const brtHM = (ms) => {
+    const b = brt(ms);
+    return `${String(b.getUTCHours()).padStart(2, '0')}:${String(b.getUTCMinutes()).padStart(2, '0')}`;
+  };
+  // MODO ESTOURO: a partir do 1º estouro (janela FECHADA ≥ contratada) a referência da projeção
+  // vira o PICO REGISTRADO. Escopo 'mês' (cobrança mensal: demanda faturada = maior média de janela
+  // de 15 min do mês, por posto) | 'dia' (só a série do dia). Ajustável aqui.
+  const OVERRUN_SCOPE = 'mês';
+  const findLimits = (title) => DEMAND_LIMITS.find((l) => l.match.test(norm(title).toLowerCase())) || null;
+  const isPeak = (cfg, d) => {
+    if (!cfg) return false;
+    const b = brt(d.getTime());
+    const wd = b.getUTCDay();
+    const m = b.getUTCHours() * 60 + b.getUTCMinutes();
+    return wd >= 1 && wd <= 5 && m >= cfg.peak[0] && m < cfg.peak[1];
+  };
+  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  // Limite vigente de uma unidade num instante: { posto, contracted, att, crit, multa }
+  const unitLimit = (cfg, unitKey, d) => {
+    const u = cfg?.units?.[unitKey];
+    if (!u) return null;
+    const peak = isPeak(cfg, d);
+    const [contracted, att, crit, multa] = peak ? u.P : u.FP;
+    return { posto: peak ? 'Ponta' : 'Fora ponta', contracted, att, crit, multa };
+  };
+  // Nível pela média 15 min: ok < atenção ≤ warn < crítico ≤ crit < multa ≤ fine
+  const demandLevel = (kw, lim) =>
+    !lim || kw == null ? 'none' : kw >= lim.multa ? 'fine' : kw >= lim.crit ? 'crit' : kw >= lim.att ? 'warn' : 'ok';
+  const LEVEL_COLOR = { none: C.blue, ok: C.green, warn: C.yellow, crit: C.red, fine: '#000000' };
+  // Faixa da temperatura (distância da faixa ideal)
+  const tempColor = (t) => {
+    const off = t < IDEAL_MIN ? IDEAL_MIN - t : t > IDEAL_MAX ? t - IDEAL_MAX : 0;
+    return off === 0 ? C.green : off <= 1 ? C.yellow : off <= 2 ? C.orange : C.red;
+  };
+
+  // ── Cache "estático" por customer (título + medidores de entrada) ──
+  const staticCache = new Map(); // customerId → { title, entradas:[{id,name,label}] }
+
+  // ── Medidores de ENTRADA: autoridade única = profileId ENTRADA na API de ingestion ──
+  // deps.getEntradaDevices() → [{ id: ingestionDeviceId, customerId: ingestionCustomerId, name }]
+  // (no controller é o getEntradaDevices/_isEntradaDevice). O nome NÃO classifica nada: só serve
+  // para achar o device TB correspondente (nome ingestion = nome TB + sufixo " x<mult> x<A> x<V>"),
+  // e o vínculo é confirmado pelo atributo `ingestionId` do device TB.
+  const tbBaseName = (n) => String(n || '').replace(/\s+x[\d.,]+\b.*$/i, '').trim();
+  async function resolveTbDevice(tbCustomerId, ent) {
+    const base = tbBaseName(ent.name);
+    const r = await deps.tbGet(
+      `/api/customer/${tbCustomerId}/deviceInfos?pageSize=50&page=0&textSearch=${encodeURIComponent(base)}`
+    );
+    const cands = (r?.data || []).filter((d) => d?.id?.id);
+    for (const d of cands) {
+      const at = await deps.tbGet(`/api/plugins/telemetry/DEVICE/${d.id.id}/values/attributes?keys=ingestionId`);
+      if (Array.isArray(at) && at.some((a) => a.key === 'ingestionId' && String(a.value) === String(ent.id))) {
+        return { id: d.id.id, name: d.name, label: d.label || d.name, ingestionId: ent.id };
+      }
+    }
+    log.warn?.('[DemandPanel] entrada sem device TB correspondente', ent.name);
+    return null;
+  }
+
+  async function loadStatic(customerId) {
+    if (staticCache.has(customerId)) return staticCache.get(customerId);
+    const [cust, custAttrs, allEntradas] = await Promise.all([
+      deps.tbGet(`/api/customer/${customerId}`),
+      deps.tbGet(`/api/plugins/telemetry/CUSTOMER/${customerId}/values/attributes?keys=ingestionId`),
+      Promise.resolve(deps.getEntradaDevices ? deps.getEntradaDevices() : []).catch(() => []),
+    ]);
+    const ing = Array.isArray(custAttrs) ? custAttrs.find((a) => a.key === 'ingestionId')?.value : null;
+    const mine = ing ? (allEntradas || []).filter((e) => String(e.customerId) === String(ing)) : [];
+    const entradas = (await Promise.all(mine.map((e) => resolveTbDevice(customerId, e)))).filter(Boolean);
+    const info = { title: cust?.title || '', entradas, entradaIngIds: mine.map((e) => e.id) };
+    // só cacheia quando a lista de entradas veio (evita "travar" vazio se a ingestion falhou)
+    if (allEntradas && allEntradas.length) staticCache.set(customerId, info);
+    return info;
+  }
+
+  // Mesma regra de RealTimeTelemetryModal.normalizeTelemetryValue: FP (fp_a/b/c, powerFactor)
+  // vem em escala 0–255 → /255; correntes em mA → /1000; potências (a, b, c) já em W.
+  // Usa a função da lib quando exposta na página; senão replica a regra.
+  const FP_KEYS_255 = new Set(['fp_a', 'fp_b', 'fp_c', 'powerFactor']);
+  const CURRENT_KEYS_MA = new Set(['total_current', 'current', 'current_a', 'current_b', 'current_c']);
+  const normTel = (key, rawVal) => {
+    const libFn = window.MyIOLibrary?.normalizeTelemetryValue || window.MyIOUtils?.normalizeTelemetryValue;
+    if (typeof libFn === 'function') return libFn(key, rawVal);
+    const v = Number(rawVal) || 0;
+    if (CURRENT_KEYS_MA.has(key)) return v / 1000;
+    if (FP_KEYS_255.has(key)) return v / 255;
+    return v;
+  };
+  // FP do sistema (RealTimeTelemetryModal): com Pa,Pb,Pc e FPa,FPb,FPc > 0 →
+  // ΣP / Σ(P/FP) ("Sistema"); senão média simples ("Médio"); sem fases → powerFactor.
+  const systemPowerFactor = (raw) => {
+    const fa = raw('fp_a');
+    const fb = raw('fp_b');
+    const fc = raw('fp_c');
+    if (fa !== undefined && fb !== undefined && fc !== undefined) {
+      const pa = raw('a');
+      const pb = raw('b');
+      const pc = raw('c');
+      if (pa !== undefined && pb !== undefined && pc !== undefined && fa > 0 && fb > 0 && fc > 0) {
+        const totalS = pa / fa + pb / fb + pc / fc;
+        if (totalS > 0) return { value: (pa + pb + pc) / totalS, label: 'Sistema', p: pa + pb + pc };
+      }
+      return { value: (fa + fb + fc) / 3, label: 'Médio', p: null };
+    }
+    const pf = raw('powerFactor');
+    return pf !== undefined && pf > 0 ? { value: pf, label: 'powerFactor', p: null } : null;
+  };
+
+  // ── Série do dia por entrada (cache incremental) ──
+  // Busca uma vez a série `consumption` (W, agg NONE) desde 00:00 e, a cada refresh, só o
+  // trecho novo (> último ts). Mantém médias por janela de 15 min do relógio (00:00–00:15…).
+  const WIN_MS = 15 * 60 * 1000;
+  const seriesCache = new Map(); // devId → { day, samples:[{ts,v}], lastTs, win: Map<idx,{sum,n}> }
+  // 00:00 de Brasília do dia de `d`
+  const dayStart = (d = new Date()) => {
+    const b = brt(new Date(d).getTime());
+    b.setUTCHours(0, 0, 0, 0);
+    return b.getTime() - BRT_OFFSET_MS;
+  };
+  async function loadSeries(devId) {
+    const now = Date.now();
+    const d0 = dayStart();
+    let c = seriesCache.get(devId);
+    if (!c || c.day !== d0) {
+      c = { day: d0, samples: [], lastTs: d0 - 1, win: new Map() };
+      seriesCache.set(devId, c);
+    }
+    const r = await deps.tbGet(
+      `/api/plugins/telemetry/DEVICE/${devId}/values/timeseries?keys=consumption&startTs=${c.lastTs + 1}&endTs=${now}&agg=NONE&limit=50000&orderBy=ASC`
+    );
+    const rows = (r?.consumption || [])
+      .map((p) => ({ ts: Number(p.ts), v: Number(p.value) }))
+      .filter((p) => Number.isFinite(p.ts) && Number.isFinite(p.v) && p.ts > c.lastTs)
+      .sort((a, b) => a.ts - b.ts);
+    rows.forEach((p) => {
+      c.samples.push(p);
+      const idx = Math.floor((p.ts - d0) / WIN_MS);
+      const w = c.win.get(idx) || { sum: 0, n: 0 };
+      w.sum += p.v;
+      w.n += 1;
+      c.win.set(idx, w);
+      c.lastTs = p.ts;
+      c.last = p;
+    });
+    // descarta amostras fora da janela móvel (as médias por janela já estão em c.win)
+    const cut = now - WIN_MS;
+    while (c.samples.length > 1 && c.samples[1].ts < cut) c.samples.shift();
+    return c;
+  }
+
+  // ── ESTOURO = EPISÓDIO contínuo (não janela fixa) ──
+  // Sinal: média MÓVEL de 15 min amostrada a cada 1 min. Base: amostras reais (`consumption`, agg=NONE)
+  // desde o dia 1º 00:00 de Brasília, agregadas em médias de 1 min no cliente — o TB recusa (400)
+  // agg=AVG de 1 min acima de ~6 h por chamada. Busca inicial em blocos diários (paralelos), depois
+  // só o trecho novo a cada refresh. Cache por entrada.
+  // Limite do estouro = "multa a partir de" (contratada do posto × 1,05). Começa quando a média
+  // móvel fica ≥ limite e termina quando fica < limite por ≥ HYSTERESIS_MIN minutos seguidos.
+  // Troca de posto no meio: o limite muda junto; se seguir acima, é o MESMO episódio.
+  const MIN_MS = 60 * 1000;
+  const HYSTERESIS_MIN = 2; // minutos seguidos abaixo do limite para encerrar o episódio
+  const MM_MIN = 15; // média móvel de 15 amostras de 1 min
+  const FFILL_MAX_MIN = 120; // entrada sem amostra: segura o último valor por até 2 h (soma/split)
+  const monthCache = new Map(); // devId → { m0, upto, sum: Float64Array, cnt: Uint16Array } (por minuto do mês)
+  const monthStart = (d = new Date()) => {
+    const b = brt(new Date(d).getTime());
+    b.setUTCDate(1);
+    b.setUTCHours(0, 0, 0, 0);
+    return b.getTime() - BRT_OFFSET_MS;
+  };
+  async function loadMonth(devId) {
+    const now = Date.now();
+    const m0 = monthStart();
+    let c = monthCache.get(devId);
+    if (!c || c.m0 !== m0) {
+      c = { m0, upto: m0, sum: new Float64Array(32 * 1440), cnt: new Uint16Array(32 * 1440), pending: null };
+      monthCache.set(devId, c);
+    }
+    if (c.pending) return c.pending; // refresh concorrente: reaproveita a busca em curso
+    const end = m0 + Math.floor((now - m0) / MIN_MS) * MIN_MS; // início do minuto em curso
+    if (end <= c.upto) return c;
+    const DAY = 1440 * MIN_MS;
+    const chunks = [];
+    for (let a = c.upto; a < end; a += DAY) chunks.push([a, Math.min(a + DAY, end)]);
+    c.pending = (async () => {
+      const res = await Promise.all(
+        chunks.map(([a, b]) =>
+          deps.tbGet(`/api/plugins/telemetry/DEVICE/${devId}/values/timeseries?keys=consumption&startTs=${a}&endTs=${b - 1}&agg=NONE&limit=50000&orderBy=ASC`)
+        )
+      );
+      let okUpto = c.upto;
+      for (let k = 0; k < res.length; k++) {
+        const r = res[k];
+        if (!r) break; // falhou: tenta de novo a partir daqui no próximo refresh
+        (r.consumption || []).forEach((p) => {
+          const v = Number(p.value);
+          const i = Math.floor((Number(p.ts) - m0) / MIN_MS);
+          if (Number.isFinite(v) && i >= 0 && i < c.cnt.length) {
+            c.sum[i] += v;
+            c.cnt[i] += 1;
+          }
+        });
+        okUpto = chunks[k][1];
+      }
+      c.upto = okUpto;
+      c.pending = null;
+      return c;
+    })().catch(() => {
+      c.pending = null;
+      return c;
+    });
+    return c.pending;
+  }
+  const fmtDur = (ms) => {
+    const m = Math.max(0, Math.round(ms / MIN_MS));
+    return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`;
+  };
+  // Episódios do mês de um conjunto de entradas (soma por minuto) + pico da média móvel por posto
+  function episodesOf(items, cfg, unitKey) {
+    if (!cfg || !items.length || !items.every((it) => it.month)) return null;
+    const m0 = items[0].month.m0;
+    const now = Date.now();
+    const N = Math.min(Math.floor((now - m0) / MIN_MS), 32 * 1440); // minutos completos
+    const sum = new Float64Array(N);
+    const has = new Uint8Array(N);
+    items.forEach((it) => {
+      const { sum: sw, cnt } = it.month;
+      let last = NaN;
+      let lastI = -1e9;
+      for (let i = 0; i < N; i++) {
+        if (cnt[i]) {
+          last = sw[i] / cnt[i];
+          lastI = i;
+        }
+        if (!Number.isNaN(last) && i - lastI <= FFILL_MAX_MIN) {
+          sum[i] += last;
+          has[i] = 1;
+        }
+      }
+    });
+    const eps = [];
+    const peakByPosto = {};
+    let cur = null;
+    let below = 0;
+    let rs = 0;
+    let rn = 0;
+    for (let i = 0; i < N; i++) {
+      if (has[i]) {
+        rs += sum[i];
+        rn += 1;
+      }
+      const j = i - MM_MIN;
+      if (j >= 0 && has[j]) {
+        rs -= sum[j];
+        rn -= 1;
+      }
+      if (!rn) continue;
+      const mm = rs / rn / 1000; // kW
+      const ts = m0 + (i + 1) * MIN_MS; // fim do minuto i
+      const lim = unitLimit(cfg, unitKey, new Date(m0 + i * MIN_MS));
+      if (!lim) continue;
+      const pk = peakByPosto[lim.posto];
+      if (!pk || mm > pk.kw) peakByPosto[lim.posto] = { kw: mm, ts, contracted: lim.contracted };
+      const over = mm >= lim.multa;
+      if (cur) {
+        if (over) {
+          below = 0;
+        } else {
+          below += 1;
+          if (below >= HYSTERESIS_MIN) {
+            cur.end = ts - (below - 1) * MIN_MS - MIN_MS; // fim = 1º minuto abaixo
+            eps.push(cur);
+            cur = null;
+            below = 0;
+          }
+          continue;
+        }
+      } else if (over) {
+        cur = { start: ts - MIN_MS, end: null, peakKw: mm, peakTs: ts, maxExcess: mm - lim.contracted, postos: {}, posto: lim.posto };
+      }
+      if (cur && over) {
+        cur.postos[lim.posto] = (cur.postos[lim.posto] || 0) + 1;
+        if (mm > cur.peakKw) {
+          cur.peakKw = mm;
+          cur.peakTs = ts;
+        }
+        cur.maxExcess = Math.max(cur.maxExcess, mm - lim.contracted);
+      }
+    }
+    if (cur) eps.push(cur); // em andamento
+    const d0 = dayStart();
+    const dur = (e, from) => Math.max(0, (e.end ?? now) - Math.max(e.start, from));
+    const todayList = eps.filter((e) => (e.end ?? now) > d0);
+    return {
+      episodes: eps,
+      today: { n: todayList.length, ms: todayList.reduce((a, e) => a + dur(e, d0), 0), list: todayList },
+      month: { n: eps.length, ms: eps.reduce((a, e) => a + dur(e, m0), 0) },
+      ongoing: eps.find((e) => e.end == null) || null,
+      last: eps[eps.length - 1] || null,
+      peakByPosto,
+    };
+  }
+
+  // Médias de 1 min (kW, soma das entradas) dos últimos ≤15 min COMPLETOS de hoje (desde 00:00)
+  function trailingMinutes(items) {
+    if (!items.length || !items.every((it) => it.month)) return [];
+    const m0 = items[0].month.m0;
+    const nowMin = Math.floor((Date.now() - m0) / MIN_MS);
+    const from = Math.max(0, Math.floor((dayStart() - m0) / MIN_MS), nowMin - MM_MIN);
+    const out = [];
+    for (let i = from; i < nowMin; i++) {
+      let s = 0;
+      let has = false;
+      items.forEach((it) => {
+        const { sum: sw, cnt } = it.month;
+        let j = i;
+        while (j > i - 5 && j >= 0 && !cnt[j]) j -= 1; // lacuna curta: segura o último minuto
+        if (j >= 0 && cnt[j]) {
+          s += sw[j] / cnt[j];
+          has = true;
+        }
+      });
+      if (has) out.push(s / 1000);
+    }
+    return out;
+  }
+
+  // Média móvel 15 min (kW) + FP + médias por janela de cada entrada
+  async function loadEntradaLive(e) {
+    const now = Date.now();
+    const [latest, series, month] = await Promise.all([
+      deps.tbGet(`/api/plugins/telemetry/DEVICE/${e.id}/values/timeseries?keys=a,b,c,fp_a,fp_b,fp_c,powerFactor`),
+      loadSeries(e.id),
+      loadMonth(e.id).catch(() => null),
+    ]);
+    const recent = series.samples.filter((p) => p.ts >= now - WIN_MS);
+    // Medidor que reporta esparso (sem amostra nos últimos 15 min, mas < STALE_MS): usa a última leitura
+    const avgW = recent.length
+      ? recent.reduce((a, p) => a + p.v, 0) / recent.length
+      : series.last && now - series.lastTs < STALE_MS
+        ? series.last.v
+        : null;
+    const raw = (k) => {
+      const v = Number(latest?.[k]?.[0]?.value);
+      return Number.isFinite(v) ? normTel(k, v) : undefined;
+    };
+    const fp = systemPowerFactor(raw);
+    const last1 = series.samples.filter((p) => p.ts >= now - 60000);
+    const pNowW = last1.length ? last1.reduce((a, p) => a + p.v, 0) / last1.length : series.last ? series.last.v : null;
+    const stale = !(series.lastTs > 0 && now - series.lastTs < STALE_MS);
+    return {
+      ...e,
+      month,
+      pNow: stale || pNowW == null ? 0 : pNowW / 1000, // kW (média do último 1 min ou última amostra)
+      fresh: series.lastTs > 0 && now - series.lastTs < STALE_MS && avgW != null,
+      kw: avgW != null ? avgW / 1000 : null, // média móvel dos últimos 15 min
+      win: series.win,
+      day: series.day,
+      fp: fp ? fp.value : null,
+      fpLabel: fp ? fp.label : null,
+    };
+  }
+
+  // Gauges conforme cfg.mode ('split' | 'sum' | 'main'; sem cfg = 'main').
+  function buildGauges(live, cfg) {
+    // `live` já são só medidores ENTRADA (profile da ingestion). O nome só rotula COND × CAG
+    // no modo 'split' (Ilha: os dois são ENTRADA, com contratos separados).
+    const fresh = live.filter((x) => x.fresh);
+    const txt = (x) => `${x.label} ${x.name}`;
+    const cag = fresh.find((x) => /CAG/i.test(txt(x)));
+    const rest = fresh.filter((x) => x !== cag);
+    const mainItems = rest;
+    const mode = cfg?.mode || 'main';
+    const now = new Date();
+    const mk = (label, items, unitKey) => {
+      // Valor principal = média MÓVEL dos últimos 15 min (deslizante; reinicia às 00:00)
+      const mm = items.reduce((a, b) => a + (b.kw || 0), 0);
+      const lim = unitLimit(cfg, unitKey, now);
+      // Tendência: média móvel daqui a k min supondo a potência do último minuto constante
+      // avg(t+k) = (Σ médias de 1 min dos últimos 15−k min + P_atual × k) / 15 (ou menos no início do dia)
+      const P = items.reduce((a, b) => a + (b.pNow || 0), 0);
+      const W = trailingMinutes(items);
+      const futAvg = (k) => {
+        const keep = W.slice(Math.max(0, W.length + k - MM_MIN));
+        return (keep.reduce((a, b) => a + b, 0) + P * k) / (keep.length + k);
+      };
+      const firstCross = (thr) => {
+        if (thr == null || mm >= thr) return null;
+        for (let k = 1; k <= MM_MIN; k++) if (futAvg(k) >= thr) return k;
+        return null;
+      };
+      const ep = episodesOf(items, cfg, unitKey);
+      const refEps = ep ? (OVERRUN_SCOPE === 'dia' ? ep.today.list : ep.episodes) : [];
+      const overMode =
+        ep && refEps.length
+          ? {
+              scope: OVERRUN_SCOPE,
+              posto: lim?.posto,
+              ongoing: ep.ongoing,
+              last: refEps[refEps.length - 1],
+              peak: lim ? ep.peakByPosto[lim.posto] || null : null,
+            }
+          : null;
+      // Um único chip de tendência (o mais grave)
+      let alert = null;
+      if (lim) {
+        const kPeak = overMode?.peak ? firstCross(overMode.peak.kw) : null;
+        if (overMode?.ongoing) {
+          if (kPeak) alert = { lvl: 'crit', txt: `⚠ novo pico do mês em ~${kPeak} min` };
+        } else {
+          const kF = firstCross(lim.multa);
+          const kC = kF ? null : firstCross(lim.crit);
+          const kA = kF || kC ? null : firstCross(lim.att);
+          if (kF) alert = { lvl: 'fine', txt: `⚠ estouro em ~${kF} min` };
+          else if (kPeak) alert = { lvl: 'crit', txt: `⚠ novo pico do mês em ~${kPeak} min` };
+          else if (kC) alert = { lvl: 'crit', txt: `⚠ acima da contratada em ~${kC} min` };
+          else if (kA) alert = { lvl: 'warn', txt: `⚠ atenção em ~${kA} min` };
+        }
+      }
+      return {
+        label,
+        kw: mm,
+        mm,
+        pNow: P,
+        lim,
+        level: demandLevel(mm, lim),
+        alert,
+        overMode,
+        ep,
+        subs: null,
+        title: items.map((b) => b.label).join(' + '),
+      };
+    };
+    const gauges = [];
+    let fpGroups; // grupos de entradas com um FP cada
+    if (mode === 'split') {
+      // split exige COND e CAG ambos ENTRADA; sem CAG ENTRADA → 1 gauge COND (não força) + aviso
+      if (!cag) log.warn?.('[DemandPanel] modo split sem medidor CAG com profile ENTRADA — exibindo só COND');
+      if (mainItems.length) gauges.push(mk('COND', mainItems, 'COND'));
+      if (cag) gauges.push(mk('CAG', [cag], 'CAG'));
+      fpGroups = [{ label: cag ? 'COND' : '', items: mainItems }, ...(cag ? [{ label: 'CAG', items: [cag] }] : [])];
+    } else if (mode === 'sum') {
+      const items = [...mainItems, ...(cag ? [cag] : [])];
+      if (items.length) gauges.push(mk('', items, ''));
+      fpGroups = [{ label: '', items }];
+    } else {
+      // main: todos os medidores ENTRADA do shopping (nenhum filtro por nome)
+      const items = fresh;
+      if (items.length) gauges.push(mk('', items, ''));
+      fpGroups = [{ label: '', items }];
+    }
+    // FP: um por gauge (split: COND/CAG; sum: FP de sistema combinado, ponderado por potência)
+    const fpItems = [];
+    const fpOf = (items) => {
+      const withFp = items.filter((b) => b.fp != null && b.fp > 0);
+      if (!withFp.length) return null;
+      if (withFp.length === 1) return { fp: withFp[0].fp, fpLabel: withFp[0].fpLabel };
+      const pTot = withFp.reduce((a, b) => a + (b.kw || 0), 0);
+      const sTot = withFp.reduce((a, b) => a + (b.kw || 0) / b.fp, 0);
+      return { fp: sTot > 0 ? pTot / sTot : withFp.reduce((a, b) => a + b.fp, 0) / withFp.length, fpLabel: 'Sistema' };
+    };
+    fpGroups.forEach((g) => {
+      const r = fpOf(g.items);
+      if (r) fpItems.push({ label: g.label, ...r });
+    });
+    return { gauges, fpItems };
+  }
+
+  // Nome curto do sensor: label real sem prefixo "Temp."/"Temperatura" e sem sufixo "(Shopping …)"
+  const shortTempName = (d) =>
+    String(d.label || d.name || '')
+      .replace(/^\s*(temperatura|temp)\.?\s*[-–:]?\s*/i, '')
+      .replace(/\s*\((shopping|sc)\b[^)]*\)\s*$/i, '')
+      .trim() || String(d.label || d.name || '—');
+  const tempOff = (t) => (t < IDEAL_MIN ? IDEAL_MIN - t : t > IDEAL_MAX ? t - IDEAL_MAX : 0);
+  // Sensores reais (sem agrupar por piso), os mais fora da faixa primeiro; o card mostra 4 + "+N"
+  function buildTemps(devs) {
+    return devs
+      .filter((d) => Number.isFinite(Number(d.temperature)) && !isOffline(d))
+      .map((d) => ({ name: shortTempName(d), full: d.label || d.name || '', t: Number(d.temperature) }))
+      .sort((a, b) => tempOff(b.t) - tempOff(a.t) || b.t - a.t);
+  }
+
+  // ── Consumo HOJE × PERÍODO (API de ingestion, granularidade 1d) ──
+  // HOJE = 00:00 local → agora (re-lido a cada refresh). PERÍODO = intervalo do menu do HO; a parte
+  // anterior a hoje é cacheada (10 min) e somada ao HOJE ao vivo → 1 chamada por device por refresh.
+  const PAST_TTL = 10 * 60 * 1000;
+  const pastCache = new Map();
+  async function ingSum(domain, ids, startMs, endMs) {
+    if (typeof deps.ingestionTotal !== 'function' || !ids.length || !(endMs > startMs)) return null;
+    const a = new Date(startMs).toISOString();
+    const b = new Date(endMs).toISOString();
+    const vals = await Promise.all(ids.map((id) => Promise.resolve(deps.ingestionTotal(id, domain, a, b)).catch(() => null)));
+    // Qualquer device com falha (null) invalida a soma — evita total parcial silencioso.
+    // ingestionTotal: número (0 = sem consumo) | null = falha.
+    if (vals.some((v) => v == null || !Number.isFinite(Number(v)))) return null;
+    return vals.reduce((x, y) => x + Number(y), 0);
+  }
+  // Último valor bom por chave: a API de ingestion dá 500/timeout intermitente sob carga
+  const lastGood = new Map();
+  const keepGood = (key, v, day) => {
+    if (v != null) {
+      lastGood.set(key, { v, day });
+      return v;
+    }
+    const g = lastGood.get(key);
+    return g && g.day === day ? g.v : null;
+  };
+  async function ingSumCached(domain, ids, startMs, endMs) {
+    const key = `${domain}|${ids.slice().sort().join(',')}|${startMs}|${endMs}`;
+    const hit = pastCache.get(key);
+    if (hit && Date.now() - hit.at < PAST_TTL) return hit.v;
+    const v = await ingSum(domain, ids, startMs, endMs);
+    if (v != null) pastCache.set(key, { at: Date.now(), v });
+    return v;
+  }
+  const ddmm = (ms) => {
+    const d = brt(ms);
+    return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  };
+  async function loadConsumo(domain, ids) {
+    const now = Date.now();
+    const d0 = dayStart();
+    const gk = `${domain}|${ids.join(',')}`;
+    const today = keepGood(`${gk}|today`, await ingSum(domain, ids, d0, now), d0);
+    const p = typeof deps.getPeriod === 'function' ? deps.getPeriod() : null;
+    const ps = p ? Date.parse(p.startISO) : NaN;
+    const pe = p ? Math.min(Date.parse(p.endISO), now) : NaN;
+    if (!Number.isFinite(ps) || !Number.isFinite(pe) || pe <= ps) return { today, period: null, range: null, days: null };
+    let period;
+    if (pe >= d0 && ps < d0) {
+      const past = keepGood(`${gk}|${ps}|past`, await ingSumCached(domain, ids, ps, d0), d0);
+      period = past == null || today == null ? null : past + today;
+    } else if (ps >= d0) {
+      period = await ingSum(domain, ids, ps, pe);
+    } else {
+      period = await ingSumCached(domain, ids, ps, pe);
+    }
+    const lastMs = pe - 1;
+    return {
+      today: ps >= d0 || pe >= d0 ? today : null,
+      period,
+      range: ddmm(ps) === ddmm(lastMs) ? ddmm(ps) : `${ddmm(ps)}–${ddmm(lastMs)}`,
+      mtd: ps === monthStart(new Date(now)) && lastMs >= d0, // dia 1º → hoje
+      days: Math.max(1, Math.round((dayStart(new Date(lastMs)) - dayStart(new Date(ps))) / 864e5) + 1),
+    };
+  }
+
+  async function loadShopping(s) {
+    const info = await loadStatic(s.customerId);
+    const title = info.title || s.title;
+    const owner = (d) => d.ownerName === title || d.ownerName === s.title || d.customerName === title;
+    const live = await Promise.all(info.entradas.map(loadEntradaLive));
+    const cfg = findLimits(title) || findLimits(s.title);
+    const { gauges, fpItems } = buildGauges(live, cfg);
+    const nowD = new Date();
+
+    const eEnt = deps.getDevices('energy', 'entrada').filter(owner);
+    const eEq = deps.getDevices('energy', 'equipments').filter(owner);
+    const eSt = deps.getDevices('energy', 'stores').filter(owner);
+    const wEnt = deps.getDevices('water', 'hidrometro_entrada').filter(owner);
+    const temps = deps.getDevices('temperature', 'termostato').filter(owner);
+    const sum = (arr) => {
+      const v = arr.map((d) => Number(d.consumption)).filter(Number.isFinite);
+      return v.length ? v.reduce((a, b) => a + b, 0) : null;
+    };
+    const all = [...eEnt, ...eEq, ...eSt, ...wEnt, ...temps];
+    const wIng = wEnt.map((d) => d.ingestionId).filter(Boolean);
+    const [eCons, wCons] = await Promise.all([
+      loadConsumo('energy', info.entradaIngIds || []),
+      loadConsumo('water', wIng),
+    ]);
+    // Fallback (ingestion indisponível): valor do período do orquestrador, sinalizado no tooltip
+    const orchE = eEnt.length ? sum(eEnt) : sum([...eEq, ...eSt]);
+    if (eCons.period == null && orchE != null) {
+      eCons.period = orchE;
+      eCons.fallback = eEnt.length ? 'orquestrador (entrada TB)' : 'orquestrador (lojas + equipamentos)';
+    }
+    if (wCons.period == null && sum(wEnt) != null) {
+      wCons.period = sum(wEnt);
+      wCons.fallback = 'orquestrador';
+    }
+    return {
+      title: s.title || title,
+      sigla: sigla(s.title || title),
+      online: all.length ? all.some(isOnline) : null,
+      stopped: eEq.filter(isOffline).length,
+      gauges,
+      fpItems,
+      overruns: {
+        count: gauges.reduce((a, g) => a + (g.ep?.today.n || 0), 0),
+        ms: gauges.reduce((a, g) => a + (g.ep?.today.ms || 0), 0),
+        monthN: gauges.some((g) => g.ep) ? gauges.reduce((a, g) => a + (g.ep?.month.n || 0), 0) : null,
+        monthMs: gauges.reduce((a, g) => a + (g.ep?.month.ms || 0), 0),
+        list: gauges.flatMap((g) => (g.ep?.today.list || []).map((e) => ({ ...e, label: gauges.length > 1 ? g.label : '' }))),
+      },
+      posto: cfg ? { peak: isPeak(cfg, nowD), range: `${hhmm(cfg.peak[0])}–${hhmm(cfg.peak[1])}` } : null,
+      energy: eCons,
+      energySrc: eCons.fallback
+        ? `Período via ${eCons.fallback} (ingestion indisponível)`
+        : `Medidores ENTRADA (ingestion): ${info.entradas.map((e) => e.label).join(' + ') || '—'}`,
+      water: wCons,
+      waterSrc: wCons.fallback ? 'Período via orquestrador' : `Hidrômetros de entrada (ingestion): ${wEnt.map((d) => d.label || d.name).join(' + ') || '—'}`,
+      temps: buildTemps(temps),
+    };
+  }
+
+  // ── Render ──
+  // Arco de 220° (de 160° a 380°, sentido horário, y para baixo)
+  const polar = (cx, cy, r, deg) => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)];
+  const arcPath = (cx, cy, r, a0, a1) => {
+    const [x0, y0] = polar(cx, cy, r, a0);
+    const [x1, y1] = polar(cx, cy, r, a1);
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+
+  function gaugeHtml(g, small) {
+    const A0 = 160;
+    const SW = 220;
+    const lim = g.lim;
+    // Escala: até 10% acima da multa (com limite) ou relativa ao próprio valor (sem limite)
+    const scaleMax = lim ? lim.multa * 1.1 : Math.max(g.kw || 0, 1) * 1.2;
+    const frac = Math.max(0, Math.min(1, (g.kw || 0) / scaleMax));
+    const color = LEVEL_COLOR[g.level];
+    const W = small ? 90 : 176;
+    const r = small ? 35 : 70;
+    const sw = small ? 7 : 12;
+    const cx = W / 2;
+    const cy = r + sw;
+    const H = cy + r * Math.sin((20 * Math.PI) / 180) + sw;
+    let tick = '';
+    if (lim) {
+      // marca na contratada (crítico)
+      const deg = A0 + SW * (lim.crit / scaleMax);
+      const [x0, y0] = polar(cx, cy, r - sw * 0.9, deg);
+      const [x1, y1] = polar(cx, cy, r + sw * 0.9, deg);
+      tick = `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" style="stroke:var(--dp-tick)" stroke-width="${small ? 2 : 3}" stroke-linecap="round"/>`;
+    }
+    const arc = arcPath(cx, cy, r, A0, A0 + SW * frac);
+    // multa: arco preto com contorno claro (visível também no dark)
+    const fill =
+      frac > 0.001
+        ? (g.level === 'fine'
+            ? `<path d="${arc}" style="stroke:var(--dp-fineoutline)" stroke-width="${sw + 3}" fill="none" stroke-linecap="round"/>`
+            : '') + `<path d="${arc}" stroke="${color}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`
+        : '';
+    const over = lim && g.kw >= lim.contracted ? g.kw - lim.contracted : null;
+    const valColor =
+      g.level === 'fine' ? '#000' : g.level === 'crit' ? C.red : g.level === 'warn' ? 'var(--dp-yellowtxt)' : 'var(--dp-strong)';
+    const fineStroke = g.level === 'fine' ? 'stroke:var(--dp-fineoutline);stroke-width:1;paint-order:stroke fill;' : '';
+    const vs = small ? 16 : 34;
+    const valY = cy + r * 0.34 - vs * 0.05; // baseline do número na linha das pontas do arco
+    const subs = g.subs ? `<div class="dp-sub">${g.subs.map((x) => `${esc(x.label)} ${fmt(x.kw)}`).join(' · ')} kW</div>` : '';
+    return `
+      <div class="dp-gauge" title="${esc(g.title)}">
+        ${g.label ? `<div class="dp-glabel">${esc(g.label)}</div>` : ''}
+        <div class="dp-gsvg" style="width:calc(${W}px * var(--dp-gs, 1));">
+          <svg viewBox="0 0 ${W} ${H.toFixed(1)}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;overflow:visible;">
+            <path d="${arcPath(cx, cy, r, A0, A0 + SW)}" style="stroke:var(--dp-track)" stroke-width="${sw}" fill="none" stroke-linecap="round"/>
+            ${fill}${tick}
+            <text x="${cx}" y="${valY.toFixed(1)}" text-anchor="middle" style="font:700 ${vs}px ${MONO};letter-spacing:-1.5px;fill:${valColor};${fineStroke}">${fmt(
+              g.kw
+            )}<tspan dx="${small ? 2 : 4}" style="font:600 ${small ? 11 : 13}px ${MONO};letter-spacing:0;fill:${C.muted};stroke:none;">kW</tspan></text>
+          </svg>
+        </div>
+        <div class="dp-avg">média 15 min</div>${
+          over != null ? `<div class="dp-contr"><span class="dp-over ${g.level === 'fine' ? 'dp-over--fine' : ''}">+${fmt(over)} kW</span></div>` : ''
+        }${subs}${
+          g.alert ? `<div class="dp-alert dp-alert--${g.alert.lvl}">${esc(g.alert.txt)}</div>` : ''
+        }${
+          g.overMode?.ongoing
+            ? `<div class="dp-alert dp-alert--fine dp-alert--ep" title="Média móvel 15 min ≥ 105% da contratada desde ${brtHM(g.overMode.ongoing.start)}">EM ESTOURO há ${fmtDur(
+                Date.now() - g.overMode.ongoing.start
+              )}</div>`
+            : ''
+        }
+      </div>`;
+  }
+  function dm(ms) {
+    const b = brt(ms);
+    return `${String(b.getUTCDate()).padStart(2, '0')}/${String(b.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+
+  // Card de consumo: HOJE em destaque + linha pequena do período do painel
+  // ("Mês até hoje" quando o período vai do dia 1º até hoje).
+  function consumoHtml(label, dot, c, unit, dec, src) {
+    c = c || {};
+    const per = c.mtd ? 'Mês até hoje' : `Período ${c.range ? esc(c.range) : '—'}`;
+    return `<div class="dp-box dp-cons" title="${esc(src)}"><div class="dp-lbl"><i style="background:${dot}"></i>${label}</div><div class="dp-big">${fmt(
+      c.today,
+      dec
+    )}<small>${unit} hoje</small></div>
+      <div class="dp-csub">${per}: <b>${fmt(c.period, dec)}</b> ${unit}</div></div>`;
+  }
+
+  // ── Mini-modal "ⓘ detalhes" de um shopping: tudo que saiu do card ──
+  function infoHtml(s) {
+    const dtm = (ms) => `${dm(ms)} ${brtHM(ms)}`;
+    const sec = (title, body) => `<div class="dp-msec"><div class="dp-mh">${title}</div>${body}</div>`;
+    const none = '<div class="dp-mrow dp-mmuted">—</div>';
+    const blocks = s.gauges
+      .map((g) => {
+        const ep = g.ep;
+        const lim = g.lim;
+        const head = s.gauges.length > 1 ? `<div class="dp-mgroup">${esc(g.label)}</div>` : '';
+        const now = sec(
+          'Agora',
+          `<div class="dp-mrow">Média móvel 15 min <b>${fmt(g.mm)} kW</b>${g.pNow != null ? ` · potência atual <b>${fmt(g.pNow)} kW</b>` : ''}</div>${
+            lim
+              ? `<div class="dp-mrow">${esc(lim.posto)}: atenção <b>${fmt(lim.att)}</b> · contratada <b>${fmt(lim.contracted)}</b> · estouro (105%) <b>${fmt(
+                  lim.multa
+                )}</b> kW</div>`
+              : ''
+          }<div class="dp-mrow dp-mmuted">Entradas: ${esc(g.title || '—')}</div>`
+        );
+        if (!ep) return head + now;
+        const today = ep.today.list.length
+          ? ep.today.list
+              .map(
+                (e) =>
+                  `<div class="dp-mrow"><b>${brtHM(e.start)}–${e.end ? brtHM(e.end) : 'em andamento'}</b> · ${fmtDur((e.end ?? Date.now()) - e.start)} · pico <b>${fmt(
+                    e.peakKw
+                  )} kW</b>${e.maxExcess != null ? ` (+${fmt(e.maxExcess)})` : ''}</div>`
+              )
+              .join('')
+          : none;
+        const first = ep.episodes[0];
+        const last = ep.episodes[ep.episodes.length - 1];
+        const peaks = Object.entries(ep.peakByPosto || {});
+        return (
+          head +
+          now +
+          sec(`Estouros de hoje (${ep.today.n} · ${fmtDur(ep.today.ms)})`, today) +
+          sec('Mês', `<div class="dp-mrow"><b>${ep.month.n}</b> estouro${ep.month.n === 1 ? '' : 's'} · <b>${fmtDur(ep.month.ms)}</b> acima</div>`) +
+          sec(
+            'Último estouro',
+            last
+              ? `<div class="dp-mrow"><b>${dtm(last.start)}–${last.end ? brtHM(last.end) : 'em andamento'}</b> · ${fmtDur(
+                  (last.end ?? Date.now()) - last.start
+                )} · pico <b>${fmt(last.peakKw)} kW</b></div>`
+              : none
+          ) +
+          sec('1º estouro do mês', first ? `<div class="dp-mrow"><b>${dtm(first.start)}</b></div>` : none) +
+          sec(
+            'Pico do mês (média móvel 15 min) por posto',
+            peaks.length
+              ? peaks
+                  .map(
+                    ([posto, p]) =>
+                      `<div class="dp-mrow">${esc(posto)}: <b>${fmt(p.kw)} kW</b> em ${dtm(p.ts)}${
+                        p.contracted ? ` (${p.kw >= p.contracted ? '+' : ''}${fmt(p.kw - p.contracted)} vs contratada)` : ''
+                      }</div>`
+                  )
+                  .join('')
+              : none
+          )
+        );
+      })
+      .join('');
+    return `<div class="dp-mtop"><div><div class="dp-name">${esc(s.title)}</div><div class="dp-sigla">${esc(s.sigla)} · detalhes de demanda</div></div><button class="dp-close" data-dp-mclose title="Fechar">✕</button></div><div class="dp-mbody">${
+      blocks || none
+    }</div>`;
+  }
+
+  function cardHtml(s, idx) {
+    // borda preta: gauge em ≥105% ou episódio de estouro em andamento
+    const anyFine = s.gauges.some((g) => g.level === 'fine' || g.overMode?.ongoing);
+    const anyCrit = s.gauges.some((g) => g.level === 'crit');
+    const small = s.gauges.length > 1;
+    const gaugesHtml = s.gauges.length
+      ? `<div class="dp-gauges ${small ? 'dp-gauges--two' : ''}">${s.gauges.map((g) => gaugeHtml(g, small)).join('')}</div>`
+      : `<div class="dp-empty">Sem telemetria de entrada</div>`;
+    const fpG = s.fpItems || [];
+    const fpHtml = fpG.length
+      ? fpG
+          .map(
+            (g) =>
+              `${fpG.length > 1 && g.label ? `<span class="dp-fplab">${esc(g.label)}</span>` : ''}<span title="FP ${esc(g.fpLabel || '')} ${fmt(g.fp, 3)}" style="color:${g.fp >= FP_MIN ? C.green : C.red};">${fmt(g.fp, 2)}</span>`
+          )
+          .join(' ')
+      : '<span style="color:var(--dp-fg1);">—</span>';
+    const ov = s.overruns || { count: 0, ms: 0, monthN: null, monthMs: 0, list: [] };
+    const ovCls = ov.count ? 'dp-ovr dp-ovr--fine' : 'dp-ovr';
+    const ovTitle = ov.list.length
+      ? `Estouros de hoje (média móvel 15 min ≥ 105% da contratada):\n${ov.list
+          .map(
+            (e) =>
+              `${e.label ? `${e.label}: ` : ''}${brtHM(e.start)}–${e.end ? brtHM(e.end) : 'em andamento'} · ${fmtDur((e.end ?? Date.now()) - e.start)} · pico ${fmt(
+                e.peakKw
+              )} kW`
+          )
+          .join('\n')}`
+      : 'Sem estouros hoje (média móvel 15 min ≥ 105% da contratada)';
+    const ovHtml = `<span class="${ovCls}" title="${esc(ovTitle)}">⚡ ${ov.count} estouro${ov.count === 1 ? '' : 's'} hoje${
+      ov.count ? ` · ${fmtDur(ov.ms)} acima` : ''
+    }</span>${
+      ov.monthN != null
+        ? `<span class="dp-ovr dp-ovr--m" title="Episódios de estouro do mês (desde dia 1º 00:00)">mês: ${ov.monthN}${ov.monthN ? ` · ${fmtDur(ov.monthMs)}` : ''}</span>`
+        : ''
+    }`;
+    const postoHtml = s.posto
+      ? `<span class="dp-posto ${s.posto.peak ? 'dp-posto--peak' : ''}" title="Horário de ponta ${s.posto.range} (dias úteis)">${s.posto.peak ? 'PONTA' : 'FORA PONTA'} · ${s.posto.range} · <b>Contratada ${
+          s.gauges.filter((g) => g.lim).length > 1
+            ? s.gauges
+                .filter((g) => g.lim)
+                .map((g) => `${esc(g.label)} ${fmt(g.lim.contracted)}`)
+                .join(' / ')
+            : fmt(s.gauges.find((g) => g.lim)?.lim.contracted)
+        } kW</b></span>`
+      : '';
+    const shownTemps = s.temps.slice(0, 4);
+    const moreTemps = s.temps.slice(4);
+    const moreHtml = moreTemps.length
+      ? `<span class="dp-more" title="${esc(moreTemps.map((t) => `${t.full || t.name}: ${fmt(t.t, 1)} °C`).join('\n'))}">+${moreTemps.length}</span>`
+      : '';
+    const temps = shownTemps.length
+      ? shownTemps
+          .map((t) => {
+            const col = tempColor(t.t);
+            return `<div class="dp-temp" title="${esc(t.full || t.name)}"><div class="dp-tbar" style="background:${col};"></div><div class="dp-tname">${esc(
+              t.name
+            )}</div><div class="dp-tval" style="color:${col === C.green ? 'var(--dp-strong)' : col === C.yellow ? 'var(--dp-yellowtxt)' : col};">${fmt(t.t, 1)}°C</div></div>`;
+          })
+          .join('')
+      : '<div class="dp-empty" style="grid-column:1/-1;">—</div>';
+    const online =
+      s.online == null
+        ? '<span class="dp-pill">—</span>'
+        : s.online
+          ? `<span class="dp-pill dp-pill--on"><i></i>Online</span>`
+          : `<span class="dp-pill dp-pill--off"><i></i>Offline</span>`;
+    const stopped = s.stopped
+      ? `<span class="dp-pill dp-pill--warn">⚠ ${s.stopped} equip. parado${s.stopped > 1 ? 's' : ''}</span>`
+      : '';
+    return `
+      <section class="dp-card ${anyFine ? 'dp-card--fine' : anyCrit ? 'dp-card--alert' : ''}">
+        <header class="dp-chead">
+          <div><div class="dp-name">${esc(s.title)}</div><div class="dp-sigla">${esc(s.sigla)}</div></div>
+          <div class="dp-pills">${stopped}${online}<button class="dp-info" data-dp-info="${idx}" title="Detalhes: estouros, picos do mês, limites">ⓘ</button></div>
+        </header>
+        <div class="dp-chips">${ovHtml}${postoHtml}</div>
+        <div class="dp-body">
+          <div class="dp-box dp-demand"><div class="dp-lbl dp-lbl--plain">DEMANDA DE ENERGIA</div>${gaugesHtml}</div>
+          <div class="dp-side">
+            ${consumoHtml('CONSUMO DE ENERGIA', 'var(--dp-dot)', s.energy, 'kWh', 0, s.energySrc)}
+            ${consumoHtml('CONSUMO DE ÁGUA', C.blue, s.water, 'm³', 1, s.waterSrc)}
+            <div class="dp-box"><div class="dp-lbl"><i style="background:var(--dp-dot)"></i>FATOR DE POTÊNCIA</div><div class="dp-big dp-fp">${fpHtml}</div></div>
+          </div>
+        </div>
+        <div class="dp-tline"><div class="dp-lbl"><i style="background:var(--dp-muted)"></i>TEMPERATURA MÉDIA</div><div class="dp-ideal">Ideal <b>${fmt(
+          IDEAL_MIN,
+          1
+        )} a ${fmt(IDEAL_MAX, 1)} °C</b>${moreHtml}</div></div>
+        <div class="dp-temps">${temps}</div>
+      </section>`;
+  }
+
+  const CSS = `
+    #${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:Nunito,system-ui,sans-serif;}
+    #${OVERLAY_ID} *{box-sizing:border-box;}
+    #${OVERLAY_ID} .dp-dialog{width:min(1280px,calc(100% - 64px));max-height:85vh;overflow:auto;background:var(--dp-bg);color:var(--dp-fg);border:1px solid var(--dp-line);border-radius:16px;padding:18px 22px 12px;box-shadow:0 24px 60px rgba(0,0,0,.5);transition:width .2s,height .2s;}
+    #${OVERLAY_ID} .dp-dialog.dp-expanded{width:calc(100% - 24px);height:calc(100% - 24px);max-height:none;}
+    /* Tema dark (padrão visual original) */
+    #${OVERLAY_ID} .dp-dialog{--dp-bg:#141414;--dp-fg:#f5f5f5;--dp-strong:#fafafa;--dp-fg1:#d4d4d8;--dp-fg2:#b4b4b8;--dp-muted:#a1a1aa;--dp-lbl:#c4c4c8;--dp-line:#2a2a2a;--dp-chip:#181818;--dp-btn:#232323;--dp-btnline:#3a3a3a;--dp-card:#1d1d1d;--dp-cardline:#2e2e2e;--dp-box:#161616;--dp-redsoft:#f87171;--dp-pilloff:rgba(161,161,170,.16);--dp-track:#2c2c2e;--dp-tick:#ffffff;--dp-dot:#e5e7eb;--dp-yellowtxt:#facc15;--dp-fineoutline:#e5e7eb;--dp-finestroke:1px #e5e7eb;--dp-pt-bg:#3A2A12;--dp-pt-fg:#FFD8A8;--dp-pt-bd:#8A5A1C;--dp-fp-bg:#12321F;--dp-fp-fg:#B7F0CC;--dp-fp-bd:#2F7A4F;}
+    /* Tema light */
+    #${OVERLAY_ID} .dp-dialog[data-theme="light"]{--dp-bg:#f3f4f6;--dp-fg:#1f2937;--dp-strong:#111827;--dp-fg1:#374151;--dp-fg2:#6b7280;--dp-muted:#6b7280;--dp-lbl:#4b5563;--dp-line:#e5e7eb;--dp-chip:#ffffff;--dp-btn:#ffffff;--dp-btnline:#d1d5db;--dp-card:#ffffff;--dp-cardline:#e5e7eb;--dp-box:#f9fafb;--dp-redsoft:#dc2626;--dp-pilloff:rgba(107,114,128,.12);--dp-track:#e5e7eb;--dp-tick:#111827;--dp-dot:#9ca3af;--dp-yellowtxt:#ca8a04;--dp-fineoutline:transparent;--dp-finestroke:0;--dp-pt-bg:#FFF4E5;--dp-pt-fg:#7A3E00;--dp-pt-bd:#F5B971;--dp-fp-bg:#E8F6EE;--dp-fp-fg:#0F5132;--dp-fp-bd:#9FD8B5;box-shadow:0 24px 60px rgba(0,0,0,.25);}
+    #${OVERLAY_ID} .dp-dialog[data-theme="light"] .dp-card{box-shadow:0 1px 3px rgba(17,24,39,.06);}
+    #${OVERLAY_ID} .dp-dialog[data-theme="light"] .dp-pill--on{background:rgba(34,197,94,.12);color:#15803d;}
+    #${OVERLAY_ID} .dp-dialog[data-theme="light"] .dp-chip .post[data-post="FORA PONTA"]{color:#15803d !important;}
+    #${OVERLAY_ID} .dp-grid{zoom:var(--dp-z,1);}
+    #${OVERLAY_ID} .dp-tbtn{background:var(--dp-btn);border:1px solid var(--dp-btnline);color:var(--dp-fg1);border-radius:8px;height:32px;min-width:32px;padding:0 8px;font-size:14px;cursor:pointer;line-height:1;}
+    #${OVERLAY_ID} .dp-tbtn:hover{background:var(--dp-cardline);}
+    /* Indicador AO VIVO */
+    #${OVERLAY_ID} .dp-live{display:flex;align-items:center;gap:8px;border:1px solid var(--dp-line);background:var(--dp-chip);border-radius:8px;padding:6px 10px;white-space:nowrap;}
+    #${OVERLAY_ID} .dp-live .lv{font:800 11px Nunito,sans-serif;letter-spacing:1.2px;color:${C.red};display:flex;align-items:center;gap:6px;}
+    #${OVERLAY_ID} .dp-live .lv i{width:8px;height:8px;border-radius:50%;background:${C.red};display:inline-block;animation:dpPulse 1.4s ease-out infinite;}
+    #${OVERLAY_ID} .dp-live .ago{font:500 12px ${MONO};color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-live.dp-live--stale .lv{color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-live.dp-live--stale .lv i{background:var(--dp-muted);animation:none;}
+    @keyframes dpPulseG{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7);opacity:1;}50%{opacity:.55;}70%{box-shadow:0 0 0 6px rgba(34,197,94,0);}100%{box-shadow:0 0 0 0 rgba(34,197,94,0);opacity:1;}}
+    @keyframes dpPulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.65);opacity:1;}50%{opacity:.55;}70%{box-shadow:0 0 0 7px rgba(239,68,68,0);}100%{box-shadow:0 0 0 0 rgba(239,68,68,0);opacity:1;}}
+    #${OVERLAY_ID} .dp-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:12px;}
+    #${OVERLAY_ID} .dp-title{display:flex;gap:12px;align-items:stretch;}
+    #${OVERLAY_ID} .dp-title .bar{width:4px;border-radius:3px;background:${C.green};}
+    #${OVERLAY_ID} .dp-title h1{margin:0;font:800 20px Nunito,sans-serif;letter-spacing:.2px;color:var(--dp-strong);}
+    #${OVERLAY_ID} .dp-title p{margin:1px 0 0;font:500 12px Nunito,sans-serif;color:var(--dp-fg2);}
+    #${OVERLAY_ID} .dp-right{display:flex;gap:8px;align-items:center;}
+    #${OVERLAY_ID} .dp-chip{border:1px solid var(--dp-line);border-radius:8px;padding:6px 12px;font:500 12.5px ${MONO};color:var(--dp-fg1);display:flex;gap:10px;align-items:center;background:var(--dp-chip);}
+    #${OVERLAY_ID} .dp-chip .k{font:700 9px Nunito,sans-serif;letter-spacing:1.1px;color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-chip .post{font:800 12px ${MONO};letter-spacing:.5px;}
+    #${OVERLAY_ID} .dp-chip .sep{width:1px;align-self:stretch;background:var(--dp-line);}
+    #${OVERLAY_ID} .dp-close{background:var(--dp-btn);border:1px solid var(--dp-btnline);color:var(--dp-fg1);border-radius:8px;width:32px;height:32px;font-size:15px;cursor:pointer;}
+    #${OVERLAY_ID} .dp-close:hover{background:var(--dp-cardline);}
+    #${OVERLAY_ID} .dp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
+    #${OVERLAY_ID} .dp-card{background:var(--dp-card);border:1px solid var(--dp-cardline);border-radius:12px;padding:11px 12px;}
+    #${OVERLAY_ID} .dp-card--alert{border-color:${C.red};box-shadow:0 0 0 1px rgba(239,68,68,.25) inset;}
+    #${OVERLAY_ID} .dp-card--fine{border:2px solid #000;box-shadow:0 0 0 1px var(--dp-fineoutline);}
+    #${OVERLAY_ID} .dp-over--fine{background:#000;color:#fff;box-shadow:0 0 0 1px var(--dp-fineoutline);}
+    #${OVERLAY_ID} .dp-gsvg{max-width:100%;}
+    #${OVERLAY_ID} .dp-avg{font:600 calc(11px * var(--dp-gs, 1)) Nunito,sans-serif;letter-spacing:.6px;color:var(--dp-muted);text-transform:uppercase;margin-top:-2px;}
+    #${OVERLAY_ID} .dp-chips{display:flex;gap:5px;flex-wrap:wrap;margin:-3px 0 8px;}
+    #${OVERLAY_ID} .dp-ovr{display:inline-flex;align-items:center;gap:3px;border-radius:999px;padding:2px 9px;font:700 12px Nunito,sans-serif;background:var(--dp-pilloff);color:var(--dp-muted);white-space:nowrap;}
+    #${OVERLAY_ID} .dp-ovr--m{padding:2px 7px;font-size:12px;}
+    #${OVERLAY_ID} .dp-ovr--crit{background:${C.red};color:#fff;}
+    #${OVERLAY_ID} .dp-ovr--fine{background:#000;color:#fff;box-shadow:0 0 0 1px var(--dp-fineoutline);}
+    #${OVERLAY_ID} .dp-posto{display:inline-flex;align-items:center;gap:0;border-radius:999px;padding:2px 9px;font:600 12px Nunito,sans-serif;background:var(--dp-fp-bg);color:var(--dp-fp-fg);border:1px solid var(--dp-fp-bd);white-space:nowrap;}
+    #${OVERLAY_ID} .dp-posto b{font-weight:800;margin-left:3px;}
+    #${OVERLAY_ID} .dp-posto--peak{background:var(--dp-pt-bg);color:var(--dp-pt-fg);border-color:var(--dp-pt-bd);}
+    #${OVERLAY_ID} .dp-leg .sw--fine{background:#000;box-shadow:0 0 0 1px var(--dp-fineoutline);}
+    #${OVERLAY_ID} .dp-chead{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:9px;gap:6px;}
+    #${OVERLAY_ID} .dp-name{font:700 17px Nunito,sans-serif;color:var(--dp-strong);}
+    #${OVERLAY_ID} .dp-sigla{font:500 11.5px ${MONO};color:var(--dp-muted);letter-spacing:1.4px;margin-top:1px;}
+    #${OVERLAY_ID} .dp-pills{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;}
+    #${OVERLAY_ID} .dp-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 9px;font:700 12px Nunito,sans-serif;background:var(--dp-line);color:var(--dp-fg1);white-space:nowrap;}
+    #${OVERLAY_ID} .dp-pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;}
+    #${OVERLAY_ID} .dp-pill--on{background:rgba(34,197,94,.14);color:${C.green};}
+    #${OVERLAY_ID} .dp-pill--on i{background:${C.green};animation:dpPulseG 1.4s ease-out infinite;}
+    #${OVERLAY_ID} .dp-pill--off i{background:var(--dp-muted);animation:none;}
+    #${OVERLAY_ID} .dp-more{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--dp-pilloff);color:var(--dp-fg1);font:700 12px ${MONO};cursor:help;}
+    #${OVERLAY_ID} .dp-pill--off{background:var(--dp-pilloff);color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-pill--warn{background:rgba(239,68,68,.15);color:var(--dp-redsoft);}
+    #${OVERLAY_ID} .dp-body{display:grid;grid-template-columns:1.1fr 1fr;gap:7px;}
+    #${OVERLAY_ID} .dp-box{background:var(--dp-box);border:1px solid var(--dp-line);border-radius:9px;padding:7px 9px;min-width:0;}
+    #${OVERLAY_ID} .dp-demand{display:flex;flex-direction:column;}
+    #${OVERLAY_ID} .dp-side{display:flex;flex-direction:column;gap:6px;}
+    #${OVERLAY_ID} .dp-lbl{font:700 11px Nunito,sans-serif;letter-spacing:.7px;white-space:nowrap;overflow:hidden;color:var(--dp-lbl);display:flex;align-items:center;gap:5px;}
+    #${OVERLAY_ID} .dp-lbl i{width:5px;height:5px;border-radius:50%;display:inline-block;}
+    #${OVERLAY_ID} .dp-big{font:700 24px ${MONO};color:var(--dp-strong);margin-top:2px;letter-spacing:-.5px;white-space:nowrap;}
+    #${OVERLAY_ID} .dp-csub{font:600 12px Nunito,sans-serif;color:var(--dp-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    #${OVERLAY_ID} .dp-csub b{font:700 12px ${MONO};color:var(--dp-strong);}
+    #${OVERLAY_ID} .dp-big small{font:500 12px ${MONO};color:var(--dp-muted);margin-left:4px;letter-spacing:0;}
+    #${OVERLAY_ID} .dp-fp{display:flex;align-items:baseline;gap:8px;}
+    #${OVERLAY_ID} .dp-fplab{font:600 12px ${MONO};color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-gauges{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding-top:6px;min-width:0;}
+    #${OVERLAY_ID} .dp-gauge{display:flex;flex-direction:column;align-items:center;}
+    #${OVERLAY_ID} .dp-glabel{font:700 calc(11px * var(--dp-gs, 1)) ${MONO};color:var(--dp-lbl);letter-spacing:1px;margin-bottom:2px;}
+    #${OVERLAY_ID} .dp-alert{margin-top:4px;border-radius:6px;padding:2px 7px;font:800 calc(11.5px * var(--dp-gs, 1)) Nunito,sans-serif;text-align:center;line-height:1.25;}
+    #${OVERLAY_ID} .dp-alert--warn{background:rgba(250,204,21,.22);color:var(--dp-yellowtxt);}
+    #${OVERLAY_ID} .dp-alert--crit{background:${C.red};color:#fff;animation:dpBlink 1.2s ease-in-out infinite;}
+    #${OVERLAY_ID} .dp-alert--fine{background:#000;color:#fff;box-shadow:0 0 0 1px var(--dp-fineoutline);animation:dpBlink 1.2s ease-in-out infinite;}
+    @keyframes dpBlink{50%{opacity:.6;}}
+    #${OVERLAY_ID} .dp-alert--ep{animation:none;}
+    #${OVERLAY_ID} .dp-contr{font:500 10.5px Nunito,sans-serif;color:var(--dp-fg2);margin-top:1px;text-align:center;}
+    #${OVERLAY_ID} .dp-contr b{font:700 10.5px ${MONO};color:var(--dp-fg);}
+    #${OVERLAY_ID} .dp-over{display:inline-block;margin-left:5px;background:rgba(239,68,68,.18);color:var(--dp-redsoft);border-radius:4px;padding:1px 5px;font:700 calc(12px * var(--dp-gs, 1)) ${MONO};}
+    #${OVERLAY_ID} .dp-sub{font:500 9.5px ${MONO};color:${C.muted};margin-top:1px;white-space:nowrap;}
+    #${OVERLAY_ID} .dp-empty{flex:1;display:flex;align-items:center;justify-content:center;color:${C.muted};font:600 12px Nunito,sans-serif;min-height:50px;}
+    #${OVERLAY_ID} .dp-tline{display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;}
+    #${OVERLAY_ID} .dp-ideal{font:500 12px Nunito,sans-serif;color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-ideal b{font:600 12px ${MONO};color:var(--dp-fg1);}
+    #${OVERLAY_ID} .dp-temps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;}
+    #${OVERLAY_ID} .dp-temp{background:var(--dp-box);border:1px solid var(--dp-line);border-radius:7px;padding:4px 7px 5px;}
+    #${OVERLAY_ID} .dp-tbar{height:3px;border-radius:2px;margin-bottom:5px;}
+    #${OVERLAY_ID} .dp-tname{font:500 12px Nunito,sans-serif;color:var(--dp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    #${OVERLAY_ID} .dp-tval{font:700 17px ${MONO};}
+    #${OVERLAY_ID} .dp-foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font:500 12px Nunito,sans-serif;color:var(--dp-fg2);flex-wrap:wrap;gap:8px;}
+    #${OVERLAY_ID} .dp-leg{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+    #${OVERLAY_ID} .dp-leg b{color:var(--dp-fg);font-weight:700;}
+    #${OVERLAY_ID} .dp-leg .sw{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle;}
+    #${OVERLAY_ID} .dp-leg .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;}
+    #${OVERLAY_ID} .dp-leg .div{width:1px;height:14px;background:var(--dp-btnline);}
+    #${OVERLAY_ID} .dp-status{font:500 11px ${MONO};color:${C.muted};}
+    #${OVERLAY_ID} .dp-info{border:1px solid var(--dp-btnline);background:var(--dp-btn);color:var(--dp-fg1);border-radius:999px;width:24px;height:24px;font:700 13px Nunito,sans-serif;cursor:pointer;line-height:1;padding:0;}
+    #${OVERLAY_ID} .dp-info:hover{background:var(--dp-cardline);}
+    #${OVERLAY_ID} .dp-mini{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);z-index:2;}
+    #${OVERLAY_ID} .dp-mini[hidden]{display:none;}
+    #${OVERLAY_ID} .dp-mcard{width:min(460px,calc(100% - 48px));max-height:70vh;overflow:auto;background:var(--dp-card);color:var(--dp-fg);border:1px solid var(--dp-cardline);border-radius:12px;padding:14px 16px;box-shadow:0 18px 48px rgba(0,0,0,.35);}
+    #${OVERLAY_ID} .dp-mtop{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;}
+    #${OVERLAY_ID} .dp-mgroup{font:800 11px ${MONO};letter-spacing:1px;color:var(--dp-strong);margin:10px 0 2px;padding-top:6px;border-top:1px solid var(--dp-line);}
+    #${OVERLAY_ID} .dp-msec{margin-top:8px;}
+    #${OVERLAY_ID} .dp-mh{font:700 11px Nunito,sans-serif;letter-spacing:.7px;text-transform:uppercase;color:var(--dp-lbl);margin-bottom:2px;}
+    #${OVERLAY_ID} .dp-mrow{font:500 12.5px Nunito,sans-serif;color:var(--dp-fg1);line-height:1.5;}
+    #${OVERLAY_ID} .dp-mrow b{font:700 12.5px ${MONO};color:var(--dp-strong);}
+    #${OVERLAY_ID} .dp-mmuted{color:var(--dp-muted);}
+    #${OVERLAY_ID} .dp-loading{grid-column:1/-1;text-align:center;padding:80px 0;color:var(--dp-muted);font:600 15px Nunito,sans-serif;}
+  `;
+
+  const legendHtml = () => {
+    const sw = (c) => `<span class="sw" style="background:${c}"></span>`;
+    const dot = (c) => `<span class="dot" style="background:${c}"></span>`;
+    return `<div class="dp-leg">
+      <b>Demanda (média móvel 15 min)</b><span>${sw(C.green)}&lt; 90%</span><span>${sw(C.yellow)}90–100%</span><span>${sw(C.red)}100–105% (tolerância)</span><span><span class="sw sw--fine"></span>≥ 105% (estouro)</span>
+      <span class="div"></span>
+      <b>Fator de potência</b><span>${dot(C.green)}≥ 0,92</span><span>${dot(C.red)}&lt; 0,92</span>
+      <span class="div"></span>
+      <b>Temperatura</b><span>${sw(C.green)}Na faixa ideal</span><span>${sw(C.yellow)}Até 1 °C fora</span><span>${sw(C.orange)}1-2 °C fora</span><span>${sw(C.red)}&gt; 2 °C fora</span>
+    </div>`;
+  };
+
+  // shoppings: [{ customerId, title }]
+  return function openDemandPanel(shoppings) {
+    document.getElementById(OVERLAY_ID)?.__dpClose?.();
+    const ov = document.createElement('div');
+    ov.id = OVERLAY_ID;
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-label', 'Painel à Vista Realtime — Demandas');
+    let theme = 'light'; // default LIGHT; escolha lembrada em localStorage
+    try {
+      if (localStorage.getItem(THEME_KEY) === 'dark') theme = 'dark';
+    } catch (_) {
+      /* localStorage indisponível: fica no default */
+    }
+    ov.innerHTML = `<style>${CSS}</style><div class="dp-dialog" data-theme="${theme}">
+      <div class="dp-top">
+        <div class="dp-title"><div class="bar"></div><div><h1>Painel à Vista Realtime</h1><p>Rede de Shoppings · Telemetria MYIO</p></div></div>
+        <div class="dp-right">
+          <div class="dp-live" data-dp-live title="Atualização automática a cada 30 s"><span class="lv"><i></i><span data-dp-livetxt>AO VIVO</span></span><span class="ago" data-dp-ago>conectando…</span></div>
+          <div class="dp-chip" data-dp-clock></div>
+          <button class="dp-tbtn" data-dp-theme></button>
+          <button class="dp-tbtn" data-dp-expand></button>
+          <button class="dp-close" data-dp-close title="Fechar (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="dp-grid" data-dp-grid><div class="dp-loading">Carregando telemetria…</div></div>
+      <div class="dp-mini" data-dp-mini hidden><div class="dp-mcard" data-dp-mcard></div></div>
+      <div class="dp-foot">${legendHtml()}<div><span class="dp-status" data-dp-status></span>&nbsp;&nbsp;Fonte: MYIO</div></div></div>`;
+    document.body.appendChild(ov);
+
+    const $ = (sel) => ov.querySelector(sel);
+    const tickClock = () => {
+      const d = new Date();
+      const p2 = (n) => String(n).padStart(2, '0');
+      const b = brt(d.getTime());
+      $('[data-dp-clock]').textContent = `${p2(b.getUTCDate())}/${p2(b.getUTCMonth() + 1)}/${b.getUTCFullYear()} · ${p2(b.getUTCHours())}:${p2(
+        b.getUTCMinutes()
+      )}`;
+    };
+    tickClock();
+
+    const dlg = $('.dp-dialog');
+    // ── Tema light/dark ──
+    const paintTheme = () => {
+      dlg.setAttribute('data-theme', theme);
+      const b = $('[data-dp-theme]');
+      b.textContent = theme === 'light' ? '🌙' : '☀️';
+      b.title = theme === 'light' ? 'Tema escuro' : 'Tema claro';
+    };
+    $('[data-dp-theme]').addEventListener('click', () => {
+      theme = theme === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch (_) {
+        /* sem persistência */
+      }
+      paintTheme();
+    });
+    paintTheme();
+
+    // ── Expandir/restaurar + escala do grid (gauges/cards acompanham o tamanho) ──
+    let expanded = false;
+    // Restaurado: gauge no tamanho base (--dp-gs = 1). Expandido: o gauge (SVG com viewBox) e suas
+    // fontes escalam pela largura útil da caixa "Demanda de energia" do card.
+    const GAUGE_BASE_W = 184; // 176 px do gauge (ou 2 × 90 + gap) + folga
+    const fit = () => {
+      dlg.style.setProperty('--dp-z', '1');
+      dlg.style.setProperty('--dp-gs', '1');
+      if (!expanded) return;
+      const box = $('.dp-demand');
+      if (!box) return;
+      const cs = getComputedStyle(box);
+      const inner = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const gs = Math.max(1, Math.min(2.4, inner / GAUGE_BASE_W));
+      dlg.style.setProperty('--dp-gs', gs.toFixed(3));
+    };
+    const paintExpand = () => {
+      dlg.classList.toggle('dp-expanded', expanded);
+      const b = $('[data-dp-expand]');
+      b.textContent = expanded ? '🗗' : '⛶';
+      b.title = expanded ? 'Restaurar' : 'Expandir';
+      fit();
+    };
+    $('[data-dp-expand]').addEventListener('click', () => {
+      expanded = !expanded;
+      paintExpand();
+    });
+    paintExpand();
+    const onResize = () => fit();
+    window.addEventListener('resize', onResize);
+    // Expandir/restaurar anima a largura (transition) → recalcula quando o diálogo termina de mudar
+    let rafFit = 0;
+    const ro =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            cancelAnimationFrame(rafFit);
+            rafFit = requestAnimationFrame(fit);
+          })
+        : null;
+    ro?.observe(dlg);
+
+    // ── Indicador AO VIVO: "atualizado há Xs"; cinza + "sem atualização" se o refresh falhar ──
+    let lastOkAt = 0;
+    let lastFailed = false;
+    const tickLive = () => {
+      const live = $('[data-dp-live]');
+      const stale = lastFailed || !lastOkAt;
+      live.classList.toggle('dp-live--stale', lastFailed);
+      $('[data-dp-livetxt]').textContent = lastFailed ? 'SEM ATUALIZAÇÃO' : 'AO VIVO';
+      if (lastFailed) {
+        $('[data-dp-ago]').textContent = lastOkAt ? `último há ${Math.round((Date.now() - lastOkAt) / 1000)}s` : '';
+      } else {
+        $('[data-dp-ago]').textContent = stale ? 'conectando…' : `atualizado há ${Math.round((Date.now() - lastOkAt) / 1000)}s`;
+      }
+    };
+
+    let busy = false;
+    let closed = false;
+    // ── Mini-modal de detalhes (mesmo tema; atualiza junto com o refresh) ──
+    let lastOk = [];
+    let miniIdx = null;
+    const openMini = (i) => {
+      if (!lastOk[i]) return;
+      miniIdx = i;
+      $('[data-dp-mcard]').innerHTML = infoHtml(lastOk[i]);
+      $('[data-dp-mini]').hidden = false;
+    };
+    const closeMini = () => {
+      miniIdx = null;
+      $('[data-dp-mini]').hidden = true;
+    };
+    dlg.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-dp-info]');
+      if (b) return openMini(Number(b.getAttribute('data-dp-info')));
+      if (e.target.closest('[data-dp-mclose]') || e.target === $('[data-dp-mini]')) closeMini();
+    });
+    const refresh = async () => {
+      if (busy || closed) return;
+      busy = true;
+      try {
+        const results = await Promise.all(
+          shoppings.map((s) =>
+            loadShopping(s).catch((err) => {
+              log.warn?.('[DemandPanel] falha ao carregar shopping', s.title, err?.message || err);
+              return null;
+            })
+          )
+        );
+        if (closed) return;
+        let ok = results.filter(Boolean);
+        if (typeof deps.decorate === 'function') ok = deps.decorate(ok) || ok;
+        // Falha = nenhum shopping carregou (ou nenhuma entrada respondeu à telemetria)
+        lastFailed = !ok.length || ok.every((s) => !s.gauges.length);
+        if (ok.length) {
+          lastOk = ok;
+          $('[data-dp-grid]').innerHTML = ok.map((x, i) => cardHtml(x, i)).join('');
+          if (miniIdx != null && lastOk[miniIdx]) $('[data-dp-mcard]').innerHTML = infoHtml(lastOk[miniIdx]);
+        } else if (!lastOkAt) {
+          $('[data-dp-grid]').innerHTML = '<div class="dp-loading">Sem dados de shoppings.</div>';
+        }
+        if (!lastFailed) {
+          lastOkAt = Date.now();
+          $('[data-dp-status]').textContent = `atualizado ${new Date(lastOkAt).toLocaleTimeString('pt-BR')} · refresh 30 s`;
+        }
+        fit();
+      } catch (err) {
+        lastFailed = true;
+        log.warn?.('[DemandPanel] refresh falhou', err?.message || err);
+      } finally {
+        busy = false;
+        if (!closed) tickLive();
+      }
+    };
+
+    const tRefresh = setInterval(refresh, REFRESH_MS);
+    const tClock = setInterval(tickClock, 15000);
+    const tLive = setInterval(tickLive, 1000);
+    tickLive();
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (miniIdx != null) closeMini();
+      else close();
+    };
+    function close() {
+      closed = true;
+      clearInterval(tRefresh);
+      clearInterval(tClock);
+      clearInterval(tLive);
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+      cancelAnimationFrame(rafFit);
+      document.removeEventListener('keydown', onKey);
+      ov.remove();
+    }
+    ov.__dpClose = close;
+    document.addEventListener('keydown', onKey);
+    $('[data-dp-close]').addEventListener('click', close);
+    ov.addEventListener('click', (e) => {
+      if (e.target === ov) close(); // clique no backdrop fecha
+    });
+    refresh();
+    return { close, refresh };
+  };
+}
+
 function buildCustomerCardsFromDatasource(data) {
   const customerMap = new Map();
 

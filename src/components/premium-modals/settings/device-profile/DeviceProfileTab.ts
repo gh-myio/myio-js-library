@@ -25,6 +25,46 @@
  */
 
 import { TariffApiClient, type WireTariffCategory } from '../../../pricing-panel/tariffApiClient';
+import { openConfirmDialog, openMessageDialog } from '../../dialog';
+import type { ConfirmDialogParams } from '../../dialog/types';
+import {
+  addFieldChange,
+  emitDeviceSettingsChanged,
+  resolveDashboardCustomerId,
+  settingsProfileDomain,
+  type DeviceFieldChanges,
+} from '../deviceSettingsEvents';
+import {
+  confirmIdentifierChange,
+  describeSiblingFailures,
+  findSpaceSiblings,
+  identifierChanged,
+  newIdentifierBatchId,
+  writeIdentifierToSiblings,
+  type SpaceSibling,
+  type SpaceSiblingsResolver,
+} from '../spaceSiblings';
+import { recordIdentifierChanges, type IdentifierChangeTarget } from '../device-changes/deviceChangesQueue';
+import type { DeviceSettingsEntityResult } from '../deviceSettingsEvents';
+import type { ChangeAuthor } from '../types';
+import {
+  getActiveProfile,
+  resolveCategory,
+  resolveGroup,
+  type ClassificationDomain,
+  type DeviceClassificationProfile,
+} from '../../../../utils/devices/deviceClassificationProfile';
+import {
+  DEVICE_PROFILE_CATEGORY_LABELS,
+  DEVICE_PROFILE_DOMAIN_LABELS,
+  DEVICE_PROFILE_GROUP_LABELS,
+  getDeviceProfileSuggestions,
+  previewDeviceProfileDestination,
+  resolveObservedDeviceProfiles,
+  type DeviceProfileDestination,
+  type ObservedDeviceProfile,
+  type ObservedProfilesResolver,
+} from './deviceProfileSuggestions';
 
 export interface DeviceProfileTabConfig {
   container: HTMLElement;
@@ -43,7 +83,52 @@ export interface DeviceProfileTabConfig {
     /** Default: atributo SERVER_SCOPE `gcdrDeviceId` */
     deviceId?: string;
   };
+  /** RFC-0243: domain of the opener — hint for the event and base of the inline "card movido" notice. */
+  domain?: 'energy' | 'water' | 'temperature';
+  /** RFC-0243: TB customer of the dashboard (default `MyIOUtils.customerTB_ID`). */
+  dashboardCustomerId?: string;
+  /** RFC-0243: mount target of `openMessageDialog` (the Settings overlay; default document.body). */
+  dialogContainer?: HTMLElement;
+  /**
+   * RFC-0243 A2: devices of this dashboard sharing the identifier (space siblings).
+   * Default: `window.MyIOOrchestrator.findDevicesByIdentifier`; none → no siblings dialog.
+   */
+  spaceSiblingsResolver?: SpaceSiblingsResolver | null;
+  /** RFC-0243 A2: who made the change (GCDR history — the customer API key carries no user). */
+  changedBy?: () => ChangeAuthor | undefined;
+  /** RFC-0243 A2: customer scope of the ED-1413 queue entries (gcdrCustomerId / tenant). */
+  gcdrScope?: string;
+  /** RFC-0243 B: confirmation dialog (owner leaves / domain move). Default `openConfirmDialog` (RFC-0205). */
+  openDialog?: (params: ConfirmDialogParams) => Promise<string | null>;
+  /**
+   * RFC-0243 C (AC-14): `deviceProfile` values observed on this dashboard, per domain.
+   * Default: `window.MyIOOrchestrator.getObservedDeviceProfiles`; older MAIN / none → `[]`.
+   */
+  observedProfilesResolver?: ObservedProfilesResolver | null;
+  /**
+   * RFC-0243 C (AC-14): active classification profile of the dashboard (combobox rules + preview).
+   * Default: `MyIOUtils.deviceClassificationProfile` (MAIN) → `getActiveProfile()`.
+   * `null` → no rules: suggestions from observed values only, preview "destino indisponível".
+   */
+  classificationProfile?: DeviceClassificationProfile | null;
 }
+
+/** RFC-0243: inline message under a row (destination of the card, or the error of a write). */
+interface RowNotice {
+  text: string;
+  tone: 'info' | 'warn' | 'error';
+}
+
+/** RFC-0243: human names of the classification groups/categories used in the inline notice. */
+const GROUP_LABELS = DEVICE_PROFILE_GROUP_LABELS;
+const CATEGORY_LABELS = DEVICE_PROFILE_CATEGORY_LABELS;
+const DOMAIN_LABELS = DEVICE_PROFILE_DOMAIN_LABELS;
+
+/** RFC-0243 C: max suggestions rendered in the `deviceProfile` combobox. */
+const PROFILE_SUGGESTIONS_LIMIT = 50;
+let comboSeq = 0;
+
+const DEVICE_PROFILE_UNDEFINED_TOOLTIP = 'Sem perfil: este device é contabilizado como Área Comum';
 
 /** Estado da categoria de tarifa (GCDR) do device. */
 interface TariffCategoryState {
@@ -155,6 +240,10 @@ export class DeviceProfileTab {
   private deviceProfileOptions: DeviceProfileOption[] | null = null;
   private customerOptions: CustomerOption[] | null = null;
   private tariff: TariffCategoryState = { status: 'loading', current: null, categories: [] };
+  /** RFC-0243: inline notice per row field — survives the re-render after a save. */
+  private rowNotices = new Map<string, RowNotice>();
+  /** RFC-0243 C: observed `deviceProfile` values per domain (read once per tab). */
+  private observedCache = new Map<string, ObservedDeviceProfile[]>();
 
   constructor(config: DeviceProfileTabConfig) {
     this.config = config;
@@ -361,6 +450,123 @@ export class DeviceProfileTab {
     else this.attributes.push({ key, value });
   }
 
+  /** RFC-0243 A2: the same SERVER_SCOPE write on ANOTHER device (a space sibling). Never throws. */
+  private async saveAttributesFor(
+    tbDeviceId: string,
+    payload: Record<string, unknown>
+  ): Promise<{ ok: boolean; written?: Record<string, unknown>; error?: unknown }> {
+    try {
+      const res = await fetch(
+        `${this.config.tbBaseUrl}/api/plugins/telemetry/DEVICE/${tbDeviceId}/attributes/SERVER_SCOPE`,
+        {
+          method: 'POST',
+          headers: this.headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload),
+        }
+      );
+      return res.ok ? { ok: true, written: { ...payload } } : { ok: false, error: `HTTP ${res.status}` };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  }
+
+  /**
+   * RFC-0243 A2 — inline ✏️ of `identifier`: resolves the space siblings with the OLD value
+   * (before the write), asks "apenas este / todos / cancelar" when there are any, writes, then
+   * publishes ONE event (entities[] + batchId) and records the GCDR history (ED-1413 queue).
+   * @returns false when the user cancelled (nothing written).
+   */
+  private async commitIdentifier(value: string): Promise<boolean> {
+    const deviceId = this.config.deviceId;
+    const previous = String(this.attrValue('identifier') ?? '').trim();
+    if (!identifierChanged(previous, value)) {
+      // Same LUC (or cleared): plain write, as before
+      await this.saveAttribute('identifier', value);
+      this.emitChange('identifier', previous, value);
+      return true;
+    }
+
+    const siblings = previous
+      ? await findSpaceSiblings({ identifier: previous, deviceId, resolver: this.config.spaceSiblingsResolver })
+      : [];
+    const scope = await confirmIdentifierChange({
+      from: previous,
+      to: value,
+      siblings,
+      container: this.config.dialogContainer,
+    });
+    if (scope === 'cancel') return false;
+
+    await this.saveAttribute('identifier', value); // failure → row error, siblings untouched
+
+    const entities: DeviceSettingsEntityResult[] = [];
+    const own: Partial<DeviceFieldChanges> = {};
+    addFieldChange(own, 'identifier', previous, value);
+    entities.push({ deviceId, changes: own });
+    const targets: IdentifierChangeTarget[] = [
+      { tbDeviceId: deviceId, gcdrDeviceId: this.gcdrDeviceId(), from: previous, label: this.entity?.label },
+    ];
+
+    let batchId: string | undefined;
+    if (scope === 'all' && siblings.length > 0) {
+      batchId = newIdentifierBatchId();
+      const results = await writeIdentifierToSiblings({
+        siblings,
+        identifier: value,
+        save: (tbId, payload) => this.saveAttributesFor(tbId, payload),
+      });
+      const failed: SpaceSibling[] = [];
+      for (const r of results) {
+        const from = String(r.sibling.identifier ?? previous).trim();
+        if (!r.ok) {
+          failed.push(r.sibling);
+          continue;
+        }
+        const changes: Partial<DeviceFieldChanges> = {};
+        addFieldChange(changes, 'identifier', from, value);
+        entities.push({ deviceId: r.sibling.tbId, changes });
+        targets.push({
+          tbDeviceId: r.sibling.tbId,
+          gcdrDeviceId: r.sibling.gcdrDeviceId,
+          from,
+          label: r.sibling.label || r.sibling.name,
+        });
+      }
+      this.rowNotices.set(
+        'identifier',
+        failed.length
+          ? { tone: 'error', text: describeSiblingFailures(failed, previous) }
+          : { tone: 'info', text: `LUC atualizado em ${results.length + 1} sensores do espaço` }
+      );
+    }
+
+    try {
+      emitDeviceSettingsChanged({
+        source: 'device-profile',
+        domain: this.config.domain,
+        dashboardCustomerId: resolveDashboardCustomerId(this.config.dashboardCustomerId),
+        ...(batchId ? { batchId } : {}),
+        entities,
+      });
+    } catch (e) {
+      console.warn('[DeviceProfileTab] RFC-0243: failed to emit device-settings-changed:', e);
+    }
+
+    try {
+      const g = this.config.gcdr || {};
+      recordIdentifierChanges(
+        { targets, to: value, changedBy: this.config.changedBy?.(), batchId },
+        {
+          api: { gcdrApiBaseUrl: g.baseUrl, gcdrApiKey: g.apiKey, gcdrTenantId: g.tenantId },
+          scope: this.config.gcdrScope,
+        }
+      );
+    } catch (e) {
+      console.error('[DeviceProfileTab] RFC-0243: failed to record identifier change in GCDR:', e);
+    }
+    return true;
+  }
+
   /** Fetch → patch one field → `POST /api/device` (same pattern as saveEntityLabel/changeDeviceProfile). */
   private async saveEntityField(patch: Partial<TbDeviceEntity>): Promise<void> {
     const { tbBaseUrl, deviceId } = this.config;
@@ -472,8 +678,359 @@ export class DeviceProfileTab {
       return { ok: false, message: `Nenhum device na Ingestion API com centralId=${centralId} e slaveId=${slaveIdNum}.` };
     }
 
+    const previousIngestionId = this.attrValue('ingestionId');
     await this.saveAttribute('ingestionId', match.id);
+    // RFC-0243: the sync is a write outside commitEdit — publish it too
+    this.emitChange('ingestionId', previousIngestionId, match.id);
     return { ok: true, message: `ingestionId atualizado: ${match.id}` };
+  }
+
+  // --------------------------------------------------------------------------
+  // RFC-0243 — live update of the dashboard + inline feedback
+  // --------------------------------------------------------------------------
+
+  /** Emits `myio:device-settings-changed` for one confirmed write (no-op when nothing changed). */
+  private emitChange(key: string, from: unknown, to: unknown, extra?: (changes: Partial<DeviceFieldChanges>) => void): void {
+    try {
+      const changes: Partial<DeviceFieldChanges> = {};
+      addFieldChange(changes, key, from, to);
+      extra?.(changes);
+      emitDeviceSettingsChanged({
+        source: 'device-profile',
+        domain: this.config.domain,
+        dashboardCustomerId: resolveDashboardCustomerId(this.config.dashboardCustomerId),
+        entities: [{ deviceId: this.config.deviceId, changes }],
+      });
+    } catch (e) {
+      console.warn('[DeviceProfileTab] RFC-0243: failed to emit device-settings-changed:', e);
+    }
+  }
+
+  /** Domain of the open device before/after a `deviceProfile` change (single rule — settingsProfileDomain). */
+  private profileDomains(fromProfile: string, toProfile: string): { from: string; to: string } {
+    const base = this.config.domain || 'energy';
+    const from = settingsProfileDomain(fromProfile) || base;
+    const to = settingsProfileDomain(toProfile) || from;
+    return { from, to };
+  }
+
+  /**
+   * RFC-0243 fatia B §3.5 — a `deviceProfile` of another domain is never blocked, but asks first:
+   * "Este device vai sair de Energia e passar para Água". Same domain → no dialog.
+   * @returns false when the user cancelled or dismissed (nothing is written).
+   */
+  private async confirmDomainMove(fromProfile: string, toProfile: string): Promise<boolean> {
+    if (!toProfile) return true;
+    const { from, to } = this.profileDomains(fromProfile, toProfile);
+    if (from === to) return true;
+    const choice = await (this.config.openDialog ?? openConfirmDialog)({
+      title: 'Mudança de domínio',
+      message: `Este device vai sair de ${DOMAIN_LABELS[from] || from} e passar para ${DOMAIN_LABELS[to] || to}.`,
+      buttons: [
+        { label: 'Cancelar', variant: 'secondary', value: 'cancel', autoFocus: true },
+        { label: `Mover para ${DOMAIN_LABELS[to] || to}`, variant: 'primary', value: 'confirm' },
+      ],
+      container: this.config.dialogContainer,
+    });
+    return choice === 'confirm';
+  }
+
+  /**
+   * RFC-0243 fatia B AC-5 — owner change: asks ONLY when the device really leaves this dashboard
+   * (new owner ≠ dashboard customer). Unknown dashboard customer, or the device coming back to it
+   * → no dialog. No "Desfazer" (O-6).
+   * @returns false when the user cancelled or dismissed (nothing is written).
+   */
+  private async confirmOwnerLeave(newCustomerId: string): Promise<boolean> {
+    if (!this.ownerLeavesDashboard(newCustomerId)) return true;
+    const choice = await (this.config.openDialog ?? openConfirmDialog)({
+      title: 'Alterar owner',
+      message:
+        'Este device sairá deste dashboard: o card e os totais deixam de contar com ele. ' +
+        'Para voltar, será preciso alterar o owner novamente.',
+      buttons: [
+        { label: 'Cancelar', variant: 'secondary', value: 'cancel', autoFocus: true },
+        { label: 'Alterar owner', variant: 'danger', value: 'confirm' },
+      ],
+      container: this.config.dialogContainer,
+    });
+    return choice === 'confirm';
+  }
+
+  private ownerLeavesDashboard(newCustomerId: string): boolean {
+    const dashboard = resolveDashboardCustomerId(this.config.dashboardCustomerId);
+    return !!dashboard && !!newCustomerId && String(newCustomerId) !== String(dashboard);
+  }
+
+  /**
+   * Where the card goes after a `deviceProfile` change (same active classification
+   * profile the dashboard uses), including a move to another domain (fatia B).
+   */
+  private describeProfileMove(fromProfile: string, toProfile: string): RowNotice | null {
+    try {
+      const baseDomain = (this.config.domain || 'energy') as ClassificationDomain;
+      // Same domain rule as MAIN_VIEW (settingsProfileDomain): the notice says what the dashboard does
+      const fromDomain = (settingsProfileDomain(fromProfile) || baseDomain) as ClassificationDomain;
+      const toDomain = (settingsProfileDomain(toProfile) || fromDomain) as ClassificationDomain;
+      const identifier = String(this.attrValue('identifier') ?? '');
+      const profile = this.classificationProfile() ?? getActiveProfile();
+      if (toProfile && toDomain !== fromDomain) {
+        // Fatia B: o dashboard move o card de domínio ao vivo (MAIN MOVE-DOMAIN)
+        const group = resolveGroup({ deviceProfile: toProfile, identifier }, profile, toDomain).group;
+        const where = group && group !== 'ocultos' ? ` → ${GROUP_LABELS[group] || group}` : '';
+        return { tone: 'info', text: `Card movido para ${DOMAIN_LABELS[toDomain] || toDomain}${where}` };
+      }
+      const before = resolveGroup({ deviceProfile: fromProfile, identifier }, profile, baseDomain).group;
+      const after = resolveGroup({ deviceProfile: toProfile, identifier }, profile, baseDomain).group;
+      if (after === 'ocultos') {
+        return before === 'ocultos'
+          ? null
+          : { tone: 'warn', text: 'Card oculto do dashboard (perfil classificado como Ocultos)' };
+      }
+      const groupLabel = GROUP_LABELS[after] || after;
+      let destination = groupLabel;
+      let categoryChanged = false;
+      if (baseDomain === 'energy' && after === 'areacomum') {
+        const category = resolveCategory({ deviceProfile: toProfile, identifier }, profile, 'energy').category;
+        const previous = resolveCategory({ deviceProfile: fromProfile, identifier }, profile, 'energy').category;
+        categoryChanged = category !== previous;
+        if (category && category !== 'lojas') destination = `${groupLabel} → ${CATEGORY_LABELS[category] || category}`;
+      }
+      if (after === before && !categoryChanged) return null;
+      return { tone: 'info', text: `Card movido para ${destination}` };
+    } catch (e) {
+      console.warn('[DeviceProfileTab] RFC-0243: could not resolve the destination group:', e);
+      return null;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // RFC-0243 fatia C (AC-14) — deviceProfile combobox + destination preview
+  // --------------------------------------------------------------------------
+
+  /** Active classification profile of the dashboard: config → MAIN (`MyIOUtils`) → library active one. */
+  private classificationProfile(): DeviceClassificationProfile | null {
+    if (this.config.classificationProfile !== undefined) return this.config.classificationProfile;
+    try {
+      const fromMain = (window as unknown as { MyIOUtils?: { deviceClassificationProfile?: unknown } }).MyIOUtils
+        ?.deviceClassificationProfile as DeviceClassificationProfile | undefined;
+      if (fromMain && typeof fromMain === 'object' && fromMain.domains?.energy) return fromMain;
+    } catch {
+      // sem window (testes/SSR)
+    }
+    try {
+      return getActiveProfile() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Domain of the device as it is now (profile rule, else the opener's domain). */
+  private currentProfileDomain(): string {
+    return settingsProfileDomain(String(this.attrValue('deviceProfile') ?? '').trim()) || this.config.domain || 'energy';
+  }
+
+  private observedFor(domain: string): ObservedDeviceProfile[] {
+    let list = this.observedCache.get(domain);
+    if (!list) {
+      list = resolveObservedDeviceProfiles(domain, this.config.observedProfilesResolver);
+      this.observedCache.set(domain, list);
+    }
+    return list;
+  }
+
+  /** Where the card goes with `value` — same rules as the dashboard, target domain's rules. */
+  private profilePreview(value: string): DeviceProfileDestination {
+    const currentDomain = this.currentProfileDomain();
+    const target = settingsProfileDomain(value) || currentDomain;
+    return previewDeviceProfileDestination({
+      value,
+      item: { identifier: String(this.attrValue('identifier') ?? '') },
+      currentDomain,
+      customerProfile: this.classificationProfile(),
+      observedProfiles: this.observedFor(target),
+    });
+  }
+
+  /**
+   * ✏️ of `deviceProfile`: accessible combobox (free text allowed) with suggestions from the
+   * active rules + observed profiles and the destination of each one, plus a live preview of the
+   * typed value. ↑/↓ move, Enter picks (or saves when the list is closed), Esc closes the list.
+   */
+  private beginProfileCombobox(row: HTMLElement, wrap: HTMLElement): void {
+    const current = String(this.attrValue('deviceProfile') ?? '').trim();
+    const domain = this.currentProfileDomain();
+    const listId = `dpt-dp-list-${++comboSeq}`;
+    const previewId = `${listId}-preview`;
+    wrap.innerHTML = this.editorHtml(
+      `<span class="dpt-combo">
+        <input class="dpt-input dpt-combo-input" data-edit type="text" role="combobox" aria-autocomplete="list"
+          aria-haspopup="listbox" aria-expanded="false" aria-controls="${listId}" aria-describedby="${previewId}"
+          aria-label="Device Profile" autocomplete="off" spellcheck="false" value="${this.esc(current)}" />
+        <ul class="dpt-combo-list" id="${listId}" role="listbox" aria-label="Sugestões de Device Profile" hidden></ul>
+      </span>`
+    );
+    row.parentElement?.querySelector(`[data-preview-for="deviceProfile"]`)?.remove();
+    row.insertAdjacentHTML(
+      'afterend',
+      `<div class="dpt-row-notice dpt-combo-preview" id="${previewId}" data-preview-for="deviceProfile" data-testid="dpt-profile-preview" role="status" aria-live="polite"></div>`
+    );
+
+    const input = wrap.querySelector('input[data-edit]') as HTMLInputElement;
+    const list = wrap.querySelector('ul[role="listbox"]') as HTMLUListElement;
+    const preview = row.nextElementSibling as HTMLElement;
+    if (!input || !list || !preview) return;
+
+    let options: string[] = [];
+    let active = -1;
+    let dirty = false; // before typing, every suggestion is listed (the input holds the current value)
+
+    const updatePreview = (): void => {
+      const value = input.value.trim();
+      const p = this.profilePreview(value);
+      preview.className = `dpt-row-notice dpt-row-notice--${p.tone} dpt-combo-preview`;
+      preview.dataset.unknown = String(p.unknown);
+      preview.textContent = `Destino ao salvar: ${value || '(vazio)'} → ${p.text}`;
+    };
+    const setActive = (i: number): void => {
+      active = i;
+      list.querySelectorAll<HTMLElement>('[role="option"]').forEach((el, idx) => {
+        el.setAttribute('aria-selected', String(idx === i));
+        el.classList.toggle('dpt-combo-opt--active', idx === i);
+        if (idx === i) el.scrollIntoView?.({ block: 'nearest' });
+      });
+      if (i >= 0) input.setAttribute('aria-activedescendant', `${listId}-opt-${i}`);
+      else input.removeAttribute('aria-activedescendant');
+    };
+    const close = (): void => {
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      setActive(-1);
+    };
+    const open = (): void => {
+      const suggestions = getDeviceProfileSuggestions({
+        domain,
+        customerProfile: this.classificationProfile(),
+        observedProfiles: this.observedFor(domain),
+        query: dirty ? input.value : '',
+        limit: PROFILE_SUGGESTIONS_LIMIT,
+      });
+      options = suggestions.map((s) => s.value);
+      if (options.length === 0) {
+        list.innerHTML = '';
+        close();
+        return;
+      }
+      list.innerHTML = suggestions
+        .map((s, i) => {
+          const p = this.profilePreview(s.value);
+          const tags = [
+            s.value.toUpperCase() === current.toUpperCase() ? 'atual' : '',
+            s.observed ? `${s.count} no painel` : '',
+            s.ruleBacked ? 'regra' : '',
+          ].filter(Boolean);
+          return `<li role="option" id="${listId}-opt-${i}" class="dpt-combo-opt" data-index="${i}" aria-selected="false">
+            <span class="dpt-combo-val">${this.esc(s.value)}</span>
+            <span class="dpt-combo-dest dpt-combo-dest--${p.tone}">→ ${this.esc(p.text)}</span>
+            ${tags.length ? `<span class="dpt-combo-tags">${this.esc(tags.join(' · '))}</span>` : ''}
+          </li>`;
+        })
+        .join('');
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      setActive(-1);
+    };
+    const choose = (i: number): void => {
+      if (i < 0 || i >= options.length) return;
+      input.value = options[i];
+      dirty = true;
+      close();
+      updatePreview();
+      input.focus();
+    };
+
+    input.addEventListener('input', () => {
+      dirty = true;
+      updatePreview();
+      open();
+    });
+    input.addEventListener('keydown', (ev: KeyboardEvent) => {
+      const isOpen = !list.hidden;
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (!isOpen) open();
+        if (options.length) setActive(Math.min(active + 1, options.length - 1));
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (!isOpen) {
+          open();
+          if (options.length) setActive(options.length - 1);
+        } else if (options.length) setActive(Math.max(active - 1, 0));
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (isOpen && active >= 0) choose(active);
+        else (row.querySelector('button[data-action="save"]') as HTMLButtonElement | null)?.click();
+      } else if (ev.key === 'Escape') {
+        if (isOpen) {
+          // only closes the list — the Settings modal stays open
+          ev.preventDefault();
+          ev.stopPropagation();
+          close();
+        }
+      } else if (ev.key === 'Tab') {
+        close();
+      }
+    });
+    input.addEventListener('blur', () => close());
+    // mousedown keeps the focus on the input (no blur before the click)
+    list.addEventListener('mousedown', (ev) => ev.preventDefault());
+    list.addEventListener('click', (ev) => {
+      const li = (ev.target as HTMLElement).closest('[role="option"]') as HTMLElement | null;
+      if (li) choose(Number(li.dataset.index));
+    });
+
+    updatePreview();
+    input.focus();
+    input.select();
+    open();
+  }
+
+  /** Inline error on the row; `openMessageDialog` when the row is not on screen. */
+  private showRowError(field: string, message: string): void {
+    this.rowNotices.set(field, { tone: 'error', text: message });
+    const row = this.findRow(field);
+    if (row) {
+      this.paintRowNotice(row, field);
+      return;
+    }
+    void openMessageDialog({
+      title: 'Perfil do dispositivo',
+      message,
+      severity: 'error',
+      container: this.config.dialogContainer,
+    });
+  }
+
+  private findRow(field: string): HTMLElement | null {
+    const rows = this.config.container.querySelectorAll<HTMLElement>('.dpt-row[data-field]');
+    for (const row of Array.from(rows)) if (row.dataset.field === field) return row;
+    return null;
+  }
+
+  private rowNoticeHtml(field: string): string {
+    const n = this.rowNotices.get(field);
+    if (!n) return '';
+    return `<div class="dpt-row-notice dpt-row-notice--${n.tone}" data-notice-for="${this.esc(field)}" role="${
+      n.tone === 'error' ? 'alert' : 'status'
+    }">${this.esc(n.text)}</div>`;
+  }
+
+  /** Repaints the notice of one row without re-rendering the tab (keeps an open editor). */
+  private paintRowNotice(row: HTMLElement, field: string): void {
+    const next = row.nextElementSibling as HTMLElement | null;
+    if (next?.dataset?.noticeFor === field) next.remove();
+    const html = this.rowNoticeHtml(field);
+    if (html) row.insertAdjacentHTML('afterend', html);
   }
 
   private async fetchCustomerAttrs(customerId: string): Promise<TbAttribute[]> {
@@ -545,7 +1102,7 @@ export class DeviceProfileTab {
         <div class="dpt-row" data-field="${this.esc(field)}">
           <span class="dpt-label">${this.esc(label)}</span>
           ${valueHtml}
-        </div>`;
+        </div>${this.rowNoticeHtml(field)}`;
     }
 
     const syncBtn =
@@ -553,15 +1110,24 @@ export class DeviceProfileTab {
         ? `<button type="button" class="dpt-icon-btn" data-action="sync-ingestion" title="Buscar ingestionId na Ingestion API">🔄</button>`
         : '';
 
+    // RFC-0243 §5: an absent deviceProfile is shown (amber) — the device counts as Área Comum; ✏️ creates it.
+    const profileUndefined =
+      field === 'deviceProfile' && kind === 'attr-text' && (value === undefined || value === null || String(value).trim() === '');
+    const viewHtml = profileUndefined
+      ? `<span class="dpt-value dpt-undefined" data-view data-testid="dpt-profile-undefined" title="${this.esc(
+          DEVICE_PROFILE_UNDEFINED_TOOLTIP
+        )}">— (não definido)</span>`
+      : `<span class="dpt-value" data-view>${text}</span>`;
+
     return `
       <div class="dpt-row dpt-row--editable" data-field="${this.esc(field)}" data-kind="${kind}">
         <span class="dpt-label">${this.esc(label)}</span>
         <span class="dpt-value-wrap">
-          <span class="dpt-value" data-view>${text}</span>
+          ${viewHtml}
           ${syncBtn}
-          <button type="button" class="dpt-icon-btn" data-action="edit" title="Editar">✏️</button>
+          <button type="button" class="dpt-icon-btn" data-action="edit" title="${profileUndefined ? 'Definir' : 'Editar'}">✏️</button>
         </span>
-      </div>`;
+      </div>${this.rowNoticeHtml(field)}`;
   }
 
   private renderTab(): string {
@@ -678,18 +1244,22 @@ export class DeviceProfileTab {
   }
 
   private async handleSyncIngestion(row: HTMLElement, btn: HTMLButtonElement): Promise<void> {
+    const field = row.dataset.field || 'ingestionId';
     btn.disabled = true;
     const original = btn.textContent;
     btn.textContent = '⏳';
+    this.rowNotices.delete(field);
+    this.paintRowNotice(row, field);
     try {
       const result = await this.syncIngestionId();
       if (result.ok) {
         this.renderAndAttach();
       } else {
-        alert(result.message);
+        // RFC-0243 §5: no alert() — inline row error
+        this.showRowError(field, result.message);
       }
     } catch (e) {
-      alert('Erro ao sincronizar ingestionId: ' + (e instanceof Error ? e.message : String(e)));
+      this.showRowError(field, 'Erro ao sincronizar ingestionId: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       btn.disabled = false;
       btn.textContent = original;
@@ -699,6 +1269,8 @@ export class DeviceProfileTab {
   private async beginEdit(row: HTMLElement, field: string, kind: string): Promise<void> {
     const wrap = row.querySelector('.dpt-value-wrap') as HTMLElement;
     if (!wrap) return;
+    // RFC-0243: a new edit clears the previous notice of this row
+    if (this.rowNotices.delete(field)) this.paintRowNotice(row, field);
 
     if (kind === 'tariff-category') {
       // ativas (+ a atual, mesmo inativa); um device tem no máximo uma categoria
@@ -738,6 +1310,9 @@ export class DeviceProfileTab {
             .join('')}
         </select>`,
       );
+    } else if (field === 'deviceProfile' && kind === 'attr-text') {
+      // RFC-0243 C (AC-14): combobox with the destination preview
+      this.beginProfileCombobox(row, wrap);
     } else {
       const currentValue =
         kind === 'entity-label' ? this.entity?.label || '' : (this.attrValue(field) as string | undefined) || '';
@@ -763,7 +1338,25 @@ export class DeviceProfileTab {
     if (!editEl) return;
     const value = editEl.value.trim();
     const saveBtn = row.querySelector('button[data-action="save"]') as HTMLButtonElement | null;
-    if (saveBtn) saveBtn.disabled = true;
+    const cancelBtn = row.querySelector('button[data-action="cancel"]') as HTMLButtonElement | null;
+    const saveBtnHtml = saveBtn?.innerHTML ?? '';
+    // RFC-0243 §5: spinner on ✔️ while the TB write is in flight (✔️/✖️ disabled)
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.setAttribute('aria-busy', 'true');
+      saveBtn.innerHTML = '<span class="dpt-spinner" aria-hidden="true"></span>';
+    }
+    if (cancelBtn) cancelBtn.disabled = true;
+    this.rowNotices.delete(field);
+    this.paintRowNotice(row, field);
+    const restoreButtons = (): void => {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.removeAttribute('aria-busy');
+        saveBtn.innerHTML = saveBtnHtml;
+      }
+      if (cancelBtn) cancelBtn.disabled = false;
+    };
 
     try {
       if (kind === 'tariff-category') {
@@ -782,21 +1375,63 @@ export class DeviceProfileTab {
           /* sem window (testes/SSR) */
         }
       } else if (kind === 'entity-label') {
+        const previousLabel = this.entity?.label ?? '';
         await this.saveEntityField({ label: value });
+        this.emitChange('label', previousLabel, value);
       } else if (kind === 'entity-profile') {
         if (!value) throw new Error('Selecione um Device Profile.');
+        const previousId = this.entity?.deviceProfileId?.id ?? '';
+        const previousName = this.entity?.deviceProfileName ?? this.entity?.type ?? '';
         await this.saveEntityField({ deviceProfileId: { id: value, entityType: 'DEVICE_PROFILE' } });
+        const nextName = this.deviceProfileOptions?.find((o) => o.id === value)?.name;
+        if (nextName) this.entity = { ...this.entity, type: nextName, deviceProfileName: nextName } as TbDeviceEntity;
+        // Informational only — "Type (TB)" never feeds classification (RFC-0207)
+        this.emitChange('tbDeviceProfileId', previousId, value, (changes) => {
+          if (nextName) addFieldChange(changes, 'tbDeviceProfileName', previousName, nextName);
+        });
       } else if (kind === 'owner') {
         if (!value) throw new Error('Selecione um Owner.');
+        const previousOwner = this.entity?.customerId?.id ?? '';
+        // RFC-0243 B (AC-5): confirma só quando o device sai deste dashboard; Cancelar = nada gravado
+        if (value !== previousOwner && !(await this.confirmOwnerLeave(value))) {
+          restoreButtons();
+          return;
+        }
         await this.saveOwner(value);
+        this.emitChange('ownerCustomerId', previousOwner, value);
+        if (value !== previousOwner && this.ownerLeavesDashboard(value)) {
+          this.rowNotices.set(field, { tone: 'warn', text: 'Device removido deste dashboard (owner alterado)' });
+        }
+      } else if (field === 'identifier') {
+        // RFC-0243 A2: same siblings helper / dialog / write path as the Geral save
+        const committed = await this.commitIdentifier(value);
+        if (!committed) {
+          // Cancelar: nothing written — the editor stays open with the typed value
+          restoreButtons();
+          return;
+        }
       } else {
+        const previousValue = this.attrValue(field);
+        // RFC-0243 B (AC-13): perfil de outro domínio nunca é bloqueado, mas pede confirmação
+        if (
+          field === 'deviceProfile' &&
+          !(await this.confirmDomainMove(String(previousValue ?? '').trim(), value))
+        ) {
+          restoreButtons();
+          return;
+        }
         await this.saveAttribute(field, value);
+        this.emitChange(field, previousValue, value);
+        if (field === 'deviceProfile' && String(previousValue ?? '').trim() !== value) {
+          const notice = this.describeProfileMove(String(previousValue ?? '').trim(), value);
+          if (notice) this.rowNotices.set(field, notice);
+        }
       }
       this.renderAndAttach();
     } catch (e) {
-      alert('Erro ao salvar: ' + (e instanceof Error ? e.message : String(e)));
-    } finally {
-      if (saveBtn) saveBtn.disabled = false;
+      // RFC-0243 §5: no alert() — the error stays on the row, the editor stays open
+      restoreButtons();
+      this.showRowError(field, 'Erro ao salvar: ' + (e instanceof Error ? e.message : String(e)));
     }
   }
 
@@ -841,6 +1476,41 @@ export class DeviceProfileTab {
         font-size: 12px; padding: 4px 6px; border: 1px solid #d1d5db; border-radius: 6px;
         max-width: 220px;
       }
+      .dpt-icon-btn:disabled { cursor: default; opacity: 0.7; }
+      .dpt-undefined { color: #b45309; font-weight: 600; cursor: help; }
+      .dpt-spinner {
+        display: inline-block; width: 12px; height: 12px; vertical-align: middle;
+        border: 2px solid #d1d5db; border-top-color: #7c3aed; border-radius: 50%;
+        animation: dpt-spin 0.8s linear infinite;
+      }
+      @keyframes dpt-spin { to { transform: rotate(360deg); } }
+      .dpt-row-notice {
+        font-size: 12px; line-height: 1.4; margin: -4px 0 8px; padding: 6px 10px; border-radius: 6px;
+      }
+      .dpt-row-notice--info { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
+      .dpt-row-notice--warn { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
+      .dpt-row-notice--error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+      .dpt-combo { position: relative; display: inline-flex; }
+      .dpt-combo-input { width: 220px; font-family: inherit; }
+      .dpt-combo-input:focus { outline: 2px solid #c4b5fd; outline-offset: 1px; border-color: #7c3aed; }
+      .dpt-combo-list {
+        position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; margin: 0; padding: 4px;
+        list-style: none; width: 340px; max-height: 240px; overflow-y: auto; background: #fff;
+        border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 24px rgba(17, 24, 39, 0.14);
+        font-family: inherit; text-align: left;
+      }
+      .dpt-combo-list[hidden] { display: none; }
+      .dpt-combo-opt {
+        display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 8px;
+        border-radius: 6px; cursor: pointer; font-size: 12px;
+      }
+      .dpt-combo-opt:hover, .dpt-combo-opt--active { background: #f5f3ff; }
+      .dpt-combo-opt--active { box-shadow: inset 2px 0 0 #7c3aed; }
+      .dpt-combo-val { font-weight: 700; color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .dpt-combo-dest { color: #4b5563; }
+      .dpt-combo-dest--warn { color: #b45309; }
+      .dpt-combo-tags { flex-basis: 100%; color: #9ca3af; font-size: 11px; }
+      .dpt-combo-preview { margin-top: 0; }
     `;
     document.head.appendChild(style);
   }

@@ -9,7 +9,8 @@ import type { Translator } from './i18n';
 export interface ComposerView {
   el: HTMLElement;
   setBusy(busy: boolean): void;
-  setMode(mode: 'edit' | 'readonly' | 'none'): void;
+  /** `note` replaces the "Somente leitura" line in `'readonly'` (e.g. the limit's reset time). */
+  setMode(mode: 'edit' | 'readonly' | 'none', note?: string): void;
   value(): string;
   setValue(v: string): void;
   focus(): void;
@@ -54,9 +55,12 @@ export function createComposer(t: Translator, onSend: (text: string) => void, on
       btn.title = b ? t('cancel') : t('send');
       btn.setAttribute('data-part', b ? 'cancel' : 'send');
     },
-    setMode(mode) {
+    setMode(mode, note) {
       el.style.display = mode === 'none' ? 'none' : '';
       const ro = mode === 'readonly';
+      const text = note || t('readOnly');
+      if (readOnly.textContent !== text) readOnly.textContent = text;
+      readOnly.setAttribute('data-note', note ? 'limit' : 'readonly');
       form.style.display = ro ? 'none' : '';
       (el.querySelector('.hint') as HTMLElement).style.display = ro ? 'none' : '';
       if (ro && !readOnly.parentNode) el.appendChild(readOnly);

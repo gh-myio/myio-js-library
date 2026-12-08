@@ -17,8 +17,10 @@
  */
 import {
   MYIO_BOT_PROTOCOL_VERSION,
+  type MyIOBotAccess,
   type MyIOBotActionResult,
   type MyIOBotContext,
+  type MyIOBotQuotaView,
   type MyIOBotConversation,
   type MyIOBotEnvelope,
   type MyIOBotMemory,
@@ -51,6 +53,12 @@ export interface MyIOBotClientOptions {
   /** Status / list / get / memory calls. Default 15 000 ms. */
   shortTimeoutMs?: number;
   /**
+   * `X-Bot-Client` (RFC-0092: GCDR keys the bot session by it) is always sent
+   * when `host.app` is set — GCDR's CORS lists it. Override the value here
+   * (`^[A-Za-z0-9._:-]{1,64}$`; anything else is dropped and GCDR uses `web`).
+   */
+  botClientKey?: string;
+  /**
    * Send `X-MyIO-Bot-Client` / `X-MyIO-Bot-Protocol`. Default **false**: GCDR's
    * CORS `allowedHeaders` does not list them yet, so a browser preflight would
    * fail every call. Turn on once gcdr ships RFC-0242 §GCDR side item 2 (or in Node).
@@ -78,14 +86,19 @@ export interface MyIOBotSendInput {
 }
 
 export interface MyIOBotClient {
-  status(): Promise<MyIOBotStatus>;
+  /**
+   * `customerId` (UUID) names the company the request is about (RFC-0092 row 3a);
+   * a non-UUID value is not sent (GCDR would answer 400).
+   */
+  status(opts?: { customerId?: string }): Promise<MyIOBotStatus>;
   conversations: {
     list(q?: { scope?: 'mine' | 'shared' | 'all'; limit?: number }): Promise<MyIOBotConversation[]>;
-    create(input?: { title?: string; clientThreadKey?: string; shared?: boolean }): Promise<MyIOBotConversation>;
+    /** `customerId` → the conversation's company (never sent on messages: the conversation already carries it). */
+    create(input?: { title?: string; clientThreadKey?: string; shared?: boolean; customerId?: string }): Promise<MyIOBotConversation>;
     /** The newest OPEN conversation of the caller carrying this key, or null (no create). */
     find(clientThreadKey: string): Promise<MyIOBotConversation | null>;
     /** find-or-create by key. */
-    resolve(clientThreadKey: string, opts?: { title?: string }): Promise<MyIOBotConversation>;
+    resolve(clientThreadKey: string, opts?: { title?: string; customerId?: string }): Promise<MyIOBotConversation>;
     get(id: string): Promise<MyIOBotConversationDetail>;
     patch(id: string, p: { title?: string; shared?: boolean; status?: 'OPEN' | 'CLOSED' }): Promise<MyIOBotConversation>;
     send(id: string, input: MyIOBotSendInput, signal?: AbortSignal): Promise<MyIOBotTurn>;
@@ -108,6 +121,35 @@ const DEFAULT_TURN_TIMEOUT = 120_000;
 const DEFAULT_SHORT_TIMEOUT = 15_000;
 const MAX_MESSAGE = 4000;
 const CONTEXT_LINE_MAX = 300;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BOT_CLIENT_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+/** The value GCDR accepts as a request customer (`optionalUuid`), or undefined. */
+export function botCustomerIdOf(v: unknown): string | undefined {
+  return typeof v === 'string' && UUID_RE.test(v.trim()) ? v.trim() : undefined;
+}
+
+/** `X-Bot-Client` value: explicit key, else `host.app`; dropped when it does not match GCDR's pattern. */
+export function botClientKeyOf(explicit: string | undefined, host: MyIOBotHostInfo | undefined): string | undefined {
+  const raw = explicit || host?.app;
+  if (!raw) return undefined;
+  const v = String(raw).slice(0, 64);
+  return BOT_CLIENT_RE.test(v) ? v : undefined;
+}
+
+function normalizeAccess(a: unknown): MyIOBotAccess | null {
+  if (!a || typeof a !== 'object') return null;
+  const x = a as Partial<MyIOBotAccess>;
+  const p = (x.permissions || {}) as Partial<MyIOBotAccess['permissions']>;
+  const c = x.customer && typeof x.customer === 'object' ? x.customer : null;
+  return {
+    available: x.available === true,
+    reason: typeof x.reason === 'string' && x.reason ? x.reason : null,
+    customer: c ? { id: String(c.id ?? ''), name: String(c.name ?? ''), status: String(c.status ?? ''), statusReason: c.statusReason ?? null } : null,
+    permissions: { read: !!p.read, write: !!p.write },
+    quota: x.quota && typeof x.quota === 'object' ? (x.quota as MyIOBotQuotaView) : null,
+  };
+}
 
 /** `[Contexto: cliente X · página Y]` — data for the model, stripped from the displayed thread. */
 export function formatBotContextLine(ctx: MyIOBotContext | undefined): string {
@@ -164,12 +206,14 @@ export function createMyIOBotClient(options: MyIOBotClientOptions): MyIOBotClien
   const contextMode = options.contextMode ?? 'prefix';
   const jsonFallback = options.jsonFallback !== false;
   const host = options.host;
+  const botClient = botClientKeyOf(options.botClientKey, host);
   /** conversationId → context lines already delivered in that conversation (prefix mode). */
   const contextSent = new Map<string, Set<string>>();
 
   async function headersFor(accept: string, hasBody: boolean): Promise<Record<string, string>> {
     const h: Record<string, string> = { Accept: accept };
     if (hasBody) h['Content-Type'] = 'application/json';
+    if (botClient) h['X-Bot-Client'] = botClient;
     if (options.sendClientHeaders) {
       h['X-MyIO-Bot-Protocol'] = String(MYIO_BOT_PROTOCOL_VERSION);
       if (host?.app) h['X-MyIO-Bot-Client'] = host.version ? `${host.app}/${host.version}` : host.app;
@@ -341,16 +385,18 @@ export function createMyIOBotClient(options: MyIOBotClientOptions): MyIOBotClien
 
   return {
     options: { gcdrApiBaseUrl: base, host, contextMode },
-    async status() {
-      const s = await request<Partial<MyIOBotStatus>>('GET', '/bot/status');
+    async status(opts = {}) {
+      const cid = botCustomerIdOf(opts.customerId);
+      const s = await request<Partial<MyIOBotStatus>>('GET', `/bot/status${cid ? `?customerId=${enc(cid)}` : ''}`);
       const p = (s?.permissions || {}) as Partial<MyIOBotStatus['permissions']>;
       return {
         enabled: s?.enabled !== false,
         master: s?.master !== false,
         providers: Array.isArray(s?.providers) ? s.providers : [],
-        permissions: { use: !!p.use, curate: !!p.curate, curateAll: !!p.curateAll, operate: !!p.operate },
+        permissions: { use: !!p.use, execute: !!p.execute, curate: !!p.curate, curateAll: !!p.curateAll, operate: !!p.operate },
         kind: (s?.kind as MyIOBotStatus['kind']) || 'USER',
         protocolVersion: typeof s?.protocolVersion === 'number' ? s.protocolVersion : 1,
+        access: normalizeAccess((s as { access?: unknown } | null)?.access),
       };
     },
     conversations: {
@@ -360,6 +406,8 @@ export function createMyIOBotClient(options: MyIOBotClientOptions): MyIOBotClien
         if (input.title) body.title = String(input.title).slice(0, 200);
         if (input.shared !== undefined) body.shared = input.shared;
         if (input.clientThreadKey) body.clientThreadKey = String(input.clientThreadKey).slice(0, 120);
+        const cid = botCustomerIdOf(input.customerId);
+        if (cid) body.customerId = cid;
         return request<MyIOBotConversation>('POST', '/bot/conversations', { body });
       },
       find,
@@ -369,6 +417,8 @@ export function createMyIOBotClient(options: MyIOBotClientOptions): MyIOBotClien
         if (hit) return hit;
         const body: Record<string, unknown> = { clientThreadKey: k };
         if (opts.title) body.title = String(opts.title).slice(0, 200);
+        const cid = botCustomerIdOf(opts.customerId);
+        if (cid) body.customerId = cid;
         return request<MyIOBotConversation>('POST', '/bot/conversations', { body });
       },
       get,

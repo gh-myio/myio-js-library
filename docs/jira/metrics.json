@@ -4,8 +4,8 @@
     "projectName": "Engineer Dashboard",
     "board": 166,
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-11-24",
-    "today": "2026-11-24",
+    "generatedAt": "2026-12-01",
+    "today": "2026-12-01",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian"
   },
   "rules": {
@@ -694,8 +694,8 @@
       "end": "2026-09-21",
       "complete": "",
       "state": "future",
-      "scope": 80,
-      "done": 40,
+      "scope": 121,
+      "done": 42,
       "burndown": [
         {
           "date": "2026-09-14",
@@ -790,6 +790,11 @@
         {
           "date": "2026-11-24",
           "remaining": 40,
+          "ideal": 0
+        },
+        {
+          "date": "2026-12-01",
+          "remaining": 79,
           "ideal": 0
         }
       ],
@@ -3956,6 +3961,22 @@
       "type": "Tarefa",
       "priority": "Medium",
       "date": "2026-11-23"
+    },
+    {
+      "key": "ED-1389",
+      "summary": "[Shopping v5.2.0] Modo R$ — TELEMETRY_INFO todo em reais + remover label \"Custo estimado\" dos cards",
+      "assignee": "Victor Hugo da Silva",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-11-24"
+    },
+    {
+      "key": "ED-1387",
+      "summary": "[Smart Hospital] Ajuste do tempo de partida do gerador QTA 4 no painel (Gerador Souza Aguiar)",
+      "assignee": "Rodrigo Lago",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-11-24"
     }
   ]
 }

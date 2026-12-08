@@ -11,11 +11,11 @@ export type {
   MyIOBotSendInput,
 } from './client';
 export { MyIOBotError, isMyIOBotError } from './errors';
-export { createBotAuthStrategy } from './authStrategies';
+export { createBotAuthStrategy, MYIO_BOT_THINGSBOARD_AUTH_SUPPORTED } from './authStrategies';
 export type { MyIOBotAuth, MyIOBotAuthStrategy } from './authStrategies';
 export { consumeSseBuffer, readBotEvents } from './sse';
 export type { MyIOBotStreamEvent } from './sse';
-export { MYIO_BOT_PROTOCOL_VERSION } from './contract';
+export { MYIO_BOT_PROTOCOL_VERSION, MYIO_BOT_ACCESS_CODES } from './contract';
 export type {
   MyIOBotTurn,
   MyIOBotPendingAction,
@@ -30,5 +30,10 @@ export type {
   MyIOBotProposeResult,
   MyIOBotActionResult,
   MyIOBotTier,
+  MyIOBotAccess,
+  MyIOBotAccessReason,
+  MyIOBotQuotaView,
+  MyIOBotQuotaUse,
+  MyIOBotEntitlementStatus,
 } from './contract';
-export type { MyIOBotWidgetOptions, MyIOBotWidgetHandle } from './widget/types';
+export type { MyIOBotWidgetOptions, MyIOBotWidgetHandle, MyIOBotVisibility, MyIOBotInsets, MyIOBotTheme } from './widget/types';

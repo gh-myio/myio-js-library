@@ -3,7 +3,7 @@
     "central": "Praia da Costa L3 (Soul Malls)",
     "table": "channels",
     "rowCount": 47,
-    "capturedAt": "2026-11-16 14:59 UTC",
+    "capturedAt": "2026-11-30 20:59 UTC",
     "source": "dump-cadastro.py → ssh root@200:af84:3511:6645:d746:a980:dc50:c849 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -26,7 +26,7 @@
     {"id": 19, "type": "flow_sensor", "channel": 1, "name": "HIDR. SPC00202 x5", "channel_id": null, "slave_id": 247, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-19T22:32:55.408+00:00", "updated_at": "2026-09-01T21:23:17.624+00:00"},
     {"id": 20, "type": "flow_sensor", "channel": 1, "name": "HIDR. SPC00204 x10", "channel_id": null, "slave_id": 248, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-19T22:56:14.049+00:00", "updated_at": "2026-09-01T21:30:33.908+00:00"},
     {"id": 21, "type": "flow_sensor", "channel": 1, "name": "L2-01", "channel_id": null, "slave_id": 249, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-07-20T00:08:00.175+00:00", "updated_at": "2026-07-20T00:08:00.175+00:00"},
-    {"id": 22, "type": "flow_sensor", "channel": 1, "name": "HIDR. SPC0Q214 x5", "channel_id": null, "slave_id": 250, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-20T00:41:22.539+00:00", "updated_at": "2026-08-14T16:18:20.506+00:00"},
+    {"id": 22, "type": "flow_sensor", "channel": 1, "name": "HIDR. SPC0Q214 x10", "channel_id": null, "slave_id": 250, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-20T00:41:22.539+00:00", "updated_at": "2026-11-24T19:44:51.543+00:00"},
     {"id": 23, "type": "flow_sensor", "channel": 1, "name": "HIDR. SPC0213F x10", "channel_id": null, "slave_id": 251, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-20T00:50:05.953+00:00", "updated_at": "2026-08-14T20:50:34.929+00:00"},
     {"id": 24, "type": "flow_sensor", "channel": 1, "name": "HIDR. RIACHUELO x100", "channel_id": null, "slave_id": 252, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-20T00:53:53.08+00:00", "updated_at": "2026-10-16T21:17:03.537+00:00"},
     {"id": 25, "type": "flow_sensor", "channel": 1, "name": "L2-05", "channel_id": null, "slave_id": 253, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-20T01:00:27.357+00:00", "updated_at": "2026-07-20T01:06:22.877+00:00"},
@@ -43,8 +43,8 @@
     {"id": 36, "type": "plug", "channel": 0, "name": "MQTT Sync - f476d770-675e-4730-8b73-afb6bba2060d", "channel_id": null, "slave_id": 264, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-08-13T21:09:16.093523+00:00", "updated_at": "2026-08-13T21:09:16.093523+00:00"},
     {"id": 37, "type": "flow_sensor", "channel": 1, "name": "HIDR. RENNER x10", "channel_id": null, "slave_id": 266, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-05T16:35:35.872+00:00", "updated_at": "2026-09-14T18:27:38.021+00:00"},
     {"id": 38, "type": "flow_sensor", "channel": 1, "name": "HIDR. SPC217BCD x10", "channel_id": null, "slave_id": 267, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-10T23:14:33.585+00:00", "updated_at": "2026-09-15T00:01:00.97+00:00"},
-    {"id": 39, "type": "flow_sensor", "channel": 1, "name": "HIDR. KINOPLEX", "channel_id": null, "slave_id": 268, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-11T02:27:49.492+00:00", "updated_at": "2026-09-11T02:29:20.903+00:00"},
-    {"id": 40, "type": "flow_sensor", "channel": 1, "name": "HIDR. C&A", "channel_id": null, "slave_id": 273, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-09-12T20:10:28.899+00:00", "updated_at": "2026-09-12T20:10:28.899+00:00"},
+    {"id": 39, "type": "flow_sensor", "channel": 1, "name": "HIDR. KINOPLEX x10", "channel_id": null, "slave_id": 268, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-11T02:27:49.492+00:00", "updated_at": "2026-11-24T19:46:03.671+00:00"},
+    {"id": 40, "type": "flow_sensor", "channel": 1, "name": "HIDR. C&A x100", "channel_id": null, "slave_id": 273, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-12T20:10:28.899+00:00", "updated_at": "2026-11-24T19:45:31.585+00:00"},
     {"id": 41, "type": "presence_sensor", "channel": 0, "name": "Energia ", "channel_id": null, "slave_id": 273, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-12T20:10:41.102+00:00", "updated_at": "2026-09-12T20:37:29.443+00:00"},
     {"id": 42, "type": "presence_sensor", "channel": 0, "name": "Energia ", "channel_id": null, "slave_id": 272, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-09-12T20:25:52.502+00:00", "updated_at": "2026-09-12T20:25:52.502+00:00"},
     {"id": 43, "type": "flow_sensor", "channel": 1, "name": "HIDR. C&A", "channel_id": null, "slave_id": 272, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-09-12T20:26:53.197+00:00", "updated_at": "2026-09-12T20:28:37.833+00:00"},

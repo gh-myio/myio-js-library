@@ -2,11 +2,23 @@
 
 > Central: **Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)** · Gateway `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` · Central ID `—` · Frequência `—`
 > IPv6: `201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097`
-> Total slaves: **348** · channels: **190** · ambients: **259** · `ambients_rfir_slaves_rel`: **381** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **350** · channels: **195** · ambients: **260** · `ambients_rfir_slaves_rel`: **382** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 14:59 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
-> Tipos de slave: `three_phase_sensor` 243 · `outlet` 105
+> Capturado em **2026-11-30 21:00 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
+> Tipos de slave: `three_phase_sensor` 244 · `outlet` 106
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[137,177,27,19]` |
+| `FREQUENCY` | ✅ `121` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -44,7 +56,7 @@
 | 30 | 30 | 248 | three_phase_sensor | 3F SCMOXUARA206JKL2 | 3 | 0 | 30 206JK_L2 | — |
 | 31 | 31 | 248 | three_phase_sensor | 3F SCMOXUARA206LML2 | 3 | 0 | 31 206LM_L2 | — |
 | 32 | 32 | 248 | three_phase_sensor | 3F SCMOXUARA206OL2 | 3 | 0 | 32 206O_L2 | — |
-| 33 | 33 | 248 | three_phase_sensor | 3F SCMOXUARA206PL2 x160 x160A | 3 | 0 | 33 103abcL1 mahai | — |
+| 33 | 33 | 248 | three_phase_sensor | 3F SCMOXUARA206PL2 x80 x80A | 3 | 0 | 33 103abcL1 mahai | — |
 | 34 | 34 | 248 | three_phase_sensor | 3F SCMOXUARA206QRL2 | 3 | 0 | 34 206QR_L2 | — |
 | 35 | 35 | 248 | three_phase_sensor | 3F SCMOXUARA206SL2 | 3 | 0 | 35 206S_L2 | — |
 | 36 | 36 | 248 | three_phase_sensor | 3F SCMOXUARA206TL2 | 3 | 0 | 36 206T_L2 | — |
@@ -241,7 +253,7 @@
 | 227 | 227 | 248 | three_phase_sensor | 3F SCMOXUARAAC_Chiller2_L2 | 3 | 2 | 224 AC_Chiller2_L2 | — |
 | 228 | 228 | 248 | three_phase_sensor | 3F SCMOXUARAAC_Chiller4_L2 | 3 | 0 | 225 AC_Chiller4_L2 | — |
 | 229 | 229 | 248 | outlet | HIDR. SCMOXUARA102AL1 | 2 | — | 1 102A_L1 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA102AL1 x10 |
-| 230 | 230 | 248 | outlet | HIDR. SCMOXUARA102BCL1 | 2 | — | 2 102BC_L1 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA102BCL1 x10 |
+| 230 | 230 | 248 | outlet | HIDR. SCMOXUARA102BCL1 | 2 | — | 2 102BC_L1 | 0 · presence_sensor · Energia<br>0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA102BCL1 x10 |
 | 231 | 231 | 248 | outlet | HIDR. SCMOXUARA104ABL1 | 2 | — | 3 104AB_L1 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA104ABL1 x10 |
 | 232 | 232 | 248 | outlet | HIDR. SCMOXUARA108BL1 x10 | 2 | — | 4 108B_L1 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA108BL1 x10 |
 | 233 | 233 | 248 | outlet | HIDR. SCMOXUARA108B1L1 | 2 | — | 5 108B1_L1 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA108B1L1 x10 |
@@ -254,10 +266,10 @@
 | 240 | 240 | 248 | outlet | HIDR. SCMOXUARA201ABCL2 | 2 | — | 13 201ABC_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA201ABCL2 x10 |
 | 241 | 241 | 248 | outlet | HIDR. SCMOXUARA202 | 2 | — | 14 202ABC203A_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA202 x10 |
 | 242 | 242 | 248 | outlet | HIDR. SCMOXUARA203CL2 | 2 | — | 16 203C_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA203CL2 x10 |
-| 243 | 243 | 248 | outlet | HIDR. SCMOXUARA205AL2 | 2 | — | 24 205A_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA205AL2 x10 |
+| 243 | 243 | 248 | outlet | HIDR. SCMOXUARA205AL2 | 2 | — | 24 205A_L2 | 0 · presence_sensor · Energia<br>0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA205AL2 x10 |
 | 244 | 244 | 248 | outlet | HIDR. SCMOXUARA205BCL2 | 2 | — | 25 205BC_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA205BCL2 |
 | 245 | 245 | 248 | outlet | HIDR. SCMOXUARA206OL2 | 2 | — | 32 206O_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA206OL2 x10 |
-| 246 | 246 | 248 | outlet | HIDR. SCMOXUARA206PL2 | 2 | — | 33 103abcL1 mahai | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA206PL2 x10 |
+| 246 | 246 | 248 | outlet | HIDR. SCMOXUARA206PL2 | 2 | — | 33 103abcL1 mahai | 0 · presence_sensor · Energia<br>0 · lamp · `Teste ` ⚠ espaço<br>1 · flow_sensor · HIDR. SCMOXUARA206PL2 x10 |
 | 248 | 248 | 248 | outlet | HIDR. SCMOXUARA208ABCDL2 | 2 | — | 43 208ABCD_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA208ABCDL2 |
 | 249 | 249 | 248 | outlet | HIDR. SCMOXUARA208FL2 | 2 | — | 44 208F_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA208FL2 x10 |
 | 250 | 250 | 248 | outlet | HIDR. SCMOXUARA208HL2 | 2 | — | 227 208H_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA208HL2 x10 |
@@ -287,7 +299,7 @@
 | 274 | 21 | 249 | outlet | HIDR. SCMOXUARA313DL3 | 2 | — | 93 313D_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA313DL3 x10 |
 | 275 | 22 | 249 | outlet | HIDR. SCMOXUARA313EFL3 | 2 | — | 94 313EF_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA313EFL3 x10 |
 | 276 | 23 | 249 | outlet | HIDR. SCMOXUARA314ABCL3 | 2 | — | 95 314ABC_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA314ABCL3 x10 |
-| 277 | 24 | 249 | outlet | HIDR. SCMOXUARA314DL3 | 2 | — | 96 314D_L3 | 0 · presence_sensor · Energia<br>0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA314DL3 x10<br>1 · presence_sensor · Teste 2 |
+| 277 | 24 | 249 | outlet | HIDR. SCMOXUARA314DL3 | 2 | — | 96 314D_L3 | 0 · presence_sensor · Energia<br>0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA314DL3.old x10<br>1 · presence_sensor · Teste 2 |
 | 278 | 25 | 249 | outlet | HIDR. SCMOXUARA315A1A2L3 | 2 | — | 97 315A1A2_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA315A1A2L3 x10 |
 | 279 | 26 | 249 | outlet | HIDR. SCMOXUARA316BCL3 | 2 | — | 98 316BC_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA316BCL3 x10 |
 | 280 | 27 | 249 | outlet | HIDR. SCMOXUARA315A4L3 | 2 | — | 99 315A4_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA315A4L3 x10 |
@@ -356,10 +368,12 @@
 | 345 | 121 | 249 | three_phase_sensor | 3F SCMOXUARA315B | 3 | — | 254 315B | — |
 | 346 | 251 | 249 | three_phase_sensor | 3F SCMOXUARAQ303 | 3 | — | 257 `Q303 ` ⚠ espaço | — |
 | 347 | 252 | 249 | three_phase_sensor | 3F SCMOXUARAQ316 | 3 | — | 256 Q316 | — |
-| 348 | 170 | 249 | outlet | 314D Nova | 2 | — | 96 314D_L3 | 0 · lamp · Teste<br>1 · flow_sensor · 314D Nova |
+| 348 | 170 | 249 | outlet | 314D Nova | 2 | — | 96 314D_L3 | 0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA314DL3 x10 |
 | 349 | 234 | 249 | three_phase_sensor | 3F SCMOXUARAQ216_L2 | 3 | — | 259 Q216_L2 | — |
 | 350 | 147 | 249 | three_phase_sensor | 3F SCMOXUARA103ABCDL1 x80 x80A | 3 | — | 260 Loja 103 ABCD | — |
-| 351 | 55 | 249 | outlet | HIDR. SCMOXUARA103ABCL1 | 2 | — | 260 Loja 103 ABCD | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA103ABCL1 x10 |
+| 351 | 55 | 249 | outlet | HIDR. SCMOXUARA103ABCL1 | 2 | — | 260 Loja 103 ABCD | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA103ABCL1<br>1 · lamp · Teste |
+| 352 | 227 | 249 | three_phase_sensor |  | 3 | — | ⚠ sem ambient | — |
+| 353 | 249 | 249 | outlet | Repetidor G1 Mahai | 2 | — | 261 Repetido G1 (Mahai) | 0 · lamp · Teste |
 
 ## Ambients
 
@@ -624,6 +638,7 @@
 | 257 | `Q303 ` ⚠ espaço | 346 |
 | 259 | Q216_L2 | 349 |
 | 260 | Loja 103 ABCD | 350, 351 |
+| 261 | Repetido G1 (Mahai) | 353 |
 
 ## Channels sem slave_id
 
