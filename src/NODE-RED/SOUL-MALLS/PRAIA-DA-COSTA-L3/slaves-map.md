@@ -4,9 +4,21 @@
 > IPv6: `200:af84:3511:6645:d746:a980:dc50:c849`
 > Total slaves: **223** · channels: **47** · ambients: **25** · `ambients_rfir_slaves_rel`: **393** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-16 14:59 UTC** por `dump-cadastro.py` (somente leitura).
-> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json)
+> Capturado em **2026-11-30 20:59 UTC** por `dump-cadastro.py` (somente leitura).
+> Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 174 · `outlet` 48 · `infrared` 1
+
+## Environment
+
+| chave esperada | estado |
+|---|---|
+| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_ID` | ✅ `[199,208,71,145]` |
+| `FREQUENCY` | ✅ `107` |
+| `CENTRAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+
+> Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
 ## Slaves
 
@@ -210,7 +222,7 @@
 | 247 | 218 | 248 | outlet | `CASAS BAHIA ` ⚠ espaço | 2 | — | 23 L2 HIDR. | 1 · flow_sensor · HIDR. SPC00202 x5 |
 | 248 | 16 | 248 | outlet | `Take Kids ` ⚠ espaço | 2 | — | 23 L2 HIDR. | 1 · flow_sensor · HIDR. SPC00204 x10 |
 | 249 | 4 | 248 | outlet | L2-01 | 2 | — | 20 Teste | 1 · flow_sensor · L2-01 |
-| 250 | 84 | 249 | outlet | Quiosque Chiquinho Sorvete | 2 | — | 23 L2 HIDR. | 1 · flow_sensor · HIDR. SPC0Q214 x5 |
+| 250 | 84 | 249 | outlet | Quiosque Chiquinho Sorvete | 2 | — | 23 L2 HIDR. | 1 · flow_sensor · HIDR. SPC0Q214 x10 |
 | 251 | 253 | 249 | outlet | `Espaço Laser ` ⚠ espaço | 2 | — | 23 L2 HIDR. | 1 · flow_sensor · HIDR. SPC0213F x10 |
 | 252 | 168 | 249 | outlet | RIACHUELO | 2 | — | 20 Teste, 25 L3 HIDR. | 0 · lamp · Teste<br>1 · flow_sensor · HIDR. RIACHUELO x100 |
 | 253 | 3 | 248 | outlet | L2:05 | 2 | — | 20 Teste | 1 · flow_sensor · L2-05 |
@@ -225,12 +237,12 @@
 | 265 | 51 | 248 | three_phase_sensor | `London Bus Q217 ` ⚠ espaço | 3 | — | 8 L2, 11 TODOS | — |
 | 266 | 177 | 248 | outlet | LOJAS RENNER | 2 | — | 25 L3 HIDR. | 1 · flow_sensor · HIDR. RENNER x10 |
 | 267 | 109 | 249 | outlet | FASHION BIJU | 2 | — | 23 L2 HIDR. | 1 · flow_sensor · HIDR. SPC217BCD x10 |
-| 268 | 154 | 249 | outlet | KINOPLEX | 2 | — | 25 L3 HIDR. | 0 · lamp · Teste<br>1 · flow_sensor · HIDR. KINOPLEX |
+| 268 | 154 | 249 | outlet | KINOPLEX | 2 | — | 25 L3 HIDR. | 0 · lamp · Teste<br>1 · flow_sensor · HIDR. KINOPLEX x10 |
 | 269 | 7 | 249 | outlet |  | 2 | — | ⚠ sem ambient | — |
 | 270 | 72 | 248 | outlet |  | 2 | — | ⚠ sem ambient | — |
 | 271 | 2 | 249 | outlet |  | 2 | — | ⚠ sem ambient | — |
 | 272 | 54 | 248 | outlet | C&A | 2 | — | 23 L2 HIDR. | 0 · presence_sensor · `Energia ` ⚠ espaço<br>0 · lamp · Check<br>1 · flow_sensor · HIDR. C&A |
-| 273 | 32 | 248 | outlet | C&A | 2 | — | 23 L2 HIDR. | 0 · presence_sensor · `Energia ` ⚠ espaço<br>0 · lamp · Check<br>1 · flow_sensor · HIDR. C&A<br>1 · lamp · Check 02 |
+| 273 | 32 | 248 | outlet | C&A | 2 | — | 23 L2 HIDR. | 0 · presence_sensor · `Energia ` ⚠ espaço<br>0 · lamp · Check<br>1 · flow_sensor · HIDR. C&A x100<br>1 · lamp · Check 02 |
 | 274 | 84 | 248 | outlet |  | 2 | — | ⚠ sem ambient | — |
 | 275 | 194 | 248 | outlet |  | 2 | — | ⚠ sem ambient | — |
 | 277 | 248 | 248 | outlet | `WOW PARK ` ⚠ espaço | 2 | — | 23 L2 HIDR. | — |

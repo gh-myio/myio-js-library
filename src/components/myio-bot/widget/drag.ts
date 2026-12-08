@@ -172,21 +172,52 @@ export interface LauncherSnap {
   destroy(): void;
 }
 
-/** Top-left of an element of size w×h placed at `anchor` in a vw×vh viewport. */
-export function anchorPoint(anchor: LauncherAnchor, w: number, h: number, vw: number, vh: number, m = LAUNCHER_MARGIN): { left: number; top: number } {
+/**
+ * Space the host keeps for itself at each viewport edge (a fixed footer / header),
+ * in px. The pill anchors and the panel's default spot sit inside it (RFC-0242 L-8).
+ */
+export interface MyIOBotInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export const NO_INSETS: MyIOBotInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** Finite, non-negative insets (missing sides → 0). */
+export function normalizeInsets(i: Partial<MyIOBotInsets> | null | undefined): MyIOBotInsets {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+  return { top: n(i?.top), right: n(i?.right), bottom: n(i?.bottom), left: n(i?.left) };
+}
+
+/** Top-left of an element of size w×h placed at `anchor` in a vw×vh viewport, inside the insets. */
+export function anchorPoint(
+  anchor: LauncherAnchor,
+  w: number,
+  h: number,
+  vw: number,
+  vh: number,
+  m = LAUNCHER_MARGIN,
+  ins: MyIOBotInsets = NO_INSETS,
+): { left: number; top: number } {
   const v = anchor[0];
   const hz = anchor[1];
-  const left = hz === 'l' ? m : hz === 'r' ? vw - w - m : (vw - w) / 2;
-  const top = v === 't' ? m : v === 'b' ? vh - h - m : (vh - h) / 2;
+  const x0 = ins.left;
+  const x1 = vw - ins.right;
+  const y0 = ins.top;
+  const y1 = vh - ins.bottom;
+  const left = hz === 'l' ? x0 + m : hz === 'r' ? x1 - w - m : x0 + (x1 - x0 - w) / 2;
+  const top = v === 't' ? y0 + m : v === 'b' ? y1 - h - m : y0 + (y1 - y0 - h) / 2;
   return { left: Math.round(Math.max(0, left)), top: Math.round(Math.max(0, top)) };
 }
 
 /** The anchor whose slot center is closest to the point (cx, cy). */
-export function nearestAnchor(cx: number, cy: number, w: number, h: number, vw: number, vh: number): LauncherAnchor {
+export function nearestAnchor(cx: number, cy: number, w: number, h: number, vw: number, vh: number, ins: MyIOBotInsets = NO_INSETS): LauncherAnchor {
   let best: LauncherAnchor = 'br';
   let bestD = Infinity;
   for (const a of LAUNCHER_ANCHORS) {
-    const p = anchorPoint(a, w, h, vw, vh);
+    const p = anchorPoint(a, w, h, vw, vh, LAUNCHER_MARGIN, ins);
     const d = (p.left + w / 2 - cx) ** 2 + (p.top + h / 2 - cy) ** 2;
     if (d < bestD) { bestD = d; best = a; }
   }
@@ -198,6 +229,7 @@ export function enableLauncherSnap(
   storageKey: string | null,
   defaultAnchor: LauncherAnchor,
   onChange?: (a: LauncherAnchor) => void,
+  getInsets: () => MyIOBotInsets = () => NO_INSETS,
 ): LauncherSnap {
   const stored = storageKey ? safeStorage.get(storageKey) : null;
   let current: LauncherAnchor = stored && (LAUNCHER_ANCHORS as readonly string[]).includes(stored) ? (stored as LauncherAnchor) : defaultAnchor;
@@ -213,7 +245,7 @@ export function enableLauncherSnap(
 
   const placeAt = (a: LauncherAnchor) => {
     const { w, h } = viewport();
-    const p = anchorPoint(a, el.offsetWidth || 0, el.offsetHeight || 0, w, h);
+    const p = anchorPoint(a, el.offsetWidth || 0, el.offsetHeight || 0, w, h, LAUNCHER_MARGIN, getInsets());
     place(p.left, p.top);
   };
 
@@ -273,7 +305,7 @@ export function enableLauncherSnap(
     const eh = el.offsetHeight || 0;
     const left = parseFloat(el.style.left) || 0;
     const top = parseFloat(el.style.top) || 0;
-    current = nearestAnchor(left + ew / 2, top + eh / 2, ew, eh, w, h);
+    current = nearestAnchor(left + ew / 2, top + eh / 2, ew, eh, w, h, getInsets());
     if (storageKey) safeStorage.set(storageKey, current);
     el.classList.add('snapping');
     el.setAttribute('data-anchor', current);
@@ -315,7 +347,7 @@ export function enableLauncherSnap(
  * Default (not dragged) panel placement next to the launcher anchor:
  * bottom row → above the pill, top row → below it, middle → beside it.
  */
-export function placePanelNearAnchor(panel: HTMLElement, launcher: HTMLElement, anchor: LauncherAnchor, gap = 14): void {
+export function placePanelNearAnchor(panel: HTMLElement, launcher: HTMLElement, anchor: LauncherAnchor, gap = 14, ins: MyIOBotInsets = NO_INSETS): void {
   const { w: vw, h: vh } = viewport();
   const pw = panel.offsetWidth || 0;
   const ph = panel.offsetHeight || 0;
@@ -327,9 +359,9 @@ export function placePanelNearAnchor(panel: HTMLElement, launcher: HTMLElement, 
   const hz = anchor[1];
   if (v === 'm') {
     left = hz === 'l' ? r.right + gap : r.left - gap - pw;
-    top = (vh - ph) / 2;
+    top = ins.top + (vh - ins.top - ins.bottom - ph) / 2;
   } else {
-    left = hz === 'l' ? m : hz === 'r' ? vw - pw - m : (vw - pw) / 2;
+    left = hz === 'l' ? ins.left + m : hz === 'r' ? vw - ins.right - pw - m : ins.left + (vw - ins.left - ins.right - pw) / 2;
     top = v === 'b' ? r.top - gap - ph : r.bottom + gap;
   }
   left = Math.max(0, Math.min(left, vw - pw));

@@ -16,7 +16,7 @@
 export const MYIO_BOT_PROTOCOL_VERSION = 1;
 
 export type MyIOBotTier = 'T0' | 'T1' | 'T2';
-export type MyIOBotChannel = 'WEB' | 'SLACK' | 'WHATSAPP' | 'TELEGRAM' | 'API';
+export type MyIOBotChannel = 'WEB' | 'SLACK' | 'WHATSAPP' | 'TELEGRAM' | 'API' | 'THINGSBOARD';
 export type MyIOBotScopeType = 'COMPANY' | 'TEAM' | 'CUSTOMER' | 'USER' | 'CONVERSATION';
 export type MyIOBotMemoryKind = 'FACT' | 'PREFERENCE' | 'PROCEDURE' | 'DECISION' | 'GLOSSARY' | 'REFERENCE';
 export type MyIOBotMemoryStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED' | 'REJECTED';
@@ -24,9 +24,54 @@ export type MyIOBotMemoryStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED' | 'REJECTED';
 /** `#/components/schemas/BotPermissions` */
 export interface MyIOBotPermissions {
   use: boolean;
+  /** RFC-0092 `bot.actions.execute` (write; also needs the customer's `allowWrite`). */
+  execute: boolean;
   curate: boolean;
   curateAll: boolean;
   operate: boolean;
+}
+
+/** `#/components/schemas/BotQuotaUse` — one meter of the company's month (UTC). */
+export interface MyIOBotQuotaUse {
+  included: number | null;
+  hardCap: number | null;
+  used: number;
+  overage: number;
+  /** Of `included`; null without an included amount. */
+  percent: number | null;
+}
+
+/** `#/components/schemas/BotQuotaView` */
+export interface MyIOBotQuotaView {
+  tokens?: MyIOBotQuotaUse;
+  usd?: MyIOBotQuotaUse;
+  messages?: MyIOBotQuotaUse;
+}
+
+/** `#/components/schemas/BotEntitlementStatus` */
+export type MyIOBotEntitlementStatus = 'INACTIVE' | 'TRIAL' | 'ACTIVE' | 'SUSPENDED';
+
+/** Refusal codes of the RFC-0092 gate that `access.reason` can carry. */
+export type MyIOBotAccessReason =
+  | 'BOT_PLATFORM_OFF'
+  | 'BOT_CUSTOMER_NOT_FOUND'
+  | 'BOT_CUSTOMER_DISABLED'
+  | 'BOT_CUSTOMER_SUSPENDED'
+  | 'BOT_CHANNEL_NOT_ALLOWED'
+  | 'BOT_PERMISSION_MISSING'
+  | 'BOT_LIMIT_REACHED';
+
+/**
+ * `#/components/schemas/BotAccess` (RFC-0092 §3): the gate evaluated without
+ * consuming anything. `available` is the one switch the widget obeys.
+ */
+export interface MyIOBotAccess {
+  available: boolean;
+  /** First refusing row; null when available. Unknown future codes pass through as strings. */
+  reason: MyIOBotAccessReason | string | null;
+  customer: { id: string; name: string; status: MyIOBotEntitlementStatus | string; statusReason: string | null } | null;
+  permissions: { read: boolean; write: boolean };
+  quota: MyIOBotQuotaView | null;
 }
 
 /** `GET /bot/status` → data. `protocolVersion` is an RFC-0242 addition (defaults to 1). */
@@ -38,6 +83,8 @@ export interface MyIOBotStatus {
   permissions: MyIOBotPermissions;
   kind: 'USER' | 'API_KEY' | 'MASTER';
   protocolVersion: number;
+  /** RFC-0092 — null on a server that predates it (the widget then reads `enabled` / `permissions.use`). */
+  access: MyIOBotAccess | null;
 }
 
 /** `#/components/schemas/BotConversation` */
@@ -229,7 +276,10 @@ function fieldsOf<T>() {
 
 /** Field list per OpenAPI component schema, as this client models it. */
 export const MYIO_BOT_CONTRACT_FIELDS: Record<string, readonly string[]> = {
-  BotPermissions: fieldsOf<MyIOBotPermissions>()('use', 'curate', 'curateAll', 'operate'),
+  BotPermissions: fieldsOf<MyIOBotPermissions>()('use', 'execute', 'curate', 'curateAll', 'operate'),
+  BotAccess: fieldsOf<MyIOBotAccess>()('available', 'reason', 'customer', 'permissions', 'quota'),
+  BotQuotaView: fieldsOf<MyIOBotQuotaView>()('tokens', 'usd', 'messages'),
+  BotQuotaUse: fieldsOf<MyIOBotQuotaUse>()('included', 'hardCap', 'used', 'overage', 'percent'),
   BotConversation: fieldsOf<MyIOBotConversation>()(
     'id', 'title', 'channel', 'shared', 'status', 'isOwner', 'ownerId', 'hasExternalParticipants',
     'lastTier', 'lastProvider', 'clientThreadKey', 'messageCount', 'createdAt', 'updatedAt'
@@ -247,7 +297,7 @@ export const MYIO_BOT_CONTRACT_FIELDS: Record<string, readonly string[]> = {
   BotMemoryScope: fieldsOf<MyIOBotMemoryScope>()('scopeType', 'customerId', 'userId', 'conversationId', 'teamKey'),
   BotMemoryProposal: fieldsOf<MyIOBotMemoryProposal>()('scope', 'kind', 'summary', 'content', 'tags', 'confidence', 'source', 'validTo'),
   /** Inline schema of `GET /bot/status` → data. */
-  'GET /bot/status': fieldsOf<MyIOBotStatus>()('enabled', 'master', 'providers', 'permissions', 'kind', 'protocolVersion'),
+  'GET /bot/status': fieldsOf<MyIOBotStatus>()('enabled', 'master', 'providers', 'permissions', 'kind', 'protocolVersion', 'access'),
 };
 
 /** Fields this client models that GCDR's OpenAPI does not have (RFC-0242 §GCDR side / D-20). Always optional on the wire. */
@@ -274,17 +324,52 @@ export const MYIO_BOT_ENDPOINTS: ReadonlyArray<{ method: string; path: string; p
 
 /** Request-body fields this client sends, per endpoint (must be accepted by GCDR's strict Zod schemas). */
 export const MYIO_BOT_REQUEST_FIELDS: Record<string, readonly string[]> = {
-  'POST /bot/conversations': ['title', 'shared', 'clientThreadKey'],
+  'POST /bot/conversations': ['title', 'shared', 'clientThreadKey', 'customerId'],
   'PATCH /bot/conversations/{id}': ['title', 'shared', 'status'],
   'POST /bot/conversations/{id}/messages': ['message'],
   'PATCH /bot/memories/{id}': ['action', 'reason'],
 };
 
+/**
+ * Request-body fields GCDR's strict Zod schema accepts but its OpenAPI does not
+ * document yet (source: gcdr `src/dto/request/BotDTO.ts`). The snapshot test
+ * accepts these on top of the OpenAPI list; drop an entry once the OpenAPI lists it.
+ */
+export const MYIO_BOT_REQUEST_FIELDS_ZOD_ONLY: Record<string, readonly string[]> = {
+  /** CreateConversationSchema.customerId (RFC-0092 §3 row 3a). */
+  'POST /bot/conversations': ['customerId'],
+};
+
 /** API error codes that must never be retried (RFC-0242 §Streaming). */
 export const MYIO_BOT_NON_RETRYABLE_CODES: readonly string[] = [
   'BOT_DISABLED',
+  'BOT_PLATFORM_OFF',
+  'BOT_CUSTOMER_NOT_FOUND',
+  'BOT_CUSTOMER_DISABLED',
+  'BOT_CUSTOMER_SUSPENDED',
+  'BOT_CHANNEL_NOT_ALLOWED',
+  'BOT_PERMISSION_MISSING',
+  'BOT_WRITE_NOT_ALLOWED',
+  'BOT_LIMIT_REACHED',
+  'BOT_MESSAGE_TOO_LONG',
+  'BOT_USER_NOT_PROVISIONED',
   'BOT_NO_ELIGIBLE_PROVIDER',
   'BOT_BUDGET_EXCEEDED',
   'BOT_PROVIDER_EXHAUSTED',
   'FORBIDDEN',
+];
+
+/** RFC-0092 refusal codes (gcdr `src/services/bot/entitlement/errors.ts`). Each carries a pt-BR message meant to be shown as is. */
+export const MYIO_BOT_ACCESS_CODES: readonly string[] = [
+  'BOT_PLATFORM_OFF',
+  'BOT_CUSTOMER_NOT_FOUND',
+  'BOT_CUSTOMER_DISABLED',
+  'BOT_CUSTOMER_SUSPENDED',
+  'BOT_CHANNEL_NOT_ALLOWED',
+  'BOT_PERMISSION_MISSING',
+  'BOT_WRITE_NOT_ALLOWED',
+  'BOT_LIMIT_REACHED',
+  'BOT_MESSAGE_TOO_LONG',
+  'BOT_SESSION_ENDED',
+  'BOT_USER_NOT_PROVISIONED',
 ];

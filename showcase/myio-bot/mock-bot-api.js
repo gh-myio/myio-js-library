@@ -5,7 +5,11 @@
  * Answers use the real wire shapes (GCDR envelope, SSE `delta`/`done`/`error`), so the
  * widget runs exactly the code paths it runs against GCDR. No network, no credentials.
  *
- * Scenarios (opts.scenario or setScenario()): 'ok' | '403' | '404' | '503' | 'offline' | 'master-off'.
+ * Scenarios (opts.scenario or setScenario()): 'ok' | '403' | '404' | '503' | 'offline' | 'master-off'
+ * | 'legacy' (status without RFC-0092 `access`) | one per access.reason ('BOT_PLATFORM_OFF', 'BOT_CUSTOMER_NOT_FOUND',
+ * 'BOT_CUSTOMER_DISABLED', 'BOT_CUSTOMER_SUSPENDED', 'BOT_CHANNEL_NOT_ALLOWED', 'BOT_PERMISSION_MISSING',
+ * 'BOT_LIMIT_REACHED') | 'quota-80' | 'quota-100' | 'limit-turn' (429 on a turn) | 'session-ended' (401 once).
+ * "longa demais" in a message → 400 BOT_MESSAGE_TOO_LONG.
  * Prompt keywords: "memória"/"lembre" → proposals card; "inativ"/"ação" → D-20 action card;
  * "erro" → SSE error event (BOT_BUDGET_EXCEEDED); "json" → JSON answer instead of SSE.
  */
@@ -96,6 +100,41 @@
       return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
 
+    // RFC-0092 (GCDR gate) — messages are the real pt-BR ones of gcdr src/services/bot/entitlement/errors.ts
+    const GATE = {
+      BOT_PLATFORM_OFF: [503, 'O MYIO Bot está desligado no momento. Tente novamente mais tarde.'],
+      BOT_CUSTOMER_NOT_FOUND: [404, 'Não foi possível identificar o cliente desta conversa com o MYIO Bot.'],
+      BOT_CUSTOMER_DISABLED: [403, 'O MYIO Bot não está habilitado para este cliente.'],
+      BOT_CUSTOMER_SUSPENDED: [403, 'O MYIO Bot está suspenso para este cliente.'],
+      BOT_CHANNEL_NOT_ALLOWED: [403, 'O MYIO Bot não está liberado neste canal para este cliente.'],
+      BOT_PERMISSION_MISSING: [403, 'Você não tem permissão para usar o MYIO Bot. Peça acesso ao administrador.'],
+      BOT_LIMIT_REACHED: [429, 'Limite de uso do MYIO Bot atingido. Tente novamente mais tarde.'],
+    };
+    const nextMonth = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString(); };
+    const meter = (pct) => ({ included: 2000000, hardCap: 4000000, used: Math.round(20000 * pct), overage: pct > 100 ? Math.round(20000 * (pct - 100)) : 0, percent: pct });
+    const CUSTOMERS = {
+      '84e0370e-1111-4222-8333-444455556666': 'Shopping Showcase',
+      '84e0370e-9999-4222-8333-444455556666': 'Shopping Vizinho',
+    };
+    let sessionEndedOnce = false;
+
+    function accessFor(query) {
+      const cid = query.get('customerId') || '84e0370e-1111-4222-8333-444455556666';
+      const reason = GATE[o.scenario] ? o.scenario : null;
+      const status = reason === 'BOT_CUSTOMER_SUSPENDED' ? 'SUSPENDED' : reason === 'BOT_CUSTOMER_DISABLED' ? 'INACTIVE' : 'ACTIVE';
+      const pct = o.scenario === 'quota-80' ? 82.5 : o.scenario === 'quota-100' ? 100.4 : 12;
+      return {
+        available: !reason,
+        reason,
+        customer: reason === 'BOT_CUSTOMER_NOT_FOUND' ? null : {
+          id: cid, name: CUSTOMERS[cid] || 'Cliente ' + cid.slice(0, 8), status,
+          statusReason: reason === 'BOT_CUSTOMER_SUSPENDED' ? 'Suspenso pelo financeiro (stub)' : reason === 'BOT_CUSTOMER_DISABLED' ? 'Plano não contratado (stub)' : null,
+        },
+        permissions: { read: reason !== 'BOT_PERMISSION_MISSING', write: !!o.curator },
+        quota: reason === 'BOT_CUSTOMER_NOT_FOUND' ? null : { tokens: meter(pct), usd: { included: null, hardCap: null, used: 3.1, overage: 0, percent: null }, messages: meter(pct * 0.6) },
+      };
+    }
+
     async function handle(method, path, query, body, headers) {
       if (o.scenario === 'offline') throw new TypeError('Failed to fetch (simulado)');
       if (!headers['X-API-Key'] && !headers.Authorization) return errEnv(401, 'UNAUTHORIZED', 'Credencial ausente');
@@ -106,12 +145,21 @@
 
       if (method === 'GET' && path === '/bot/status') {
         if (o.scenario === '503') return errEnv(503, 'BOT_NO_ELIGIBLE_PROVIDER', 'Nenhum provedor elegível para o canal API');
-        return okEnv({
+        const data = {
           enabled: true, master: o.scenario !== 'master-off',
           providers: [{ name: 'mock', usable: true, residency: 'LOCAL', costTier: 'LOW' }],
-          permissions: { use: true, curate: !!o.curator, curateAll: false, operate: false },
+          permissions: { use: true, execute: !!o.curator, curate: !!o.curator, curateAll: false, operate: false },
           kind: headers['X-API-Key'] ? 'API_KEY' : 'USER',
-        });
+        };
+        // 'legacy' / 'master-off' = a GCDR before RFC-0092 (no access object)
+        if (o.scenario !== 'legacy' && o.scenario !== 'master-off') data.access = accessFor(query);
+        return okEnv(data);
+      }
+      // the RFC-0092 gate in front of every chat route (LIMIT_REACHED lets the history be read)
+      const gate = GATE[o.scenario];
+      if (gate && !(o.scenario === 'BOT_LIMIT_REACHED' && method === 'GET')) {
+        const details = o.scenario === 'BOT_LIMIT_REACHED' ? { limit: 'quota.tokens', resetAt: nextMonth() } : { customerId: query.get('customerId') || null };
+        return json(gate[0], { success: false, error: { code: o.scenario, message: gate[1], details }, meta: { requestId: uuid(), timestamp: now() } });
       }
       if (method === 'GET' && path === '/bot/conversations') {
         // like GCDR today: clientThreadKey is NOT a filter (the client matches it itself)
@@ -138,6 +186,14 @@
         const keys = Object.keys(body || {});
         if (keys.some((k) => k !== 'message' && k !== 'attachments')) return errEnv(400, 'VALIDATION_ERROR', `Unrecognized key(s) in object: ${keys.join(', ')}`);
         const text = String(body.message || '');
+        if (/longa demais|texto enorme/i.test(text)) return json(400, { success: false, error: { code: 'BOT_MESSAGE_TOO_LONG', message: 'A mensagem é longa demais para o MYIO Bot. Resuma e envie de novo.' }, meta: { requestId: uuid() } });
+        if (o.scenario === 'session-ended' && !sessionEndedOnce) {
+          sessionEndedOnce = true; // the widget re-resolves silently and sends again
+          return json(401, { success: false, error: { code: 'BOT_SESSION_ENDED', message: 'A sessão do MYIO Bot foi encerrada. Abra o bot novamente.' }, meta: { requestId: uuid() } });
+        }
+        if (o.scenario === 'limit-turn') {
+          return json(429, { success: false, error: { code: 'BOT_LIMIT_REACHED', message: 'Limite de uso do MYIO Bot atingido. Tente novamente mais tarde.', details: { limit: 'messagesPerMinute', resetAt: new Date(Date.now() + 60000).toISOString() } }, meta: { requestId: uuid() } });
+        }
         e.messages.push({ id: ++seq, seq: e.messages.length + 1, role: 'user', content: text, tier: null, provider: null, model: null, toolCalls: null, memoryIds: [], tokensIn: null, tokensOut: null, costEstimatedUsd: null, createdAt: now() });
         if (e.conv.title === 'Conversa') e.conv.title = text.replace(/^\[Contexto:[^\]]*\]\n/, '').slice(0, 60);
         const plain = text.replace(/^(\/\w+\s*)?\[Contexto:[^\]]*\]\n/, '$1');
@@ -165,14 +221,14 @@
       const body = init && init.body ? JSON.parse(init.body) : undefined;
       if (typeof o.onRequest === 'function') {
         // never hand the credential to the log
-        o.onRequest({ method, path: path + url.search, accept: headers.Accept, auth: headers['X-API-Key'] ? 'X-API-Key: ***' : headers.Authorization ? 'Bearer ***' : 'none', body });
+        o.onRequest({ method, path: path + url.search, accept: headers.Accept, auth: headers['X-API-Key'] ? 'X-API-Key: ***' : headers.Authorization ? 'Bearer ***' : 'none', client: headers['X-Bot-Client'] || null, body });
       }
       if (init && init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
       return handle(method, path, url.searchParams, body, headers);
     };
     fetchImpl.setScenario = (s) => { o.scenario = s; };
     fetchImpl.setCurator = (v) => { o.curator = !!v; };
-    fetchImpl.reset = () => conversations.clear();
+    fetchImpl.reset = () => { conversations.clear(); sessionEndedOnce = false; };
     return fetchImpl;
   }
 

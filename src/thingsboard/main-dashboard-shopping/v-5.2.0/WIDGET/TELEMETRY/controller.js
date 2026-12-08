@@ -2005,6 +2005,41 @@ let WIDGET_DOMAIN = 'energy'; // Will be set in onInit
 // Pattern: _deviceDataExport_{domain}_{group} (e.g. _deviceDataExport_energy_lojas)
 let _exportKey = '_deviceDataExport';
 
+// ===================== ED-1400: deep link do modal Configurações (#<domain>&settings&<tbId>)
+// tbId (minúsculo) → handleActionSettings do card renderizado (mesmo caminho do clique).
+// Repovoado a cada renderList: só cards JÁ carregados podem ser abertos pelo deep link.
+const _settingsOpenerByTbId = new Map();
+
+/** Aba do MENU em que este widget aparece (hash usa o domínio da aba, não o do widget) */
+function _deepLinkTabDomain() {
+  if (_isManualWidget()) return 'manual';
+  if (WIDGET_DOMAIN === 'tank') return 'water';
+  return WIDGET_DOMAIN;
+}
+
+function _writeDeepLinkHash(link) {
+  try {
+    window.MyIOUtils?.setDeepLinkHash?.(link);
+  } catch (e) {
+    LogHelper.warn('[TELEMETRY] ED-1400: falha ao gravar hash:', e);
+  }
+}
+
+/** myio:open-device-settings { domain, tbId } (MAIN_VIEW, deep link) → abre o card se for deste widget */
+function _onOpenDeviceSettings(ev) {
+  const detail = ev && ev.detail;
+  if (!detail || detail.handled || !detail.tbId) return;
+  if (detail.domain !== _deepLinkTabDomain()) return;
+  const open = _settingsOpenerByTbId.get(String(detail.tbId).toLowerCase());
+  if (typeof open !== 'function') return; // tbId desconhecido neste widget → nada
+  detail.handled = true; // síncrono: a MAIN encerra a pendência e as outras instâncias ignoram
+  LogHelper.log('[TELEMETRY] ED-1400: abrindo Configurações pelo deep link', detail.tbId);
+  Promise.resolve()
+    .then(() => open())
+    .catch((err) => LogHelper.warn('[TELEMETRY] ED-1400: deep link de Configurações falhou:', err));
+}
+window.addEventListener('myio:open-device-settings', _onOpenDeviceSettings);
+
 // RFC-0063: Classification mode configuration
 let USE_IDENTIFIER_CLASSIFICATION = false; // Flag to enable identifier-based classification
 let USE_HYBRID_CLASSIFICATION = false; // Flag to enable hybrid mode (identifier + labels)
@@ -2488,10 +2523,18 @@ function applyFilters(enriched, searchTerm, selectedIds, sortMode, alarmFilter) 
 function recomputePercentages(visible) {
   // ED-1354: poço na coluna Entrada mostra nível (M.C.A), não volume — fora da soma e do %
   // Retrolavagem (virtual = Entrada − Σ consumos): fora da soma; % = fração da Entrada
-  const groupSum = visible.reduce((acc, x) => acc + (x._isWell || x._isRetrolavagem ? 0 : x.value || 0), 0);
+  // RFC-0243 B: valor pendente / "sem leitura" (device movido) fica fora da soma e do %
+  const outOfTotals = (x) => x._isWell || x._isRetrolavagem || x.dataLoading || x.noReading;
+  const groupSum = visible.reduce((acc, x) => acc + (outOfTotals(x) ? 0 : x.value || 0), 0);
   const updated = visible.map((x) => ({
     ...x,
-    perc: x._isWell ? x.perc : groupSum > 0 ? (x.value / groupSum) * 100 : 0,
+    perc: x._isWell
+      ? x.perc
+      : x.dataLoading || x.noReading
+        ? 0
+        : groupSum > 0
+          ? (x.value / groupSum) * 100
+          : 0,
   }));
   return { visible: updated, groupSum };
 }
@@ -3137,6 +3180,93 @@ function renderHeader(count, groupSum, items) {
   _moneyHeaderTouched = !!moneyTotal;
 }
 
+// ── RFC-0243 §5 (O-7): scroll + destaque do card depois que o Settings fecha ──────
+// O modal dispara `myio:settings-modal-closed` { deviceId }. A instância que renderiza o card
+// rola até ele e o destaca por ~2 s. Se o card ainda não está aqui (a MAIN republica em 150 ms,
+// ou o device mudou de coluna/domínio), tenta de novo depois do PRÓXIMO render (até 5 s).
+// Único listener novo do TELEMETRY: removível no onDestroy e sem duplicar num remount.
+const TLM_SETTINGS_CLOSED_FALLBACK = 'myio:settings-modal-closed';
+const TLM_SETTINGS_FOCUS_TTL_MS = 5000;
+const TLM_SETTINGS_FOCUS_RETRY_MS = 300;
+const TLM_SETTINGS_HIGHLIGHT_MS = 2000;
+let _tlmSettingsFocus = null; // { deviceId, until }
+let _tlmSettingsClosedHandle = null; // { key, eventName, handler, timer }
+
+function _tlmSettingsHighlightStyle() {
+  if (document.getElementById('myio-settings-highlight-style')) return;
+  const style = document.createElement('style');
+  style.id = 'myio-settings-highlight-style';
+  style.textContent =
+    '.device-card-centered.myio-settings-highlight{outline:3px solid #7C3AED;outline-offset:2px;' +
+    'box-shadow:0 0 0 6px rgba(124,58,237,.25);transition:outline-color .3s,box-shadow .3s;}';
+  document.head.appendChild(style);
+}
+
+/** Rola até o card alvo e o destaca; true quando o card visível está nesta instância. */
+function _tlmSettingsFocusCard() {
+  const target = _tlmSettingsFocus;
+  if (!target) return false;
+  if (Date.now() > target.until) {
+    _tlmSettingsFocus = null;
+    return false;
+  }
+  const card = $list().find(`.device-card-centered[data-entity-id="${target.deviceId}"]`)[0];
+  if (!card || !(card.getClientRects && card.getClientRects().length > 0)) return false;
+  _tlmSettingsFocus = null;
+  try {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch {
+    /* navegador sem opções de scrollIntoView */
+  }
+  _tlmSettingsHighlightStyle();
+  card.classList.add('myio-settings-highlight');
+  setTimeout(() => card.classList.remove('myio-settings-highlight'), TLM_SETTINGS_HIGHLIGHT_MS);
+  return true;
+}
+
+function _tlmOnSettingsClosed(ev) {
+  const id = String(ev?.detail?.deviceId || '').replace(/"/g, '');
+  if (!id) return;
+  _tlmSettingsFocus = { deviceId: id, until: Date.now() + TLM_SETTINGS_FOCUS_TTL_MS };
+  // Salvou com o modal aberto: o render já aconteceu → tenta depois da janela da MAIN
+  const handle = _tlmSettingsClosedHandle;
+  if (handle) {
+    clearTimeout(handle.timer);
+    handle.timer = setTimeout(_tlmSettingsFocusCard, TLM_SETTINGS_FOCUS_RETRY_MS);
+  }
+}
+
+function _tlmSettingsClosedRegister() {
+  const key = String(self?.ctx?.widget?.id || self?.ctx?.widgetConfig?.id || 'telemetry');
+  const registry = (window.__myioTelemetrySettingsClosed = window.__myioTelemetrySettingsClosed || new Map());
+  const previous = registry.get(key); // remount sem onDestroy: solta o listener da avaliação anterior
+  if (previous) {
+    window.removeEventListener(previous.eventName, previous.handler);
+    clearTimeout(previous.timer);
+  }
+  const handle = {
+    key,
+    eventName: window.MyIOUtils?.SETTINGS_MODAL_CLOSED_EVENT || TLM_SETTINGS_CLOSED_FALLBACK,
+    handler: _tlmOnSettingsClosed,
+    timer: null,
+  };
+  window.addEventListener(handle.eventName, handle.handler);
+  registry.set(key, handle);
+  _tlmSettingsClosedHandle = handle;
+}
+
+function _tlmSettingsClosedDispose() {
+  const handle = _tlmSettingsClosedHandle;
+  if (!handle) return;
+  window.removeEventListener(handle.eventName, handle.handler);
+  clearTimeout(handle.timer);
+  const registry = window.__myioTelemetrySettingsClosed;
+  if (registry && registry.get(handle.key) === handle) registry.delete(handle.key);
+  _tlmSettingsClosedHandle = null;
+  _tlmSettingsFocus = null;
+}
+// ── fim RFC-0243 §5 ──────────────────────────────────────────────────────────────
+
 function renderList(visible) {
   const $ul = $list().empty();
   TLMDBG('renderList ENTER', {
@@ -3147,6 +3277,8 @@ function renderList(visible) {
   });
   // RFC-0152: Reset per-render device data export buffer
   window[_exportKey] = [];
+  // ED-1400: openers de Configurações do render atual
+  _settingsOpenerByTbId.clear();
 
   // Calculate average temperature for all temperature devices (for TempComparisonTooltip)
   // Only count active sensors, exclude offline devices
@@ -3161,7 +3293,14 @@ function renderList(visible) {
         item.deviceStatus === 'offline' ||
         item.deviceStatus === 'no_info';
       // Sem leitura recente não entra na média (não é 0 °C)
-      if (!isOffline && !item.temperatureNoRecentReading && item.value !== null && item.value !== undefined) {
+      if (
+        !isOffline &&
+        !item.temperatureNoRecentReading &&
+        !item.dataLoading && // RFC-0243 B: valor pendente não entra na média
+        !item.noReading &&
+        item.value !== null &&
+        item.value !== undefined
+      ) {
         totalTemp += Number(item.value || 0);
         tempDeviceCount++;
       }
@@ -3246,6 +3385,7 @@ function renderList(visible) {
       log_annotations: it.log_annotations || null,
       // Card desenhado antes da telemetria chegar (MAIN_VIEW): spinner no valor, status neutro
       dataLoading: !!it.dataLoading,
+      noReading: !!it.noReading, // RFC-0243 B (lib antiga ignora → mostra 0)
       // ED-1354: B1/B2/S (bombas BOMBA_POCO + solenoide) no card do poço
       equipmentIndicators: _equipmentIndicatorsOf(it),
     };
@@ -3288,6 +3428,7 @@ function renderList(visible) {
       LogHelper.warn('[TELEMETRY] MyIOAuth not initialized yet, skipping token cache');
     }
 
+    let _openSettingsForCard = null; // ED-1400: capturado do handleActionSettings abaixo
     const $card = MyIO.renderCardComponentV5({
       entityObject,
       useNewComponents: true, // Habilitar novos componentes
@@ -3944,7 +4085,7 @@ function renderList(visible) {
         }
       },
 
-      handleActionSettings: async () => {
+      handleActionSettings: (_openSettingsForCard = async () => {
         showBusy(null, 3000); // mensagem fixa
         // resolve TB id “fresh”
         let tbId = it.tbId;
@@ -3973,6 +4114,11 @@ function renderList(visible) {
         }
 
         const jwt = await getTbToken();
+
+        // ED-1400: modal aberto → #<aba>&settings&<tbId>; fechado/salvo → #<aba>
+        const _dlTab = _deepLinkTabDomain();
+        const _restoreTabHash = () => _writeDeepLinkHash({ domain: _dlTab });
+        _writeDeepLinkHash({ domain: _dlTab, action: 'settings', tbId });
 
         try {
           // RFC-0080 + RFC-0091: Get customerId from MAIN widget via window.MyIOUtils
@@ -4046,19 +4192,23 @@ function renderList(visible) {
             masterAdminPassword: masterAdminPassword || null,
             onSaved: (payload) => {
               LogHelper.log('[Settings Saved]', payload);
+              // salvar fecha o modal sem chamar onClose (SettingsController.handleSave)
+              _restoreTabHash();
               //hideBusy();
               // Mostra modal global de sucesso com contador e reload
               // showGlobalSuccessModal(6);
             },
             onClose: () => {
               $('.myio-device-settings-overlay').remove();
+              _restoreTabHash();
               hideBusy();
             },
           });
         } catch (e) {
+          _restoreTabHash();
           hideBusy();
         }
-      },
+      }),
 
       handleClickCard: () => {
         //LogHelper.log("Card clicado:", entityObject);
@@ -4071,6 +4221,9 @@ function renderList(visible) {
         LogHelper.log('[TELEMETRY] handleSelect called (no-op):', entityObj.labelOrName);
       },
     });
+
+    // ED-1400: deep link de Configurações só alcança cards renderizados
+    if (_openSettingsForCard && it.tbId) _settingsOpenerByTbId.set(String(it.tbId).toLowerCase(), _openSettingsForCard);
 
     // Append the returned element to wrapper
     if ($card && $card[0] && entityObject.log_annotations) {
@@ -4148,6 +4301,9 @@ function renderList(visible) {
     requested: Array.isArray(visible) ? visible.length : 0,
     $ulChildren: $ul && $ul.children ? $ul.children().length : '(n/a)',
   });
+
+  // RFC-0243 §5: card pedido pelo fechamento do Settings → scroll + destaque após este render
+  if (_tlmSettingsFocus) _tlmSettingsFocusCard();
 
   // RFC-0152: Log device export data if enabled via settings
   if (window.MyIOUtils?.enableDeviceDataExport && window[_exportKey].length > 0) {
@@ -6615,7 +6771,10 @@ function _emitVisibleTotals(visibleItems) {
     const widgetType = detectWidgetType();
     if (!widgetType || (widgetType !== 'lojas' && widgetType !== 'entrada')) return;
     const periodKey = buildPeriodKey();
-    const items = visibleItems || STATE.lastVisible || STATE.itemsEnriched;
+    // RFC-0243 B: device movido pendente / "sem leitura" fica fora do total e da contagem
+    const items = (visibleItems || STATE.lastVisible || STATE.itemsEnriched).filter(
+      (x) => !x.dataLoading && !x.noReading
+    );
     const totalKwh = items.reduce((sum, x) => sum + (x.value || 0), 0);
     const isFiltered = STATE.alarmFilter !== 'ativado';
     const payload = {
@@ -6756,11 +6915,15 @@ function _syncWidgetContainerHeight() {
 }
 
 self.onInit = async function () {
+  // ED-1400: idempotente (mesma referência) — cobre um onInit após onDestroy sem reavaliar o módulo
+  window.addEventListener('myio:open-device-settings', _onOpenDeviceSettings);
   TLMDBG('onInit START', {
     labelWidget: self.ctx?.settings?.labelWidget,
     DOMAIN: self.ctx?.settings?.DOMAIN,
     widgetId: self.ctx?.widget?.id,
   });
+  // RFC-0243 §5: antes de qualquer await (CLAUDE.md padrão 1)
+  _tlmSettingsClosedRegister();
   $(self.ctx.$container).css({
     height: '100%',
     overflow: 'hidden',
@@ -7259,6 +7422,7 @@ self.onInit = async function () {
                 gcdrAssetId: item.gcdrAssetId || null,
                 gcdrSyncAt: item.gcdrSyncAt || null,
                 dataLoading: !!item._loading,
+                noReading: !!item._settingsNoReading, // RFC-0243 B: movido sem série no domínio
               };
             });
 
@@ -7449,6 +7613,8 @@ self.onInit = async function () {
         gcdrSyncAt: item.gcdrSyncAt || null,
         // Telemetria ainda chegando (cards desenhados antes do /summary)
         dataLoading: !!item._loading,
+        // RFC-0243 B: device movido de domínio sem série no novo domínio → "Sem leitura"
+        noReading: !!item._settingsNoReading,
       };
     });
 
@@ -7957,6 +8123,10 @@ self.onDestroy = function () {
   window.removeEventListener('myio:alarms-updated', refreshAlarmBadges);
   window.removeEventListener('myio:incidents-updated', refreshIncidentBadges);
   window.removeEventListener('myio:group-filter-changed', _groupFilterChangedHandler);
+  // ED-1400
+  window.removeEventListener('myio:open-device-settings', _onOpenDeviceSettings);
+  _settingsOpenerByTbId.clear();
+  _tlmSettingsClosedDispose(); // RFC-0243 §5
 
   // Cleanup TempSensorSummaryTooltip if attached
   if (_tempTooltipCleanup) {

@@ -1,0 +1,1635 @@
+{
+  "version": "6.0.0",
+  "devices": [
+    {
+      "slave_id": 3,
+      "name": "3F MOTR. HBSMGAC03_AR_03",
+      "type": "three_phase_sensor",
+      "addr_low": 1,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 4,
+      "name": "3F MOTR. HBSMGBINC_BOMBAS_INCENDIO",
+      "type": "three_phase_sensor",
+      "addr_low": 2,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_BOMBA"
+      ]
+    },
+    {
+      "slave_id": 5,
+      "name": "3F HBSMG_SEM_LUC_CROCS_BOX_8",
+      "type": "three_phase_sensor",
+      "addr_low": 3,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "SEM_LUC_CROCS_BOX_8"
+      ]
+    },
+    {
+      "slave_id": 6,
+      "name": "3F HBSMGIL05_ILUMINACAO_05",
+      "type": "three_phase_sensor",
+      "addr_low": 4,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ILUMINACAO"
+      ]
+    },
+    {
+      "slave_id": 7,
+      "name": "3F TRAFO HBSMGTRAC_TRAFOS_AC",
+      "type": "three_phase_sensor",
+      "addr_low": 5,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_TRANSFORMADOR"
+      ]
+    },
+    {
+      "slave_id": 8,
+      "name": "3F HBSMG_SEM_LUC_STUDIO_SOBRANCELHAS",
+      "type": "three_phase_sensor",
+      "addr_low": 6,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "SEM_LUC_STUDIO_SOBRANCELHAS"
+      ]
+    },
+    {
+      "slave_id": 9,
+      "name": "3F ENTRADA HBSMGENT02_ENTRADA_MEGALOJAS",
+      "type": "three_phase_sensor",
+      "addr_low": 7,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ENTRADA_ENERGIA"
+      ]
+    },
+    {
+      "slave_id": 10,
+      "name": "3F HBSMGIL04_ILUMINACAO_04",
+      "type": "three_phase_sensor",
+      "addr_low": 8,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ILUMINACAO"
+      ]
+    },
+    {
+      "slave_id": 11,
+      "name": "3F MOTR. HBSMGAC01_AR_01",
+      "type": "three_phase_sensor",
+      "addr_low": 9,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 12,
+      "name": "3F HBSMG_SEM_LUC_NATHALIA_MELLO",
+      "type": "three_phase_sensor",
+      "addr_low": 10,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "SEM_LUC_NATHALIA_MELLO"
+      ]
+    },
+    {
+      "slave_id": 13,
+      "name": "3F MOTR. HBSMGCMLG_CASA_MAQUINA_LAGO",
+      "type": "three_phase_sensor",
+      "addr_low": 11,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_BOMBA"
+      ]
+    },
+    {
+      "slave_id": 14,
+      "name": "3F MOTR. HBSMGG01_GERADOR_01",
+      "type": "three_phase_sensor",
+      "addr_low": 12,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_GERADOR"
+      ]
+    },
+    {
+      "slave_id": 15,
+      "name": "3F MOTR. HBSMGBHID_BOMBAS_HIDRAULICAS",
+      "type": "three_phase_sensor",
+      "addr_low": 13,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_BOMBA"
+      ]
+    },
+    {
+      "slave_id": 16,
+      "name": "3F MOTR. HBSMGAC04_AR_04",
+      "type": "three_phase_sensor",
+      "addr_low": 14,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 17,
+      "name": "3F MOTR. HBSMGAC05_AR_05",
+      "type": "three_phase_sensor",
+      "addr_low": 15,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 18,
+      "name": "3F MOTR. HBSMGAC06_AR_06",
+      "type": "three_phase_sensor",
+      "addr_low": 16,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 19,
+      "name": "3F ESRL. HBSMGESR01_ESCADAS_ROLANTES",
+      "type": "three_phase_sensor",
+      "addr_low": 17,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ESCADA_ROLANTE"
+      ]
+    },
+    {
+      "slave_id": 20,
+      "name": "3F HBSMGIL01_ILUMINACAO_01",
+      "type": "three_phase_sensor",
+      "addr_low": 18,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ILUMINACAO"
+      ]
+    },
+    {
+      "slave_id": 21,
+      "name": "3F MOTR. HBSMGCMAC_CASAS_MAQUINA_AC",
+      "type": "three_phase_sensor",
+      "addr_low": 19,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 22,
+      "name": "3F HBSMGIL02_ILUMINACAO_02",
+      "type": "three_phase_sensor",
+      "addr_low": 20,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ILUMINACAO"
+      ]
+    },
+    {
+      "slave_id": 23,
+      "name": "3F ELEV. HBSMGELE01_ELEVADOR_01",
+      "type": "three_phase_sensor",
+      "addr_low": 21,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ELEVADOR"
+      ]
+    },
+    {
+      "slave_id": 24,
+      "name": "3F HBSMG_SEM_LUC_MR_JONES",
+      "type": "three_phase_sensor",
+      "addr_low": 22,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "SEM_LUC_MR_JONES"
+      ]
+    },
+    {
+      "slave_id": 25,
+      "name": "3F ENTRADA HBSMGENT01_ENTRADA_SHOPPING",
+      "type": "three_phase_sensor",
+      "addr_low": 23,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ENTRADA_ENERGIA"
+      ]
+    },
+    {
+      "slave_id": 26,
+      "name": "3F HBSMGIL03_ILUMINACAO_03",
+      "type": "three_phase_sensor",
+      "addr_low": 24,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_ILUMINACAO"
+      ]
+    },
+    {
+      "slave_id": 27,
+      "name": "3F MOTR. HBSMGAC02_AR_02",
+      "type": "three_phase_sensor",
+      "addr_low": 25,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "ASSET_HBSMG_AR_CONDICIONADO"
+      ]
+    },
+    {
+      "slave_id": 28,
+      "name": "3F HBSMG_0003",
+      "type": "three_phase_sensor",
+      "addr_low": 26,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "0003"
+      ]
+    },
+    {
+      "slave_id": 29,
+      "name": "3F HBSMG_006A",
+      "type": "three_phase_sensor",
+      "addr_low": 27,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "006A"
+      ]
+    },
+    {
+      "slave_id": 30,
+      "name": "3F HBSMG_006B",
+      "type": "three_phase_sensor",
+      "addr_low": 28,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "006B"
+      ]
+    },
+    {
+      "slave_id": 31,
+      "name": "3F HBSMG_008A",
+      "type": "three_phase_sensor",
+      "addr_low": 29,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "008A"
+      ]
+    },
+    {
+      "slave_id": 32,
+      "name": "3F HBSMG_008D",
+      "type": "three_phase_sensor",
+      "addr_low": 30,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "008D"
+      ]
+    },
+    {
+      "slave_id": 33,
+      "name": "3F HBSMG_008E",
+      "type": "three_phase_sensor",
+      "addr_low": 31,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "008E"
+      ]
+    },
+    {
+      "slave_id": 34,
+      "name": "3F HBSMG_008F",
+      "type": "three_phase_sensor",
+      "addr_low": 32,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "008F"
+      ]
+    },
+    {
+      "slave_id": 35,
+      "name": "3F HBSMG_008G",
+      "type": "three_phase_sensor",
+      "addr_low": 33,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "008G"
+      ]
+    },
+    {
+      "slave_id": 36,
+      "name": "3F HBSMG_008H",
+      "type": "three_phase_sensor",
+      "addr_low": 34,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "008H"
+      ]
+    },
+    {
+      "slave_id": 37,
+      "name": "3F HBSMG_26-A",
+      "type": "three_phase_sensor",
+      "addr_low": 35,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "26-A"
+      ]
+    },
+    {
+      "slave_id": 38,
+      "name": "3F HBSMG_29AB",
+      "type": "three_phase_sensor",
+      "addr_low": 36,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "29AB"
+      ]
+    },
+    {
+      "slave_id": 39,
+      "name": "3F HBSMG_126A",
+      "type": "three_phase_sensor",
+      "addr_low": 37,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "126A"
+      ]
+    },
+    {
+      "slave_id": 40,
+      "name": "3F HBSMG_145A",
+      "type": "three_phase_sensor",
+      "addr_low": 38,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "145A"
+      ]
+    },
+    {
+      "slave_id": 41,
+      "name": "3F HBSMG_160A",
+      "type": "three_phase_sensor",
+      "addr_low": 39,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "160A"
+      ]
+    },
+    {
+      "slave_id": 42,
+      "name": "3F HBSMG_195A",
+      "type": "three_phase_sensor",
+      "addr_low": 40,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "195A"
+      ]
+    },
+    {
+      "slave_id": 43,
+      "name": "3F HBSMG_195B",
+      "type": "three_phase_sensor",
+      "addr_low": 41,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "195B"
+      ]
+    },
+    {
+      "slave_id": 44,
+      "name": "3F HBSMG_BOUT",
+      "type": "three_phase_sensor",
+      "addr_low": 42,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "BOUT"
+      ]
+    },
+    {
+      "slave_id": 45,
+      "name": "3F HBSMG_L004",
+      "type": "three_phase_sensor",
+      "addr_low": 43,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L004"
+      ]
+    },
+    {
+      "slave_id": 46,
+      "name": "3F HBSMG_L007",
+      "type": "three_phase_sensor",
+      "addr_low": 44,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L007"
+      ]
+    },
+    {
+      "slave_id": 47,
+      "name": "3F HBSMG_L8/9",
+      "type": "three_phase_sensor",
+      "addr_low": 45,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L8/9"
+      ]
+    },
+    {
+      "slave_id": 48,
+      "name": "3F HBSMG_L8/9_2",
+      "type": "three_phase_sensor",
+      "addr_low": 46,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L8/9"
+      ]
+    },
+    {
+      "slave_id": 49,
+      "name": "3F HBSMG_L012",
+      "type": "three_phase_sensor",
+      "addr_low": 47,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L012"
+      ]
+    },
+    {
+      "slave_id": 50,
+      "name": "3F HBSMG_L113",
+      "type": "three_phase_sensor",
+      "addr_low": 48,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L113"
+      ]
+    },
+    {
+      "slave_id": 51,
+      "name": "3F HBSMG_L115",
+      "type": "three_phase_sensor",
+      "addr_low": 49,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L115"
+      ]
+    },
+    {
+      "slave_id": 52,
+      "name": "3F HBSMG_L116",
+      "type": "three_phase_sensor",
+      "addr_low": 50,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L116"
+      ]
+    },
+    {
+      "slave_id": 53,
+      "name": "3F HBSMG_L117",
+      "type": "three_phase_sensor",
+      "addr_low": 51,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L117"
+      ]
+    },
+    {
+      "slave_id": 54,
+      "name": "3F HBSMG_L119",
+      "type": "three_phase_sensor",
+      "addr_low": 52,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L119"
+      ]
+    },
+    {
+      "slave_id": 55,
+      "name": "3F HBSMG_L120",
+      "type": "three_phase_sensor",
+      "addr_low": 53,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L120"
+      ]
+    },
+    {
+      "slave_id": 56,
+      "name": "3F HBSMG_L121",
+      "type": "three_phase_sensor",
+      "addr_low": 54,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L121"
+      ]
+    },
+    {
+      "slave_id": 57,
+      "name": "3F HBSMG_L122",
+      "type": "three_phase_sensor",
+      "addr_low": 55,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L122"
+      ]
+    },
+    {
+      "slave_id": 58,
+      "name": "3F HBSMG_L123",
+      "type": "three_phase_sensor",
+      "addr_low": 56,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L123"
+      ]
+    },
+    {
+      "slave_id": 59,
+      "name": "3F HBSMG_L124",
+      "type": "three_phase_sensor",
+      "addr_low": 57,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L124"
+      ]
+    },
+    {
+      "slave_id": 60,
+      "name": "3F HBSMG_L125",
+      "type": "three_phase_sensor",
+      "addr_low": 58,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L125"
+      ]
+    },
+    {
+      "slave_id": 61,
+      "name": "3F HBSMG_L126",
+      "type": "three_phase_sensor",
+      "addr_low": 59,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L126"
+      ]
+    },
+    {
+      "slave_id": 62,
+      "name": "3F HBSMG_L127",
+      "type": "three_phase_sensor",
+      "addr_low": 60,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L127"
+      ]
+    },
+    {
+      "slave_id": 63,
+      "name": "3F HBSMG_L128",
+      "type": "three_phase_sensor",
+      "addr_low": 61,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L128"
+      ]
+    },
+    {
+      "slave_id": 64,
+      "name": "3F HBSMG_L130",
+      "type": "three_phase_sensor",
+      "addr_low": 62,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L130"
+      ]
+    },
+    {
+      "slave_id": 65,
+      "name": "3F HBSMG_L131",
+      "type": "three_phase_sensor",
+      "addr_low": 63,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L131"
+      ]
+    },
+    {
+      "slave_id": 66,
+      "name": "3F HBSMG_L132",
+      "type": "three_phase_sensor",
+      "addr_low": 64,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L132"
+      ]
+    },
+    {
+      "slave_id": 67,
+      "name": "3F HBSMG_L133",
+      "type": "three_phase_sensor",
+      "addr_low": 65,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L133"
+      ]
+    },
+    {
+      "slave_id": 68,
+      "name": "3F HBSMG_L134",
+      "type": "three_phase_sensor",
+      "addr_low": 66,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L134"
+      ]
+    },
+    {
+      "slave_id": 69,
+      "name": "3F HBSMG_L135",
+      "type": "three_phase_sensor",
+      "addr_low": 67,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L135"
+      ]
+    },
+    {
+      "slave_id": 70,
+      "name": "3F HBSMG_L136",
+      "type": "three_phase_sensor",
+      "addr_low": 68,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L136"
+      ]
+    },
+    {
+      "slave_id": 71,
+      "name": "3F HBSMG_L137",
+      "type": "three_phase_sensor",
+      "addr_low": 69,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L137"
+      ]
+    },
+    {
+      "slave_id": 72,
+      "name": "3F HBSMG_L138",
+      "type": "three_phase_sensor",
+      "addr_low": 70,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L138"
+      ]
+    },
+    {
+      "slave_id": 73,
+      "name": "3F HBSMG_L140",
+      "type": "three_phase_sensor",
+      "addr_low": 71,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L140"
+      ]
+    },
+    {
+      "slave_id": 74,
+      "name": "3F HBSMG_L143",
+      "type": "three_phase_sensor",
+      "addr_low": 72,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L143"
+      ]
+    },
+    {
+      "slave_id": 75,
+      "name": "3F HBSMG_L146",
+      "type": "three_phase_sensor",
+      "addr_low": 73,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L146"
+      ]
+    },
+    {
+      "slave_id": 76,
+      "name": "3F HBSMG_L147",
+      "type": "three_phase_sensor",
+      "addr_low": 74,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L147"
+      ]
+    },
+    {
+      "slave_id": 77,
+      "name": "3F HBSMG_L148",
+      "type": "three_phase_sensor",
+      "addr_low": 75,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L148"
+      ]
+    },
+    {
+      "slave_id": 78,
+      "name": "3F HBSMG_L149",
+      "type": "three_phase_sensor",
+      "addr_low": 76,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L149"
+      ]
+    },
+    {
+      "slave_id": 79,
+      "name": "3F HBSMG_L151",
+      "type": "three_phase_sensor",
+      "addr_low": 77,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L151"
+      ]
+    },
+    {
+      "slave_id": 80,
+      "name": "3F HBSMG_L152",
+      "type": "three_phase_sensor",
+      "addr_low": 78,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L152"
+      ]
+    },
+    {
+      "slave_id": 81,
+      "name": "3F HBSMG_L153",
+      "type": "three_phase_sensor",
+      "addr_low": 79,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L153"
+      ]
+    },
+    {
+      "slave_id": 82,
+      "name": "3F HBSMG_L154",
+      "type": "three_phase_sensor",
+      "addr_low": 80,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L154"
+      ]
+    },
+    {
+      "slave_id": 83,
+      "name": "3F HBSMG_L159",
+      "type": "three_phase_sensor",
+      "addr_low": 81,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L159"
+      ]
+    },
+    {
+      "slave_id": 84,
+      "name": "3F HBSMG_L161",
+      "type": "three_phase_sensor",
+      "addr_low": 82,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L161"
+      ]
+    },
+    {
+      "slave_id": 85,
+      "name": "3F HBSMG_L162",
+      "type": "three_phase_sensor",
+      "addr_low": 83,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L162"
+      ]
+    },
+    {
+      "slave_id": 86,
+      "name": "3F HBSMG_L163",
+      "type": "three_phase_sensor",
+      "addr_low": 84,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L163"
+      ]
+    },
+    {
+      "slave_id": 87,
+      "name": "3F HBSMG_L168",
+      "type": "three_phase_sensor",
+      "addr_low": 85,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L168"
+      ]
+    },
+    {
+      "slave_id": 88,
+      "name": "3F HBSMG_L169",
+      "type": "three_phase_sensor",
+      "addr_low": 86,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L169"
+      ]
+    },
+    {
+      "slave_id": 89,
+      "name": "3F HBSMG_L171",
+      "type": "three_phase_sensor",
+      "addr_low": 87,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L171"
+      ]
+    },
+    {
+      "slave_id": 90,
+      "name": "3F HBSMG_L172",
+      "type": "three_phase_sensor",
+      "addr_low": 88,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L172"
+      ]
+    },
+    {
+      "slave_id": 91,
+      "name": "3F HBSMG_L175",
+      "type": "three_phase_sensor",
+      "addr_low": 89,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L175"
+      ]
+    },
+    {
+      "slave_id": 92,
+      "name": "3F HBSMG_L176",
+      "type": "three_phase_sensor",
+      "addr_low": 90,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L176"
+      ]
+    },
+    {
+      "slave_id": 93,
+      "name": "3F HBSMG_L177",
+      "type": "three_phase_sensor",
+      "addr_low": 91,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L177"
+      ]
+    },
+    {
+      "slave_id": 94,
+      "name": "3F HBSMG_L178",
+      "type": "three_phase_sensor",
+      "addr_low": 92,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L178"
+      ]
+    },
+    {
+      "slave_id": 95,
+      "name": "3F HBSMG_L179",
+      "type": "three_phase_sensor",
+      "addr_low": 93,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L179"
+      ]
+    },
+    {
+      "slave_id": 96,
+      "name": "3F HBSMG_L180",
+      "type": "three_phase_sensor",
+      "addr_low": 94,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L180"
+      ]
+    },
+    {
+      "slave_id": 97,
+      "name": "3F HBSMG_L181",
+      "type": "three_phase_sensor",
+      "addr_low": 95,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L181"
+      ]
+    },
+    {
+      "slave_id": 98,
+      "name": "3F HBSMG_L185",
+      "type": "three_phase_sensor",
+      "addr_low": 96,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L185"
+      ]
+    },
+    {
+      "slave_id": 99,
+      "name": "3F HBSMG_L186",
+      "type": "three_phase_sensor",
+      "addr_low": 97,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L186"
+      ]
+    },
+    {
+      "slave_id": 100,
+      "name": "3F HBSMG_L188",
+      "type": "three_phase_sensor",
+      "addr_low": 98,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L188"
+      ]
+    },
+    {
+      "slave_id": 101,
+      "name": "3F HBSMG_L190",
+      "type": "three_phase_sensor",
+      "addr_low": 99,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L190"
+      ]
+    },
+    {
+      "slave_id": 102,
+      "name": "3F HBSMG_L191",
+      "type": "three_phase_sensor",
+      "addr_low": 100,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L191"
+      ]
+    },
+    {
+      "slave_id": 103,
+      "name": "3F HBSMG_L192",
+      "type": "three_phase_sensor",
+      "addr_low": 101,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L192"
+      ]
+    },
+    {
+      "slave_id": 104,
+      "name": "3F HBSMG_L193",
+      "type": "three_phase_sensor",
+      "addr_low": 102,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L193"
+      ]
+    },
+    {
+      "slave_id": 105,
+      "name": "3F HBSMG_L194",
+      "type": "three_phase_sensor",
+      "addr_low": 103,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L194"
+      ]
+    },
+    {
+      "slave_id": 106,
+      "name": "3F HBSMG_L202",
+      "type": "three_phase_sensor",
+      "addr_low": 104,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L202"
+      ]
+    },
+    {
+      "slave_id": 107,
+      "name": "3F HBSMG_L203",
+      "type": "three_phase_sensor",
+      "addr_low": 105,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "L203"
+      ]
+    },
+    {
+      "slave_id": 108,
+      "name": "3F HBSMG_LA22",
+      "type": "three_phase_sensor",
+      "addr_low": 106,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "LA22"
+      ]
+    },
+    {
+      "slave_id": 109,
+      "name": "3F HBSMG_LA24",
+      "type": "three_phase_sensor",
+      "addr_low": 107,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "LA24"
+      ]
+    },
+    {
+      "slave_id": 110,
+      "name": "3F HBSMG_M001",
+      "type": "three_phase_sensor",
+      "addr_low": 108,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M001"
+      ]
+    },
+    {
+      "slave_id": 111,
+      "name": "3F HBSMG_M002",
+      "type": "three_phase_sensor",
+      "addr_low": 109,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M002"
+      ]
+    },
+    {
+      "slave_id": 112,
+      "name": "3F HBSMG_M003",
+      "type": "three_phase_sensor",
+      "addr_low": 110,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M003"
+      ]
+    },
+    {
+      "slave_id": 113,
+      "name": "3F HBSMG_M004",
+      "type": "three_phase_sensor",
+      "addr_low": 111,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M004"
+      ]
+    },
+    {
+      "slave_id": 114,
+      "name": "3F HBSMG_M005",
+      "type": "three_phase_sensor",
+      "addr_low": 112,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M005"
+      ]
+    },
+    {
+      "slave_id": 115,
+      "name": "3F HBSMG_M007",
+      "type": "three_phase_sensor",
+      "addr_low": 113,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M007"
+      ]
+    },
+    {
+      "slave_id": 116,
+      "name": "3F HBSMG_M009",
+      "type": "three_phase_sensor",
+      "addr_low": 114,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "M009"
+      ]
+    },
+    {
+      "slave_id": 117,
+      "name": "3F HBSMG_SEM_LUC_CF_MOTO",
+      "type": "three_phase_sensor",
+      "addr_low": 115,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "SEM_LUC_CF_MOTO"
+      ]
+    },
+    {
+      "slave_id": 118,
+      "name": "3F HBSMG_Q001",
+      "type": "three_phase_sensor",
+      "addr_low": 116,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q001"
+      ]
+    },
+    {
+      "slave_id": 119,
+      "name": "3F HBSMG_Q002",
+      "type": "three_phase_sensor",
+      "addr_low": 117,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q002"
+      ]
+    },
+    {
+      "slave_id": 120,
+      "name": "3F HBSMG_Q008",
+      "type": "three_phase_sensor",
+      "addr_low": 118,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q008"
+      ]
+    },
+    {
+      "slave_id": 121,
+      "name": "3F HBSMG_Q101",
+      "type": "three_phase_sensor",
+      "addr_low": 119,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q101"
+      ]
+    },
+    {
+      "slave_id": 122,
+      "name": "3F HBSMG_Q103",
+      "type": "three_phase_sensor",
+      "addr_low": 120,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q103"
+      ]
+    },
+    {
+      "slave_id": 123,
+      "name": "3F HBSMG_Q104",
+      "type": "three_phase_sensor",
+      "addr_low": 121,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q104"
+      ]
+    },
+    {
+      "slave_id": 124,
+      "name": "3F HBSMG_Q105",
+      "type": "three_phase_sensor",
+      "addr_low": 122,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q105"
+      ]
+    },
+    {
+      "slave_id": 125,
+      "name": "3F HBSMG_Q106",
+      "type": "three_phase_sensor",
+      "addr_low": 123,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q106"
+      ]
+    },
+    {
+      "slave_id": 126,
+      "name": "3F HBSMG_Q106_2",
+      "type": "three_phase_sensor",
+      "addr_low": 124,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q106"
+      ]
+    },
+    {
+      "slave_id": 127,
+      "name": "3F HBSMG_Q108",
+      "type": "three_phase_sensor",
+      "addr_low": 125,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q108"
+      ]
+    },
+    {
+      "slave_id": 128,
+      "name": "3F HBSMG_Q110",
+      "type": "three_phase_sensor",
+      "addr_low": 126,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q110"
+      ]
+    },
+    {
+      "slave_id": 129,
+      "name": "3F HBSMG_Q113",
+      "type": "three_phase_sensor",
+      "addr_low": 127,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q113"
+      ]
+    },
+    {
+      "slave_id": 130,
+      "name": "3F HBSMG_Q114",
+      "type": "three_phase_sensor",
+      "addr_low": 128,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q114"
+      ]
+    },
+    {
+      "slave_id": 131,
+      "name": "3F HBSMG_Q115",
+      "type": "three_phase_sensor",
+      "addr_low": 129,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q115"
+      ]
+    },
+    {
+      "slave_id": 132,
+      "name": "3F HBSMG_Q116",
+      "type": "three_phase_sensor",
+      "addr_low": 130,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q116"
+      ]
+    },
+    {
+      "slave_id": 133,
+      "name": "3F HBSMG_Q117",
+      "type": "three_phase_sensor",
+      "addr_low": 131,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q117"
+      ]
+    },
+    {
+      "slave_id": 134,
+      "name": "3F HBSMG_Q118",
+      "type": "three_phase_sensor",
+      "addr_low": 132,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q118"
+      ]
+    },
+    {
+      "slave_id": 135,
+      "name": "3F HBSMG_Q119",
+      "type": "three_phase_sensor",
+      "addr_low": 133,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q119"
+      ]
+    },
+    {
+      "slave_id": 136,
+      "name": "3F HBSMG_Q119_2",
+      "type": "three_phase_sensor",
+      "addr_low": 134,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q119"
+      ]
+    },
+    {
+      "slave_id": 137,
+      "name": "3F HBSMG_Q120",
+      "type": "three_phase_sensor",
+      "addr_low": 135,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q120"
+      ]
+    },
+    {
+      "slave_id": 138,
+      "name": "3F HBSMG_Q123",
+      "type": "three_phase_sensor",
+      "addr_low": 136,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q123"
+      ]
+    },
+    {
+      "slave_id": 139,
+      "name": "3F HBSMG_Q124",
+      "type": "three_phase_sensor",
+      "addr_low": 137,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q124"
+      ]
+    },
+    {
+      "slave_id": 140,
+      "name": "3F HBSMG_Q125",
+      "type": "three_phase_sensor",
+      "addr_low": 138,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q125"
+      ]
+    },
+    {
+      "slave_id": 141,
+      "name": "3F HBSMG_Q126",
+      "type": "three_phase_sensor",
+      "addr_low": 139,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q126"
+      ]
+    },
+    {
+      "slave_id": 142,
+      "name": "3F HBSMG_Q127",
+      "type": "three_phase_sensor",
+      "addr_low": 140,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q127"
+      ]
+    },
+    {
+      "slave_id": 143,
+      "name": "3F HBSMG_Q129",
+      "type": "three_phase_sensor",
+      "addr_low": 141,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q129"
+      ]
+    },
+    {
+      "slave_id": 144,
+      "name": "3F HBSMG_Q130",
+      "type": "three_phase_sensor",
+      "addr_low": 142,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q130"
+      ]
+    },
+    {
+      "slave_id": 145,
+      "name": "3F HBSMG_Q131",
+      "type": "three_phase_sensor",
+      "addr_low": 143,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q131"
+      ]
+    },
+    {
+      "slave_id": 146,
+      "name": "3F HBSMG_Q132",
+      "type": "three_phase_sensor",
+      "addr_low": 144,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q132"
+      ]
+    },
+    {
+      "slave_id": 147,
+      "name": "3F HBSMG_Q134",
+      "type": "three_phase_sensor",
+      "addr_low": 145,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q134"
+      ]
+    },
+    {
+      "slave_id": 148,
+      "name": "3F HBSMG_Q135",
+      "type": "three_phase_sensor",
+      "addr_low": 146,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q135"
+      ]
+    },
+    {
+      "slave_id": 149,
+      "name": "3F HBSMG_Q162",
+      "type": "three_phase_sensor",
+      "addr_low": 147,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "Q162"
+      ]
+    },
+    {
+      "slave_id": 150,
+      "name": "3F HBSMG_R001",
+      "type": "three_phase_sensor",
+      "addr_low": 148,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R001"
+      ]
+    },
+    {
+      "slave_id": 151,
+      "name": "3F HBSMG_R002",
+      "type": "three_phase_sensor",
+      "addr_low": 149,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R002"
+      ]
+    },
+    {
+      "slave_id": 152,
+      "name": "3F HBSMG_R003",
+      "type": "three_phase_sensor",
+      "addr_low": 150,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R003"
+      ]
+    },
+    {
+      "slave_id": 153,
+      "name": "3F HBSMG_R005",
+      "type": "three_phase_sensor",
+      "addr_low": 151,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R005"
+      ]
+    },
+    {
+      "slave_id": 154,
+      "name": "3F HBSMG_R006",
+      "type": "three_phase_sensor",
+      "addr_low": 152,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R006"
+      ]
+    },
+    {
+      "slave_id": 155,
+      "name": "3F HBSMG_R007",
+      "type": "three_phase_sensor",
+      "addr_low": 153,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R007"
+      ]
+    },
+    {
+      "slave_id": 156,
+      "name": "3F HBSMG_R009",
+      "type": "three_phase_sensor",
+      "addr_low": 154,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "R009"
+      ]
+    },
+    {
+      "slave_id": 157,
+      "name": "3F HBSMG_S001",
+      "type": "three_phase_sensor",
+      "addr_low": 155,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S001"
+      ]
+    },
+    {
+      "slave_id": 158,
+      "name": "3F HBSMG_S002",
+      "type": "three_phase_sensor",
+      "addr_low": 156,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S002"
+      ]
+    },
+    {
+      "slave_id": 159,
+      "name": "3F HBSMG_S003",
+      "type": "three_phase_sensor",
+      "addr_low": 157,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S003"
+      ]
+    },
+    {
+      "slave_id": 160,
+      "name": "3F HBSMG_S004",
+      "type": "three_phase_sensor",
+      "addr_low": 158,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S004"
+      ]
+    },
+    {
+      "slave_id": 161,
+      "name": "3F HBSMG_S005",
+      "type": "three_phase_sensor",
+      "addr_low": 159,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S005"
+      ]
+    },
+    {
+      "slave_id": 162,
+      "name": "3F HBSMG_S006",
+      "type": "three_phase_sensor",
+      "addr_low": 160,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S006"
+      ]
+    },
+    {
+      "slave_id": 163,
+      "name": "3F HBSMG_S007",
+      "type": "three_phase_sensor",
+      "addr_low": 161,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S007"
+      ]
+    },
+    {
+      "slave_id": 164,
+      "name": "3F HBSMG_S008",
+      "type": "three_phase_sensor",
+      "addr_low": 162,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S008"
+      ]
+    },
+    {
+      "slave_id": 165,
+      "name": "3F HBSMG_S010",
+      "type": "three_phase_sensor",
+      "addr_low": 163,
+      "addr_high": 248,
+      "hierarchyPath": [
+        "S010"
+      ]
+    }
+  ]
+}

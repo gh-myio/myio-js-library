@@ -135,6 +135,8 @@ export function renderCardComponentV5({
     // Card já desenhado, telemetria (valor/status) ainda chegando → spinner no valor, sem selo,
     // status neutro (não marca offline nem pisca enquanto carrega)
     dataLoading = false,
+    // RFC-0243 B: device movido de domínio sem série no novo domínio → "Sem leitura" (nunca "0")
+    noReading = false,
     // ED-1354: indicadores B1/B2/S (bombas MOTOR + solenoide) no card do poço
     equipmentIndicators,
     // RFC-0241 Part B: 'money' → R$ quando money.state === 'complete'; senão "-" + chip (ED-1389)
@@ -403,6 +405,7 @@ export function renderCardComponentV5({
   // RFC-0108: Smart formatting function that respects MyIOUtils measurement settings
   const formatCardValue = (value, deviceType) => {
     if (showNoTempReading) return 'Sem leitura recente';
+    if (noReading && !isTankDevice && !dataLoading) return 'Sem leitura';
     // TANK/CAIXA_DAGUA: o percentual é o destaque; o nível (M.C.A) vai para o badge
     if (isTankDevice) {
       return `${percentageForDisplay.toFixed(_pctDecimals).replace('.', ',')}%`;

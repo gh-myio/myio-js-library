@@ -3,7 +3,7 @@
     "central": "Central Supervia CCO 2026-10-05 (Supervia Estações)",
     "table": "rfir_commands",
     "rowCount": 127,
-    "capturedAt": "2026-11-16 14:46 UTC",
+    "capturedAt": "2026-11-30 20:56 UTC",
     "source": "dump-cadastro.py → ssh root@201:4536:897d:52fc:3bd0:c93f:df9f:51e4 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [

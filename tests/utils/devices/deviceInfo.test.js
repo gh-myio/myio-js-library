@@ -8,6 +8,15 @@ import { describe, it, expect } from 'vitest';
 import { detectContext, detectDomainAndContext } from '../../../src/utils/devices/deviceInfo.js';
 
 describe('detectContext / detectDomainAndContext — deviceProfile é a autoridade', () => {
+  it('ED-1453: CISTERNA é reservatório de água; BOMBA_CISTERNA segue bomba (energia); SENSOR_TEMP é temperatura', () => {
+    expect(detectDomainAndContext({ deviceProfile: 'CISTERNA' })).toEqual({ domain: 'water', context: 'caixadagua' });
+    expect(detectDomainAndContext({ deviceProfile: 'CISTERNA_ENTRADA' })).toEqual({ domain: 'water', context: 'caixadagua' });
+    expect(detectDomainAndContext({ deviceProfile: 'BOMBA_CISTERNA' })).toEqual({ domain: 'energy', context: 'bomba' });
+    expect(detectDomainAndContext({ deviceProfile: 'SENSOR_TEMP' })).toEqual({ domain: 'temperature', context: 'termostato' });
+    // SOLENOIDE continua água no default da lib (BAS)
+    expect(detectDomainAndContext({ deviceProfile: 'SOLENOIDE' })).toEqual({ domain: 'water', context: 'solenoide' });
+  });
+
   it('Subestação com profile=MOTOR NÃO é entrada (deviceType/name ignorados)', () => {
     // "3F SUBESTACAO Condominio" (Praia da Costa): deviceType sugeria SUBESTACAO,
     // mas o profile é MOTOR — jamais entrada.
