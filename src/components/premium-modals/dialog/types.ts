@@ -31,6 +31,12 @@ export interface ConfirmDialogParams {
   width?: number | string;
   /** Mount target. Default: document.body. Required for shadow-DOM hosts. */
   container?: HTMLElement;
+  /**
+   * Base z-index of the overlay (each open dialog adds its open count). Default
+   * 10500 — above the premium-modals baseline. Hosts with a higher overlay (e.g.
+   * the Settings modal at 9999999) pass their own so the dialog stays on top.
+   */
+  zIndex?: number;
 }
 
 export type MessageDialogSeverity = 'info' | 'success' | 'warning' | 'error';
@@ -50,4 +56,6 @@ export interface MessageDialogParams {
   autoCloseMs?: number;
   /** Mount target. Default: document.body. */
   container?: HTMLElement;
+  /** Base z-index of the overlay — see `ConfirmDialogParams.zIndex`. */
+  zIndex?: number;
 }

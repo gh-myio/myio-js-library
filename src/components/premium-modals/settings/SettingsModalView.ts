@@ -25,6 +25,14 @@ import {
 // RFC-0171: Allowed email domain for superadmin editing permissions
 const ALLOWED_EMAIL_DOMAIN = '@myio.com.br';
 
+/**
+ * ED-1413: base z-index of the Settings confirm/message dialogs, mounted on
+ * <body>. Above the Settings overlay (9999999), its daterangepicker (10000000)
+ * and a maximized DivCard (2147483000/1); below MyIOToast (2147483647), so a
+ * warning raised while a dialog is open stays readable.
+ */
+export const SETTINGS_DIALOG_Z_INDEX = 2147483100;
+
 export class SettingsModalView {
   private container!: HTMLElement;
   private modal!: HTMLElement;
@@ -598,7 +606,9 @@ export class SettingsModalView {
         // RFC-0243: context of myio:device-settings-changed + inline notices
         domain: this.config.domain,
         dashboardCustomerId: this.config.dashboardCustomerId,
-        dialogContainer: this.container,
+        // ED-1413: dialogs on <body> above the overlay (see dialogMount)
+        dialogContainer: this.dialogMount().container,
+        dialogZIndex: this.dialogMount().zIndex,
         // RFC-0243 A2: inline ✏️ identifier → same siblings helper/dialog + GCDR history
         spaceSiblingsResolver: this.config.spaceSiblingsResolver,
         changedBy: () => this.resolveChangeAuthor(),
@@ -4550,9 +4560,7 @@ export class SettingsModalView {
             { label: 'Confirmar', variant: 'primary', value: 'confirm', autoFocus: true },
           ],
           theme: this.dialogTheme(),
-          // The Settings overlay sits at z-index 9999999; mounting inside it keeps
-          // the dialog above the modal (document.body would render it behind).
-          container: this.container,
+          ...this.dialogMount(),
         });
         if (choice !== 'confirm') return;
       }
@@ -4571,7 +4579,7 @@ export class SettingsModalView {
           from,
           to: identifierTo,
           siblings,
-          container: this.container,
+          ...this.dialogMount(),
           theme: this.dialogTheme(),
         });
         // Cancelar: nothing is written; the modal stays open and editable
@@ -4591,6 +4599,17 @@ export class SettingsModalView {
 
   private dialogTheme(): 'light' | 'dark' {
     return this.modal.classList.contains('theme-dark') ? 'dark' : 'light';
+  }
+
+  /**
+   * ED-1413: where the modal's dialogs mount. On <body> with a z-index above
+   * everything, not inside this overlay: in ThingsBoard the dialog mounted in
+   * the overlay ended up under a dark layer ("abre ao fundo"). The modal's focus
+   * trap listens on `this.modal` only and the dialog handles Esc in capture, so
+   * a <body> dialog doesn't fight the modal.
+   */
+  private dialogMount(): { container: HTMLElement; zIndex: number } {
+    return { container: document.body, zIndex: SETTINGS_DIALOG_Z_INDEX };
   }
 
   /**

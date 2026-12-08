@@ -68,7 +68,7 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
 
   const overlay = document.createElement('div');
   overlay.className = `myio-dialog-overlay${theme === 'dark' ? ' myio-dialog-overlay--dark' : ''}`;
-  overlay.style.zIndex = String(BASE_Z_INDEX + openCount);
+  overlay.style.zIndex = String((params.zIndex ?? BASE_Z_INDEX) + openCount);
 
   const buttonsHtml = params.buttons
     .map((btn, i) => {
@@ -196,6 +196,7 @@ export function openMessageDialog(params: MessageDialogParams): Promise<void> {
     ],
     theme: params.theme,
     container: params.container,
+    zIndex: params.zIndex,
     modifier: severity !== 'info' ? `myio-dialog--${severity}` : undefined,
     icon: meta.icon,
     autoCloseMs: params.autoCloseMs,
