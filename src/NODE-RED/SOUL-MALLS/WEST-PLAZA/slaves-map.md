@@ -1,10 +1,10 @@
 # Slaves Map — West Plaza - NOVA - 2026-09-28 (Soul Malls)
 
-> Central: **West Plaza - NOVA - 2026-09-28 (Soul Malls)** · Gateway `61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d` · Central ID `70.96.63.2222` · Frequência `77`
+> Central: **West Plaza - NOVA - 2026-09-28 (Soul Malls)** · Gateway `61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d` · Central ID `137.177.222.39` · Frequência `117`
 > IPv6: `200:4bfa:32e0:da5f:74bd:ab68:202b:20a7`
 > Total slaves: **240** · channels: **2** · ambients: **209** · `ambients_rfir_slaves_rel`: **230** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-30 20:59 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-09 13:19 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 236 · `outlet` 4
 
@@ -12,7 +12,7 @@
 
 | chave esperada | estado |
 |---|---|
-| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_UUID` | ✅ `61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d` |
 | `CENTRAL_ID` | ✅ `[137,177,222,39]` |
 | `FREQUENCY` | ✅ `117` |
 | `CENTRAL_API_KEY` | ❌ ausente |

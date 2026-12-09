@@ -32,9 +32,10 @@ export interface ConfirmDialogParams {
   /** Mount target. Default: document.body. Required for shadow-DOM hosts. */
   container?: HTMLElement;
   /**
-   * Base z-index of the overlay (each open dialog adds its open count). Default
-   * 10500 — above the premium-modals baseline. Hosts with a higher overlay (e.g.
-   * the Settings modal at 9999999) pass their own so the dialog stays on top.
+   * Base z-index of the overlay (each open dialog adds its open count), used as
+   * is. Default: 10500, raised above every element already in `container`
+   * (`resolveOverlayZIndex`). The Settings modal passes its own so its dialogs
+   * sit on <body> between its overlay and MyIOToast (ED-1413).
    */
   zIndex?: number;
 }

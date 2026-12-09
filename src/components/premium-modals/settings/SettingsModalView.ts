@@ -296,6 +296,7 @@ export class SettingsModalView {
         currentUser: permissions.currentUser,
         isSuperAdminMyio: permissions.isSuperAdminMyio,
         isSuperAdminHolding: permissions.isSuperAdminHolding,
+        isCustomerAdmin: permissions.isCustomerAdmin,
       };
 
       // Create annotations tab

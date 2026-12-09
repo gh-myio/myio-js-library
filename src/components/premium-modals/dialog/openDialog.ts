@@ -15,6 +15,7 @@ import type {
   MessageDialogParams,
   MessageDialogSeverity,
 } from './types';
+import { resolveOverlayZIndex } from './stacking';
 
 // Stacks above the premium-modals baseline; bumped per dialog so concurrent
 // dialogs layer in open order.
@@ -68,7 +69,6 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
 
   const overlay = document.createElement('div');
   overlay.className = `myio-dialog-overlay${theme === 'dark' ? ' myio-dialog-overlay--dark' : ''}`;
-  overlay.style.zIndex = String((params.zIndex ?? BASE_Z_INDEX) + openCount);
 
   const buttonsHtml = params.buttons
     .map((btn, i) => {
@@ -95,6 +95,14 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
 
   const previousFocus = document.activeElement as HTMLElement | null;
   const target = params.container ?? document.body;
+  // An explicit base z-index (ED-1413: the Settings modal mounts its dialogs on <body>
+  // between its overlay and MyIOToast) is honored as is; otherwise stay above everything
+  // already in the container (e.g. the Settings modal at 9999999).
+  overlay.style.zIndex = String(
+    params.zIndex != null
+      ? params.zIndex + openCount
+      : resolveOverlayZIndex(target, BASE_Z_INDEX + openCount)
+  );
   target.appendChild(overlay);
 
   // All lookups scoped to the overlay root — never document.getElementById

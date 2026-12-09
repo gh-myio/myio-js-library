@@ -37,7 +37,7 @@ import {
   RESPONSE_TYPE_ICONS,
 } from './types';
 
-import { canModifyAnnotation } from '../../../../utils/superAdminUtils';
+import { canModifyAnnotation, canArchiveAnnotation } from '../../../../utils/superAdminUtils';
 import { MyIOToast } from '../../../../components/MyIOToast';
 import { createDateRangePicker, type DateRangeControl } from '../../../../components/createDateRangePicker';
 import { ModalHeader } from '../../../../utils/ModalHeader';
@@ -3818,8 +3818,13 @@ export class AnnotationsTab {
   // DATA METHODS
   // ============================================
 
+  /** `system` (ED-1412) ou vinda do GCDR (não é gravada no TB) → sem ações de escrita. */
+  private isReadOnlyAnnotation(annotation: Annotation): boolean {
+    return isSystemAnnotation(annotation) || this.gcdrReadOnlyIds.has(annotation.id);
+  }
+
   /**
-   * ED-1413: appends the device's GCDR `system` annotations (read-only) to the
+   * ED-1413: appends the device's GCDR annotations (any type, read-only) to the
    * TB list. Their ids go to `gcdrReadOnlyIds` so `saveAnnotations` never
    * writes them into `log_annotations`. Failures keep the TB list as is and
    * show a notice in the tab (`gcdrSystemError`) instead of failing silently.
@@ -3848,18 +3853,30 @@ export class AnnotationsTab {
         auth: { apiKey: cfg.apiKey },
         fetchImpl,
       });
+      // Todas as anotações do device no GCDR (qualquer tipo), não só `system`.
       const list = await client.listByEntity('device', cfg.gcdrDeviceId, {
-        type: 'system',
         includeArchived: false,
       });
 
+      // Dedup: id igual, anotação importada do TB (legacy id = id do TB) ou mesmo texto+criação.
       const known = new Set(this.annotations.map((a) => a.id));
-      const system = client
-        .toLegacyAnnotations(list)
-        .filter((a) => isSystemAnnotation(a) && !known.has(a.id));
-      if (system.length === 0) return false;
-      system.forEach((a) => this.gcdrReadOnlyIds.add(a.id));
-      this.annotations = [...this.annotations, ...system];
+      const knownSig = new Set(this.annotations.map((a) => `${a.createdAt}|${(a.text || '').trim()}`));
+      const legacyIdOf = (g: unknown): string | null => {
+        const r = (g ?? {}) as Record<string, unknown>;
+        const meta = (r.meta ?? {}) as Record<string, unknown>;
+        const v = r.legacyId ?? r.legacy_id ?? meta.legacyId ?? meta.legacy_id ?? r.externalId ?? r.external_id;
+        return v == null || v === '' ? null : String(v);
+      };
+      const fresh = list.filter((g) => {
+        const legacyId = legacyIdOf(g);
+        return !(legacyId && known.has(legacyId));
+      });
+      const gcdr = client
+        .toLegacyAnnotations(fresh)
+        .filter((a) => !known.has(a.id) && !knownSig.has(`${a.createdAt}|${(a.text || '').trim()}`));
+      if (gcdr.length === 0) return false;
+      gcdr.forEach((a) => this.gcdrReadOnlyIds.add(a.id));
+      this.annotations = [...this.annotations, ...gcdr];
       return true;
     } catch (error) {
       // GcdrAnnotationsError carries the HTTP status (0 = network); 403 = the customer
@@ -3869,7 +3886,7 @@ export class AnnotationsTab {
         status: typeof status === 'number' ? status : 0,
         ...(typeof code === 'string' ? { code } : {}),
       };
-      console.warn('[AnnotationsTab] ED-1413: failed to load GCDR system annotations:', {
+      console.warn('[AnnotationsTab] ED-1413: failed to load GCDR annotations:', {
         gcdrDeviceId: cfg.gcdrDeviceId,
         ...this.gcdrSystemError,
         error,
@@ -3878,14 +3895,14 @@ export class AnnotationsTab {
     }
   }
 
-  /** ED-1413: notice shown when the GCDR `system` annotations could not be listed. */
+  /** ED-1413: notice shown when the device's GCDR annotations could not be listed. */
   private renderGcdrSystemNotice(): string {
     const err = this.gcdrSystemError;
     if (!err) return '';
     const text =
       err.status === 401 || err.status === 403
-        ? 'Anotações do sistema indisponíveis: a chave GCDR deste cliente não tem permissão de leitura de anotações (annotations:read).'
-        : 'Não foi possível carregar as anotações do sistema (GCDR).';
+        ? 'Anotações do GCDR indisponíveis: a chave GCDR deste cliente não tem permissão de leitura de anotações (annotations:read).'
+        : 'Não foi possível carregar as anotações do GCDR.';
     return `
       <div class="annotations-gcdr-notice" role="status" data-gcdr-status="${err.status}">
         <span aria-hidden="true">${ANNOTATION_TYPE_ICONS.system}</span>
@@ -4217,6 +4234,7 @@ export class AnnotationsTab {
     if (index === -1) return;
 
     const annotation = this.annotations[index];
+    if (this.isReadOnlyAnnotation(annotation) || !canArchiveAnnotation(annotation, this.permissions)) return;
     const now = new Date().toISOString();
 
     const auditEntry: AuditEntry = {
@@ -4316,8 +4334,8 @@ export class AnnotationsTab {
 
     const annotation = this.annotations.find(a => a.id === annotationId);
     if (!annotation) return;
-    // ED-1412: `system` annotations are read-only (no archive/approve/reject/comment)
-    if (isSystemAnnotation(annotation)) return;
+    // ED-1412: `system` annotations are read-only (no archive/approve/reject/comment); GCDR também
+    if (this.isReadOnlyAnnotation(annotation)) return;
 
     const isApprove = type === 'approved';
     const isReject = type === 'rejected';
@@ -6150,7 +6168,8 @@ export class AnnotationsTab {
     // Archiving is intentionally NOT gated by isFinalized — approved/rejected
     // annotations must always remain archivable (business rule), only edit/
     // respond/comment are locked once finalized.
-    const cannotArchive = !canModify || isArchived;
+    // Customer admin (MYIO or client admin) may archive other users' annotations.
+    const cannotArchive = !canArchiveAnnotation(annotation, this.permissions) || isArchived;
     const cannotRespond = isArchived || isFinalized;
     const cannotComment = isArchived || isFinalized;
 
@@ -6158,8 +6177,8 @@ export class AnnotationsTab {
     const historyCount = (annotation.history?.length || 0) + (annotation.responses?.length || 0);
 
     // ED-1412: `system` cards render no write actions at all (not just disabled)
-    const writeActionsHtml = isSystem
-      ? `<span class="annotation-card__readonly" title="Anotação gerada pelo sistema — somente leitura">🔒 Somente leitura</span>`
+    const writeActionsHtml = this.isReadOnlyAnnotation(annotation)
+      ? `<span class="annotation-card__readonly" title="${isSystem ? 'Anotação gerada pelo sistema' : 'Anotação do GCDR'} — somente leitura">🔒 Somente leitura</span>`
       : `
           <button class="annotation-card__btn annotation-card__btn--edit" data-action="edit" title="Editar anotação" ${cannotModify ? 'disabled' : ''}>✏️</button>
           <button class="annotation-card__btn annotation-card__btn--archive" data-action="archive" title="Arquivar anotação" ${cannotArchive ? 'disabled' : ''}>⬇️</button>
@@ -6249,7 +6268,7 @@ export class AnnotationsTab {
         </div>
         <div class="annotation-row__actions">
           <button class="annotation-row__btn" data-action="details">Detalhes</button>
-          ${canModify && annotation.status !== 'archived' ? `
+          ${canArchiveAnnotation(annotation, this.permissions) && annotation.status !== 'archived' ? `
             <button class="annotation-row__btn annotation-row__btn--danger" data-action="archive">Arquivar</button>
           ` : ''}
         </div>
@@ -6951,8 +6970,8 @@ export class AnnotationsTab {
 
     const annotation = this.annotations.find((a) => a.id === id);
     if (!annotation) return;
-    // ED-1412: `system` annotations are read-only
-    if (isSystemAnnotation(annotation)) return;
+    // ED-1412: `system` annotations are read-only; anotações vindas do GCDR também
+    if (this.isReadOnlyAnnotation(annotation)) return;
 
     const newText = await this.showInputModal(
       'Editar Anotação',
@@ -7106,7 +7125,7 @@ export class AnnotationsTab {
           </div>
         </div>
         <div class="annotation-detail__footer">
-          ${canModify && !isSystem && annotation.status !== 'archived' ? `
+          ${canArchiveAnnotation(annotation, this.permissions) && !this.isReadOnlyAnnotation(annotation) && annotation.status !== 'archived' ? `
             <button class="annotation-detail__btn annotation-detail__btn--danger" data-action="archive">
               ⬇️ Arquivar
             </button>

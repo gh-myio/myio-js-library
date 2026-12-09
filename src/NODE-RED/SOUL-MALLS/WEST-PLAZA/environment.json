@@ -2,13 +2,14 @@
   "_meta": {
     "central": "West Plaza - NOVA - 2026-09-28 (Soul Malls)",
     "table": "environment",
-    "rowCount": 2,
-    "capturedAt": "2026-11-30 20:59 UTC",
+    "rowCount": 3,
+    "capturedAt": "2026-12-09 13:19 UTC",
     "source": "dump-cadastro.py → ssh root@200:4bfa:32e0:da5f:74bd:ab68:202b:20a7 · psql -U hubot (SELECT json_agg, somente leitura)",
     "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
   },
   "rows": [
     {"key": "CENTRAL_ID", "value": "[137,177,222,39]"},
+    {"key": "CENTRAL_UUID", "value": "61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d"},
     {"key": "FREQUENCY", "value": "117"}
   ]
 }

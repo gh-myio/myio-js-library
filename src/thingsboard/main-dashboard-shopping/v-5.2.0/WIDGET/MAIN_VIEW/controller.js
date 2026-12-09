@@ -281,6 +281,24 @@ _onWindow('myio:dashboard-state', (ev) => {
 });
 _onWindow('myio:telemetry:provide-data', _scheduleDeepLinkSettings);
 
+// ED-1400: deep link para aba ≠ energia — alguns TELEMETRY da aba (ex.: Lojas de Água) terminam o
+// init DEPOIS do 1º provide-data e ficam vazios; no fluxo normal os cliques em Energia do
+// waitForPeriodWithRetry re-anunciavam a aba. Re-anuncia a aba do link (one-shot, poucas vezes);
+// o dashboardStateHandler do TELEMETRY só age se estiver sem dados (usa o cache do orquestrador).
+let _deepLinkReannounceScheduled = false;
+_onWindow('myio:telemetry:provide-data', (ev) => {
+  const dl = _deepLinkInitial;
+  if (_deepLinkReannounceScheduled || !dl || !dl.domain || dl.domain === 'energy') return;
+  if (ev?.detail?.domain !== dl.domain) return;
+  _deepLinkReannounceScheduled = true;
+  [1500, 4000, 8000].forEach((ms) =>
+    setTimeout(() => {
+      if (_deepLinkLastTab !== dl.domain) return; // usuário já saiu da aba do link
+      window.dispatchEvent(new CustomEvent('myio:dashboard-state', { detail: { tab: dl.domain } }));
+    }, ms)
+  );
+});
+
 function markDeepLinkVisibilityReady() {
   _deepLinkVisibilityReady = true;
   _scheduleDeepLinkSettings();
@@ -9832,8 +9850,16 @@ const MyIOOrchestrator = (() => {
       if (attempt < maxRetries) {
         LogHelper.log(`[Orchestrator] ⏳ Waiting for period, attempt ${attempt}/${maxRetries}...`);
 
-        // Force click no elemento energia
-        const energiaElement = document.querySelector('a.menu-item.active[id="link0"][data-icon="⚡"]');
+        // Force click na aba ativa (re-anuncia a aba → HEADER emite o período → widgets recebem dados).
+        // ED-1400: com deep link (#water, …) a aba-alvo é a do link, não Energia — clicar em
+        // Energia devolvia o usuário para lá. Só clica quando o item .active JÁ é o da aba-alvo
+        // (antes do MENU aplicar o deep link, o .active ainda é Energia → não clica).
+        const _MENU_ICON_BY_DOMAIN = { energy: '⚡', water: '💧', temperature: '🌡️', alarm: '🔔' };
+        const _targetDomain = window.MyIOUtils?.getDeepLink?.()?.domain || 'energy';
+        const _targetIcon = _MENU_ICON_BY_DOMAIN[_targetDomain];
+        const energiaElement = _targetIcon
+          ? document.querySelector(`a.menu-item.active[data-icon="${_targetIcon}"]`)
+          : null;
         if (energiaElement) {
           energiaElement.click();
           LogHelper.log(`[Orchestrator] 🖱️ Force clicked energia element on attempt ${attempt}`);
