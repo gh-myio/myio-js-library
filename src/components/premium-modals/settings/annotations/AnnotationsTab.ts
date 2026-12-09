@@ -37,7 +37,7 @@ import {
   RESPONSE_TYPE_ICONS,
 } from './types';
 
-import { canModifyAnnotation } from '../../../../utils/superAdminUtils';
+import { canModifyAnnotation, canArchiveAnnotation } from '../../../../utils/superAdminUtils';
 import { MyIOToast } from '../../../../components/MyIOToast';
 import { createDateRangePicker, type DateRangeControl } from '../../../../components/createDateRangePicker';
 import { ModalHeader } from '../../../../utils/ModalHeader';
@@ -4188,6 +4188,7 @@ export class AnnotationsTab {
     if (index === -1) return;
 
     const annotation = this.annotations[index];
+    if (this.isReadOnlyAnnotation(annotation) || !canArchiveAnnotation(annotation, this.permissions)) return;
     const now = new Date().toISOString();
 
     const auditEntry: AuditEntry = {
@@ -6120,7 +6121,8 @@ export class AnnotationsTab {
     // Archiving is intentionally NOT gated by isFinalized — approved/rejected
     // annotations must always remain archivable (business rule), only edit/
     // respond/comment are locked once finalized.
-    const cannotArchive = !canModify || isArchived;
+    // Customer admin (MYIO or client admin) may archive other users' annotations.
+    const cannotArchive = !canArchiveAnnotation(annotation, this.permissions) || isArchived;
     const cannotRespond = isArchived || isFinalized;
     const cannotComment = isArchived || isFinalized;
 
@@ -6219,7 +6221,7 @@ export class AnnotationsTab {
         </div>
         <div class="annotation-row__actions">
           <button class="annotation-row__btn" data-action="details">Detalhes</button>
-          ${canModify && annotation.status !== 'archived' ? `
+          ${canArchiveAnnotation(annotation, this.permissions) && annotation.status !== 'archived' ? `
             <button class="annotation-row__btn annotation-row__btn--danger" data-action="archive">Arquivar</button>
           ` : ''}
         </div>
@@ -7076,7 +7078,7 @@ export class AnnotationsTab {
           </div>
         </div>
         <div class="annotation-detail__footer">
-          ${canModify && !this.isReadOnlyAnnotation(annotation) && annotation.status !== 'archived' ? `
+          ${canArchiveAnnotation(annotation, this.permissions) && !this.isReadOnlyAnnotation(annotation) && annotation.status !== 'archived' ? `
             <button class="annotation-detail__btn annotation-detail__btn--danger" data-action="archive">
               ⬇️ Arquivar
             </button>

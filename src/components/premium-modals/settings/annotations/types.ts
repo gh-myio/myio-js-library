@@ -168,6 +168,8 @@ export interface PaginationState {
 export interface PermissionSet {
   isSuperAdminMyio: boolean;
   isSuperAdminHolding: boolean;
+  /** Customer admin (TENANT_ADMIN or USER attr isUserAdmin): may archive other users' annotations. */
+  isCustomerAdmin?: boolean;
   currentUser: UserInfo;
 }
 

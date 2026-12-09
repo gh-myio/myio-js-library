@@ -400,6 +400,8 @@ export {
   canEditAlarmRules,
   getAnnotationPermissions,
   canModifyAnnotation,
+  detectCustomerUserAdmin,
+  canArchiveAnnotation,
 } from './utils/superAdminUtils';
 
 // Annotation Types (RFC-0104)

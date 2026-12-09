@@ -238,6 +238,44 @@ export async function detectHoldingUserAdmin(jwtToken?: string, tbBaseUrl?: stri
 }
 
 /**
+ * Customer admin (RFC-0241 convention): the LOGGED USER is a TB `TENANT_ADMIN`
+ * or carries `isUserAdmin === true` as a SERVER_SCOPE attribute on the USER
+ * entity (never the customer). Holding is not required.
+ *
+ * Used to let the customer's admin archive annotations created by other users.
+ * Fail-closed: any error → false.
+ */
+export async function detectCustomerUserAdmin(jwtToken?: string, tbBaseUrl?: string): Promise<boolean> {
+  const jwt = jwtToken || localStorage.getItem('jwt_token');
+  if (!jwt) return false;
+  const base = tbBaseUrl || '';
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Authorization': `Bearer ${jwt}`,
+  };
+  try {
+    const userResp = await fetch(`${base}/api/auth/user`, { method: 'GET', headers, credentials: 'include' });
+    if (!userResp.ok) return false;
+    const user = await userResp.json();
+    if (user.authority === 'TENANT_ADMIN') return true;
+    const userId = user.id?.id || user.id;
+    if (!userId) return false;
+
+    const attrResp = await fetch(
+      `${base}/api/plugins/telemetry/USER/${userId}/values/attributes/SERVER_SCOPE?keys=isUserAdmin`,
+      { method: 'GET', headers, credentials: 'include' }
+    );
+    if (!attrResp.ok) return false;
+    const attrs = await attrResp.json();
+    const a = Array.isArray(attrs) ? attrs.find((x: { key: string }) => x.key === 'isUserAdmin') : null;
+    return a?.value === true || a?.value === 'true';
+  } catch (error) {
+    console.error('[SuperAdminUtils] detectCustomerUserAdmin error:', error);
+    return false;
+  }
+}
+
+/**
  * Permission gate for editing alarm rules / alarm settings.
  *
  * Rule (RFC: alarm-edit gating): the user may EDIT alarm rules/settings only if
@@ -285,20 +323,23 @@ export async function getAnnotationPermissions(
   currentUser: UserInfo | null;
   isSuperAdminMyio: boolean;
   isSuperAdminHolding: boolean;
+  isCustomerAdmin: boolean;
 }> {
   // Holding admin vem dos atributos do USUÁRIO (isHolding + isUserAdmin), nunca do
   // customer. `customerId` fica na assinatura só por compatibilidade.
   void customerId;
-  const [currentUser, isSuperAdminMyio, isSuperAdminHolding] = await Promise.all([
+  const [currentUser, isSuperAdminMyio, isSuperAdminHolding, isCustomerAdmin] = await Promise.all([
     fetchCurrentUserInfo(jwtToken, tbBaseUrl),
     detectSuperAdminMyio(jwtToken, tbBaseUrl),
     detectHoldingUserAdmin(jwtToken, tbBaseUrl),
+    detectCustomerUserAdmin(jwtToken, tbBaseUrl),
   ]);
 
   return {
     currentUser,
     isSuperAdminMyio,
     isSuperAdminHolding,
+    isCustomerAdmin,
   };
 }
 
@@ -334,4 +375,26 @@ export function canModifyAnnotation(
   // Regular users can only modify their own
   if (!permissions.currentUser) return false;
   return annotation.createdBy.email === permissions.currentUser.email;
+}
+
+/**
+ * Check if user can ARCHIVE a specific annotation.
+ *
+ * Everyone who can modify it (author, SuperAdmin MYIO, holding admin) can
+ * archive it. On top of that, the customer admin (`isCustomerAdmin`: TB
+ * TENANT_ADMIN or USER attr `isUserAdmin`) can archive annotations created by
+ * other users. `system` annotations stay read-only for everyone.
+ */
+export function canArchiveAnnotation(
+  annotation: { createdBy: UserInfo; type?: string },
+  permissions: {
+    currentUser: UserInfo | null;
+    isSuperAdminMyio: boolean;
+    isSuperAdminHolding: boolean;
+    isCustomerAdmin?: boolean;
+  }
+): boolean {
+  if (annotation.type === 'system') return false;
+  if (permissions.isCustomerAdmin) return true;
+  return canModifyAnnotation(annotation, permissions);
 }
