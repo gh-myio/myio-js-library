@@ -112,6 +112,24 @@ describe('GcdrAnnotationsClient — listByCustomer / listByEntity pagination', (
     expect(secondUrl).toContain('page=2');
   });
 
+  it('reads the live GCDR envelope { success, data: { items, pagination: { hasMore } }, meta }', async () => {
+    const live = (ids: string[], hasMore: boolean) => ({
+      success: true,
+      data: { items: ids.map((id) => ({ id, type: 'observation' })), pagination: { hasMore, total: 3, totalPages: 2 } },
+      meta: { requestId: 'r', timestamp: 't' },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(live(['a1', 'a2'], true)))
+      .mockResolvedValueOnce(jsonResponse(live(['a3'], false)));
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+
+    const all = await client.listByEntity('device', 'dev-1');
+
+    expect(all.map((a) => a.id)).toEqual(['a1', 'a2', 'a3']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('listByEntity scopes the query to entityType/entityId', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({ data: [{ id: 'a1' }], pagination: { page: 1, limit: 100, hasNext: false } })

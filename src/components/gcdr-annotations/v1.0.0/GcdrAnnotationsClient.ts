@@ -232,20 +232,41 @@ export class GcdrAnnotationsClient {
     return out;
   }
 
+  /**
+   * Accepts every list shape seen so far:
+   *   - `[...]` (flat array)
+   *   - `{ data: [...], pagination }`
+   *   - `{ success, data: { items: [...], pagination: { hasMore, total, totalPages } }, meta }` (live GCDR API)
+   */
   private _toListPage(raw: unknown, page: number, limit: number): GcdrAnnotationListPage {
-    const body = raw as { data?: unknown; pagination?: GcdrAnnotationListPage['pagination'] } | unknown[] | null;
-    if (Array.isArray(body)) {
-      return { items: body as GcdrAnnotation[], pagination: { page, limit, hasNext: false } };
+    if (Array.isArray(raw)) {
+      return { items: raw as GcdrAnnotation[], pagination: { page, limit, hasNext: false } };
     }
-    const items = Array.isArray((body as { data?: unknown })?.data)
-      ? ((body as { data: unknown[] }).data as GcdrAnnotation[])
-      : [];
-    const pagination = (body as { pagination?: GcdrAnnotationListPage['pagination'] })?.pagination ?? {
-      page,
-      limit,
-      hasNext: items.length >= limit,
+    type RawPagination = { page?: number; limit?: number; total?: number; hasNext?: boolean; hasMore?: boolean };
+    const body = (raw ?? {}) as { data?: unknown; items?: unknown; pagination?: RawPagination };
+    const data = body.data as { items?: unknown; pagination?: RawPagination } | unknown[] | undefined;
+
+    let items: GcdrAnnotation[] = [];
+    let rawPagination: RawPagination | undefined = body.pagination;
+    if (Array.isArray(data)) {
+      items = data as GcdrAnnotation[];
+    } else if (data && typeof data === 'object' && Array.isArray(data.items)) {
+      items = data.items as GcdrAnnotation[];
+      rawPagination = data.pagination ?? rawPagination;
+    } else if (Array.isArray(body.items)) {
+      items = body.items as GcdrAnnotation[];
+    }
+
+    const hasNext = rawPagination?.hasNext ?? rawPagination?.hasMore ?? items.length >= limit;
+    return {
+      items,
+      pagination: {
+        page: rawPagination?.page ?? page,
+        limit: rawPagination?.limit ?? limit,
+        total: rawPagination?.total,
+        hasNext,
+      },
     };
-    return { items, pagination };
   }
 
   /** Unwraps the `{success, data}` envelope; tolerates an already-flat body (test doubles, future API versions). */
