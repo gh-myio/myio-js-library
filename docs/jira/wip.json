@@ -2,7 +2,7 @@
   "meta": {
     "project": "ED",
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-08",
+    "generatedAt": "2026-12-09",
     "status": [
       "Em Andamento",
       "EM REVISÃO"
@@ -10,8 +10,8 @@
     "wipLimit": 1,
     "note": "WIP = tickets com status \"Em Andamento\" ou \"EM REVISÃO\". Acordo: 1 por pessoa (inclui \"Aguardando Demanda\" quando ocioso)."
   },
-  "total": 21,
-  "peopleOver": 3,
+  "total": 25,
+  "peopleOver": 4,
   "people": [
     {
       "name": "Letícia Camargo",
@@ -141,6 +141,51 @@
       ]
     },
     {
+      "name": "Leandro Gadioli Rodrigues",
+      "count": 5,
+      "over": true,
+      "byStatus": {
+        "EM REVISÃO": 5
+      },
+      "tickets": [
+        {
+          "key": "ED-1496",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR /os: filtro de OS por técnico (distribuição e carga de trabalho da equipe)",
+          "updated": "2026-12-09"
+        },
+        {
+          "key": "ED-1498",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR /os: seleção múltipla de clientes e OS para atribuição simultânea a técnicos",
+          "updated": "2026-12-09"
+        },
+        {
+          "key": "ED-1499",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR OS: criação de OS avulsa, sem vínculo obrigatório a dispositivo ou ativo",
+          "updated": "2026-12-09"
+        },
+        {
+          "key": "ED-1501",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "App de campo: filtro de OS por tipo de atividade (Instalação, Manutenção, Retirada)",
+          "updated": "2026-12-09"
+        },
+        {
+          "key": "ED-1379",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "Moxuara - Ressincronização e redistribuição do consumo",
+          "updated": "2026-11-23"
+        }
+      ]
+    },
+    {
       "name": "Victor Hugo da Silva",
       "count": 4,
       "over": true,
@@ -193,23 +238,6 @@
           "status": "EM REVISÃO",
           "summary": "[API] Public GET /v3/health — structured services (audit/sync/version), items, environment presence, backup",
           "updated": "2026-09-29"
-        }
-      ]
-    },
-    {
-      "name": "Leandro Gadioli Rodrigues",
-      "count": 1,
-      "over": false,
-      "byStatus": {
-        "EM REVISÃO": 1
-      },
-      "tickets": [
-        {
-          "key": "ED-1379",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "Moxuara - Ressincronização e redistribuição do consumo",
-          "updated": "2026-11-23"
         }
       ]
     }
