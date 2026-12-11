@@ -11,6 +11,9 @@ import { WellEquipmentTab } from './well-equipment/WellEquipmentTab';
 import { RetrolavagemTab, RETROLAVAGEM_PROFILE } from './retrolavagem/RetrolavagemTab';
 import { createTicketsTab } from './tickets/TicketsTab';
 import { renderDeviceIncidentsTab, renderDeviceWorkOrdersTab, resolveApi } from './myio-ops/DeviceOpsTabs';
+import { DeviceTimelineTab } from './timeline/DeviceTimelineTab';
+import type { TimelineAnnotationsResult } from './timeline/DeviceTimelineTab';
+import { createGcdrAnnotationsClient } from '../../gcdr-annotations/v1.0.0/GcdrAnnotationsClient';
 import { openConfirmDialog } from '../dialog';
 import { emitSettingsModalClosed } from './deviceSettingsEvents';
 import { getAnnotationPermissions } from '../../../utils/superAdminUtils';
@@ -34,6 +37,12 @@ export class SettingsModalView {
   private originalActiveElement: Element | null = null;
   // RFC-0104: Annotations Tab
   private annotationsTab: AnnotationsTab | null = null;
+  /** ED-1516: resolve quando a aba Anotações termina de carregar (null se não subiu). */
+  private annotationsReady: Promise<AnnotationsTab | null> | null = null;
+  /** ED-1516: aba Timeline — criada na primeira abertura. */
+  private timelineTab: DeviceTimelineTab | null = null;
+  /** ED-1516: datas do device para a Timeline (vêm do render). */
+  private timelineDeviceDates: { createdTime?: number | null; lastUpdatedTime?: number | null } = {};
   // RFC-0180: Alarms Tab
   private alarmsTab: AlarmsTab | null = null;
   // RFC-0198: Chamados Tab
@@ -43,7 +52,7 @@ export class SettingsModalView {
   private deviceProfileTab: DeviceProfileTab | null = null;
   private wellEquipmentTab: WellEquipmentTab | null = null;
   private retrolavagemTab: RetrolavagemTab | null = null;
-  private currentTab: 'general' | 'annotations' | 'alarms' | 'chamados' | 'exclusion-groups' | 'device-profile' | 'well-equipment' | 'retrolavagem' | 'incidents' | 'device-os' | 'device-incidents' = 'general';
+  private currentTab: 'general' | 'annotations' | 'alarms' | 'chamados' | 'exclusion-groups' | 'device-profile' | 'well-equipment' | 'retrolavagem' | 'incidents' | 'device-os' | 'device-incidents' | 'timeline' = 'general';
   private currentUser: UserInfo | null = null;
   private permissions: PermissionSet | null = null;
   // ED-1413: label as loaded (normalized by labelCase) — a save with a different
@@ -225,8 +234,16 @@ export class SettingsModalView {
     this.applyTheme();
     this.fetchLatestConsumptionTelemetry();
 
+    // ED-1516: datas do device para a Timeline (lazy — só monta quando a aba abre)
+    this.timelineDeviceDates = {
+      createdTime: formData.createdTime ?? (this.config as any).createdTime ?? null,
+      lastUpdatedTime: formData.lastUpdatedTime ?? null,
+    };
+
     // RFC-0104: Initialize annotations tab (async)
-    this.initAnnotationsTab();
+    this.annotationsReady = this.initAnnotationsTab()
+      .then(() => this.annotationsTab)
+      .catch(() => null);
     // RFC-0180: Initialize alarms tab (async)
     this.initAlarmsTab();
     // RFC-0198: Initialize chamados tab
@@ -315,6 +332,67 @@ export class SettingsModalView {
       annotationsContainer.innerHTML =
         '<p style="color: #dc3545; padding: 20px; text-align: center;">Erro ao carregar anotações</p>';
     }
+  }
+
+  /**
+   * ED-1516: aba Timeline — criada e carregada na primeira abertura. OSs só para @myio
+   * (mesmo gate da aba OSs); anotações = a mesma lista da aba Anotações.
+   */
+  private initTimelineTab(container: HTMLElement): void {
+    const config = this.config as any;
+    this.timelineTab = new DeviceTimelineTab({
+      container,
+      api: {
+        gcdrDeviceId: this.config.gcdrDeviceId,
+        gcdrApiBaseUrl: config.gcdrApiBaseUrl,
+        gcdrApiKey: config.gcdrApiKey,
+        gcdrTenantId: config.gcdrTenantId,
+      },
+      device: {
+        label: this.config.deviceName,
+        createdTime: this.timelineDeviceDates.createdTime ?? config.createdTime ?? null,
+        lastUpdatedTime: this.timelineDeviceDates.lastUpdatedTime ?? null,
+        lastActivityTime: config.lastActivityTime ?? null,
+      },
+      showWorkOrders: this.isMyioUser(),
+      loadAnnotations: ({ refresh }) => this.loadTimelineAnnotations(refresh),
+    });
+    this.timelineTab.init().catch((e) => console.warn('[SettingsModalView] Timeline tab:', e));
+  }
+
+  /**
+   * ED-1516: anotações da Timeline = as ativas da aba Anotações (TB + GCDR, sem duplicatas),
+   * para o contador bater com o badge da aba. Sem a aba (sem jwt/usuário), só as do GCDR.
+   */
+  private async loadTimelineAnnotations(refresh: boolean): Promise<TimelineAnnotationsResult> {
+    const tab = await (this.annotationsReady ?? Promise.resolve(null));
+    if (tab) {
+      if (refresh) {
+        await tab.reload();
+        this.updateTabBadge('annotations', tab.getActiveCount());
+      }
+      // A aba Anotações não lança em falha (mostra lista vazia): a Timeline traduz em erro/aviso.
+      const errors = tab.getLoadErrors();
+      const gcdrConfigured = !!this.resolveAnnotationsGcdrSystem();
+      if (errors.tb && (errors.gcdr || !gcdrConfigured)) throw new Error('annotations unavailable (TB + GCDR)');
+      const warning = errors.tb
+        ? 'Anotações do ThingsBoard indisponíveis no momento: mostrando só as do GCDR.'
+        : errors.gcdr
+          ? 'Anotações do GCDR indisponíveis no momento: mostrando só as do ThingsBoard.'
+          : null;
+      return { annotations: tab.getActiveAnnotations(), warning };
+    }
+    const gcdr = this.resolveAnnotationsGcdrSystem();
+    if (!gcdr) return { annotations: [] };
+    const tenantId = gcdr.tenantId;
+    const fetchImpl: typeof fetch = (input, init = {}) => {
+      const headers = new Headers(init.headers);
+      if (tenantId && !headers.has('X-Tenant-ID')) headers.set('X-Tenant-ID', tenantId);
+      return fetch(input, { ...init, headers });
+    };
+    const client = createGcdrAnnotationsClient({ domainPath: gcdr.domainPath, auth: { apiKey: gcdr.apiKey }, fetchImpl });
+    const list = await client.listByEntity('device', gcdr.gcdrDeviceId, { includeArchived: false });
+    return { annotations: client.toLegacyAnnotations(list) };
   }
 
   /**
@@ -685,6 +763,7 @@ export class SettingsModalView {
       | 'incidents'
       | 'device-os'
       | 'device-incidents'
+      | 'timeline'
   ): void {
     this.currentTab = tab;
 
@@ -718,6 +797,10 @@ export class SettingsModalView {
     const deviceIncidentsContent = this.modal.querySelector('#device-incidents-tab-content') as HTMLElement;
     if (deviceOsContent) deviceOsContent.style.display = tab === 'device-os' ? 'block' : 'none';
     if (deviceIncidentsContent) deviceIncidentsContent.style.display = tab === 'device-incidents' ? 'block' : 'none';
+    const timelineContent = this.modal.querySelector('#timeline-tab-content') as HTMLElement;
+    if (timelineContent) timelineContent.style.display = tab === 'timeline' ? 'block' : 'none';
+    // ED-1516: a Timeline só carrega na primeira abertura da aba.
+    if (tab === 'timeline' && !this.timelineTab && timelineContent) this.initTimelineTab(timelineContent);
 
     // Update footer Save button (only on General tab; all other tabs have own save)
     const saveBtn = this.modal.querySelector('.btn-save') as HTMLElement;
@@ -736,6 +819,12 @@ export class SettingsModalView {
     if (this.annotationsTab) {
       this.annotationsTab.destroy();
       this.annotationsTab = null;
+    }
+
+    // ED-1516: Clean up timeline tab
+    if (this.timelineTab) {
+      this.timelineTab.destroy();
+      this.timelineTab = null;
     }
 
     // RFC-0180: Clean up alarms tab
@@ -1003,6 +1092,14 @@ export class SettingsModalView {
               Anotações
               <span class="modal-tab-badge modal-tab-badge--annotations" id="tab-badge-annotations" style="display:none"></span>
             </button>
+            <!-- ED-1516: Timeline do device (todos os usuários; OSs só @myio) -->
+            <button type="button" class="modal-tab" data-tab="timeline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12,7 12,12 15,14"></polyline>
+              </svg>
+              Timeline
+            </button>
             <!-- RFC-0180: Alarms Tab -->
             <button type="button" class="modal-tab" data-tab="alarms">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1122,6 +1219,8 @@ export class SettingsModalView {
                 <p>Carregando anotações...</p>
               </div>
             </div>
+            <!-- ED-1516: Timeline Tab Content (lazy) -->
+            <div id="timeline-tab-content" class="tab-content" style="display: none;"></div>
             <!-- RFC-0180: Alarms Tab Content -->
             <div id="alarms-tab-content" class="tab-content" style="display: none;">
               <div style="padding: 20px; text-align: center; color: #6c757d;">
@@ -4729,7 +4828,8 @@ export class SettingsModalView {
           | 'retrolavagem'
           | 'incidents'
           | 'device-os'
-          | 'device-incidents';
+          | 'device-incidents'
+          | 'timeline';
         if (tab) {
           this.switchTab(tab);
         }

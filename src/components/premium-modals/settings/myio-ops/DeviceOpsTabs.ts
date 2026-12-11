@@ -41,6 +41,8 @@ export interface DeviceWorkOrder {
   assignedTo?: string | null;
   scheduledAt?: string | null;
   createdAt?: string;
+  /** ED-1516: marcador "OS atualizada" da Timeline (mesma regra do gcdr-web). */
+  updatedAt?: string;
 }
 
 export interface DeviceIncident {
@@ -56,17 +58,18 @@ export interface DeviceIncident {
   totals?: { devices?: number; emptySlots?: number };
 }
 
-const WO_TYPE_LABELS: Record<string, string> = {
+export const WO_TYPE_LABELS: Record<string, string> = {
   INSTALACAO: 'Instalação',
   MANUTENCAO: 'Manutenção',
   VISITA_TECNICA: 'Visita técnica',
   IMPLANTACAO: 'Implantação',
   RETIRADA: 'Retirada',
+  RECONFIGURACAO_REDE: 'Reconfiguração de Rede',
   CHAMADO: 'Chamado',
   GRUPO: 'Grupo de OS',
 };
 
-const WO_STATUS_LABELS: Record<string, string> = {
+export const WO_STATUS_LABELS: Record<string, string> = {
   PLANEJADA: 'Planejada',
   EM_ANDAMENTO: 'Em andamento',
   INTERROMPIDA: 'Interrompida',
@@ -134,6 +137,54 @@ export async function fetchDeviceWorkOrders(config: DeviceOpsApiConfig): Promise
   const data = body?.data ?? body;
   const items = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
   return items as DeviceWorkOrder[];
+}
+
+/** Página das OSs no GCDR (`{data|items, pagination:{nextCursor, hasMore}}`). */
+const WO_PAGE_LIMIT = 100;
+/** Trava contra loop: a Timeline nunca carrega mais que isso por device. */
+const WO_TIMELINE_MAX = 1000;
+
+/**
+ * ED-1516: todas as OSs do device (a Timeline precisa do histórico inteiro).
+ * Segue o cursor da API, mesmo carregamento do gcdr-web (`fetchAllWorkOrders`),
+ * em páginas de 100 que as duas versões da API aceitam. Lança `Error` com `status` em falha HTTP.
+ */
+export async function fetchAllDeviceWorkOrders(
+  config: DeviceOpsApiConfig,
+  fetchImpl?: typeof fetch
+): Promise<DeviceWorkOrder[]> {
+  const doFetch: typeof fetch = fetchImpl ?? ((input, init) => fetch(input, init));
+  const api = resolveApi(config);
+  if (!api.gcdrDeviceId) return [];
+  const all: DeviceWorkOrder[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const url =
+      `${api.gcdrRoot}/api/v1/wo/work-orders?deviceId=${encodeURIComponent(api.gcdrDeviceId)}&limit=${WO_PAGE_LIMIT}` +
+      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+    const res = await doFetch(url, { headers: api.headers });
+    if (!res.ok) throw Object.assign(new Error(`GCDR work-orders HTTP ${res.status}`), { status: res.status });
+    const body = await res.json();
+    const data = body?.data ?? body;
+    const items: DeviceWorkOrder[] = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+    const pagination = body?.pagination ?? data?.pagination ?? {};
+    // Linhas podem mudar de página durante o carregamento: fica a primeira cópia de cada id.
+    for (const wo of items) {
+      if (wo?.id && !seen.has(wo.id)) {
+        seen.add(wo.id);
+        all.push(wo);
+      }
+    }
+    const next = pagination.nextCursor ?? data?.nextCursor;
+    if (items.length === 0 || pagination.hasMore === false || !next || String(next) === cursor) break;
+    if (all.length >= WO_TIMELINE_MAX) {
+      console.warn(`[DeviceOpsTabs] Timeline: mais de ${WO_TIMELINE_MAX} OSs no device — lista cortada.`);
+      break;
+    }
+    cursor = String(next);
+  }
+  return all.slice(0, WO_TIMELINE_MAX);
 }
 
 /** Incidentes (alarms-backend) que envolvem o device. */
