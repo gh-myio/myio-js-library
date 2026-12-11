@@ -54,7 +54,9 @@
 /* GRID PRINCIPAL */
 #myio-root.myio-grid {
   display: grid;
-  grid-template-columns: var(--sidebar-w) 1fr;
+  /* minmax(0, …): the content track never grows past the widget — a wide header (long report
+     label) must not push the columns and the info panel out of view. */
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   grid-template-rows: auto 1fr 46px;
   grid-template-areas:
     'sidebar header'
@@ -243,7 +245,7 @@
 
 /* Menu compacto */
 #myio-root.myio-grid.menu-compact {
-  grid-template-columns: var(--sidebar-w-compact) 1fr;
+  grid-template-columns: var(--sidebar-w-compact) minmax(0, 1fr);
 }
 
 #myio-root.myio-grid.menu-compact .myio-sidebar {

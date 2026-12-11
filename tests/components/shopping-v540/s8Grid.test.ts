@@ -19,6 +19,7 @@ import {
   matchesValueRange,
   profileFilterId,
   quickFilterTags,
+  resolveCardType,
   resolveDeviceKind,
   resolveDomainIdealRange,
 } from '../../../src/components/telemetry-grid-shopping';
@@ -133,6 +134,26 @@ describe('S8 — card entity by deviceProfile + descriptor', () => {
     expect(none).toMatchObject({ val: null, temperature: null, temperatureNoRecentReading: true });
     const offline = buildGridCardEntity(dev({ deviceProfile: THERMO_PROFILE, val: 23, deviceStatus: 'offline' }), ctx);
     expect(offline.temperature).toBeNull();
+  });
+
+  it('card type: the profile when the card knows it, the stand-in of the domain otherwise', () => {
+    expect(resolveCardType('CHILLER', DESC_A)).toBe('CHILLER');
+    // profiles the tree may file under a domain but the card table does not list
+    for (const desc of [DESC_A, DESC_B, DESC_C]) {
+      expect(desc.cardType).toBeTruthy();
+      expect(resolveCardType('PERFIL_SO_DA_ARVORE', desc)).toBe(desc.cardType);
+    }
+    expect(resolveCardType(THERMO_PROFILE, DESC_C)).toBe(DESC_C.cardType);
+    // without a descriptor nothing is guessed
+    expect(resolveCardType('PERFIL_SO_DA_ARVORE', null)).toBe('PERFIL_SO_DA_ARVORE');
+    expect(resolveCardType('', null)).toBe('N/A');
+
+    const e = buildGridCardEntity(dev({ deviceProfile: THERMO_PROFILE, val: 23 }), { descriptor: DESC_C, domainMap: DOMAIN });
+    // the classification authority (deviceProfile) is untouched; only the card's display type changes
+    expect(e).toMatchObject({ cardType: DESC_C.cardType, deviceType: THERMO_PROFILE, deviceProfile: THERMO_PROFILE, deviceKind: 'thermostat' });
+    // a manual-reading profile stays as it is (the card strips the suffix itself)
+    expect(resolveCardType('PERFIL_SO_DA_ARVORE_MANUAL', DESC_A)).toBe('PERFIL_SO_DA_ARVORE_MANUAL');
+    expect(buildGridCardEntity(dev(), { descriptor: DESC_A }).cardType).toBe('3F_MEDIDOR');
   });
 
   it('formatGridTotal: sum with the descriptor unit, device count for an instant domain', () => {

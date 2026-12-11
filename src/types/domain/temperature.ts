@@ -27,6 +27,7 @@ export const Temperature: TemperatureType = {
   // Sensor faults report -6 °C, 99 °C…: outside this range a reading is not a temperature.
   validRange: { min: 15, max: 40 },
   idealRangeKeys: { min: 'minTemperature', max: 'maxTemperature' },
+  cardType: 'TERMOSTATO',
   deviceKinds: { default: 'thermostat', rules: [{ kind: 'thermostat', prefixes: ['TERMOSTATO'] }] },
   // RFC-0108 measurement settings.
   displayUnits: {

@@ -24,6 +24,7 @@ export const Energy: EnergyType = {
   summaryEvent: 'myio:energy-summary-ready',
   measureKind: 'accumulated',
   measureLabel: 'Consumo',
+  cardType: '3F_MEDIDOR',
   deviceKinds: { default: 'meter' },
   // The entry meters measure the whole building; what the other columns do not explain is
   // the unmapped residual (v-5.2.0: Entrada − Σ consumidores, validated at ±2 %).

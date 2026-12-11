@@ -278,6 +278,24 @@ describe('S1 — v-5.4.0 controller builds the orchestrator from the library', (
     expect(calls[calls.length - 1]).toEqual([1, { loading: false, configured: true }]);
   });
 
+  it('header badge leaves out alarms of devices that are not on this dashboard', async () => {
+    // g-9 has a profile outside the tree and g-404 is not a device of the customer's dashboard.
+    h = loadController({
+      alarms: [...ALARMS, A('a3', 'g-9'), A('a4', 'g-404', { deviceName: 'Outro dashboard' })],
+    });
+    await h.self.onInit();
+    await h.flush(20);
+    const calls = h.instances.header.setAlarmBadge.mock.calls;
+    expect(calls[calls.length - 1]).toEqual([1, { loading: false, configured: true }]);
+    expect(h.instances.header.params.globalFilters.getVisibleAlarmCount()).toBe(1);
+
+    // the device index is rebuilt (reclassification): the badge is counted again
+    const before = calls.length;
+    window.dispatchEvent(new CustomEvent('myio:orchestrated-devices-updated', { detail: { count: 3 } }));
+    expect(calls.length).toBe(before + 1);
+    expect(calls[calls.length - 1][0]).toBe(1);
+  });
+
   it('showOfflineAlarms from the customer SERVER_SCOPE includes connectivity alarms', async () => {
     h = loadController({ alarms: ALARMS, serverScope: { showOfflineAlarms: true } });
     await h.self.onInit();

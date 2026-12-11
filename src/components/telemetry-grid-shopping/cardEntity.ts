@@ -16,6 +16,7 @@ import type {
   DomainDeviceKindRule,
 } from '../../types/domain/DomainDescriptor';
 import type { TelemetryDevice } from './types';
+import { DEVICE_TYPE_CONFIG } from '../../utils/devices/deviceTypeConfig';
 
 /** Any map of descriptors keyed by domain code (the tree's codes are open strings). */
 export type DomainDescriptorMap = Record<string, DomainDescriptor | undefined>;
@@ -57,6 +58,20 @@ export function resolveDeviceKind(
 ): DomainDeviceKind {
   const rule = findDeviceKindRule(deviceProfile, descriptor, domainMap);
   return rule?.kind || descriptor?.deviceKinds?.default || 'meter';
+}
+
+/**
+ * Type the card renders a device as (icon, unit and value formatting — display only, never a
+ * classification source). The profile itself when the card's table knows it (a `*_MANUAL` profile
+ * is the card's own business); otherwise the stand-in type of the device's domain
+ * (`descriptor.cardType`), so a profile the tree files under a domain is not shown as a generic,
+ * unit-less device. No descriptor / no stand-in → the profile.
+ */
+export function resolveCardType(deviceProfile: unknown, descriptor?: DomainDescriptor | null): string {
+  const profile = profileKey(deviceProfile);
+  if (!profile) return descriptor?.cardType || 'N/A';
+  if (DEVICE_TYPE_CONFIG[profile] || /_MANUAL$/.test(profile)) return String(deviceProfile);
+  return descriptor?.cardType || String(deviceProfile);
 }
 
 /** True when the domain's value is a reading (never summed, no share). */
@@ -166,6 +181,8 @@ export interface GridCardEntity extends Record<string, unknown> {
   labelOrName: string;
   deviceType: string;
   deviceProfile: string;
+  /** Type the card renders the device as (see `resolveCardType`). */
+  cardType: string;
   deviceKind: DomainDeviceKind;
   val: number | null;
   perc: number;
@@ -202,6 +219,8 @@ export function buildGridCardEntity(
     // Legacy card field: the profile picks the icon (deviceType is not a classification source).
     deviceType: String(device.deviceProfile || 'N/A'),
     deviceProfile: String(device.deviceProfile || ''),
+    // Display type of the card: differs from the profile only for a profile its table does not list.
+    cardType: resolveCardType(device.deviceProfile, descriptor),
     deviceKind: kind,
     val: instant ? value : value ?? 0,
     perc: instant || loading ? 0 : Number(device.perc) || 0,

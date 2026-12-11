@@ -1,7 +1,8 @@
 # v-5.4.0 Widget Migration Plan — Shopping dashboard v-5.2.0 → v-5.4.0
 
 - **Created**: 2026-12-10
-- **Branch**: `desenv` (all changes uncommitted in the working tree)
+- **Branch**: `feat/v540-widget-migration` (one commit per slice; PR to `desenv`; Jira ED-1524).
+  S0–S4 were first written uncommitted on `desenv` and moved to this branch unchanged.
 - **Source**: `src/thingsboard/main-dashboard-shopping/v-5.2.0/WIDGET/` — 7 widgets
   (`MAIN_VIEW`, `TELEMETRY`, `TELEMETRY_INFO`, `MENU`, `HEADER`, `FOOTER`, `ALARM`)
 - **Target**: `src/thingsboard/main-dashboard-shopping/v-5.4.0/` (single `controller.js` + `template.html`)
@@ -505,6 +506,42 @@ exercised through the jsdom harness (`tests/components/shopping-v540/harness.ts`
 logic and fake UI factories. The `device-latest` fetch path is unit-tested in the library but the
 harness fixture has no device in that domain, so the controller's branch into it is covered by
 reading, not by a controller-level test.
+
+### Showcase — `showcase/main-view-shopping-5.4.0/`
+
+Runs the real v-5.4.0 controller / template against the locally built UMD with every network call
+mocked (GCDR tree and devices, Data Apps values per domain, alarms, annotations, tickets, TB
+attributes). No login, no keys, hosts `*.mock.invalid`; any unmocked host is blocked and logged.
+See its `README.md` (port 3340). Opening it in an isolated headless Chrome found four defects
+outside the showcase, fixed at the source in the same commit:
+
+1. Header alarm badge counted alarms of devices that are not on the dashboard (bell 10, alarm view
+   9). The badge now counts the dashboard-filtered list and recomputes on
+   `myio:orchestrated-devices-updated`.
+2. Info panel title was built from the domain code in English; the controller now passes the tree
+   label.
+3. A profile the tree classifies but the card's own table does not list rendered with no unit and
+   the wrong icon. Additive `cardType` on the domain descriptor + optional `cardType` read by
+   `template-card-v5.js` (shared with v-5.2.0; absent → unchanged behaviour).
+4. A wide header pushed the columns out of the viewport (`1fr` → `minmax(0, 1fr)` in `styles.css`).
+
+Known and not fixed: a failed values fetch leaves that domain's cards at zero with only a console
+error; below ~1500 px the header clips its right-hand items; `styles.css` fixes the grid at three
+columns + info; cards stay white in the dark theme.
+
+### Final verification (2026-12-11, branch `feat/v540-widget-migration`, after S11 + showcase)
+
+| Check | Command | Result |
+|---|---|---|
+| Build | `npm run build` | exit 0, `verify-dts` OK |
+| Size check | `node scripts/size-check.js` | exit 1 (already red before this work; limits untouched). index.js 6.63 MB, index.cjs 6.78 MB (baseline 6.54), umd 8.15 MB (7.91), umd.min 6.55 MB (6.36), index.d.ts 1.46 MB (1.37). |
+| Lint | `npx eslint src/thingsboard/main-dashboard-shopping/v-5.4.0/controller.js` | 0 errors, 1 warning (`_e` unused, pre-existing) |
+| Slice tests | `npx vitest run tests/components/shopping-v540` | 13 files, 342 tests, all passed |
+| Regression | `npx vitest run --dir tests` | 179 files: 174 passed, 5 failed; 3 058 tests: 3 033 passed, 25 failed — the same 5 files and counts as the baseline (`deviceStatus.test.js` 14, `format.test.js` 8, `deviceStatusMyTest.test.js` 1, `myio-bot/widget.access.test.ts` 1, `utils/deviceClassification.test.ts` 1). |
+| Showcase | isolated headless Chrome, 1920×1000 | loads without page errors, `onInit` completes, no request left for a real host. Device / comparison / report modals and the settings sub-modals were not exercised. |
+
+Still not verified anywhere: a live ThingsBoard / GCDR / Data Apps / Alarms / FreshDesk backend.
+Controller: 3 512 lines before the plan → 2 676 now.
 
 ## 7. Out of scope and follow-ups
 

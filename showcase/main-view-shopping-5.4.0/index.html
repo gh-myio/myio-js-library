@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Garantia de "zero chamada real": só a própria origem e as CDNs de fonte/libs abaixo carregam.
+       connect-src 'self' → qualquer fetch/XHR que escapasse do mock-server.js seria barrado pelo navegador. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://code.jquery.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'" />
+  <title>Showcase — MainView Shopping v-5.4.0 (100% mock)</title>
+  <link rel="icon" href="data:," /><!-- sem favicon: evita um 404 no console -->
+
+  <!-- MyIO standard font (Nunito) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap" />
+
+  <!-- v-5.4.0 dashboard styles (arquivo real do widget) -->
+  <link rel="stylesheet" href="../../src/thingsboard/main-dashboard-shopping/v-5.4.0/styles.css" />
+
+  <style>
+    /* Flex ROW: dashboard fills the left, cockpit is a vertical sidebar on the RIGHT. */
+    html, body { height: 100%; }
+    body { margin: 0; font-family: 'Nunito', Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#f4f4f7; display:flex; flex-direction:row; height:100vh; overflow:hidden; }
+    #myio-root { flex: 1 1 auto; min-width: 0; min-height: 0; }
+    /* #sc-stage: neutral flex wrapper around the dashboard. */
+    #sc-stage { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
+    #sc-stage > #myio-root { flex: 1 1 auto; min-width: 0; min-height: 0; }
+    #sc-cockpit button.sc-ghost.active { background:#6c5ce7; border-color:#6c5ce7; opacity:1; }
+
+    /* Mobile preview: an iframe at a phone width gives a REAL narrow viewport, so the dashboard's
+       own @media (max-width) rules fire (element-resizing alone does NOT trigger media queries). */
+    #sc-mobile-overlay { position:fixed; inset:0; z-index:10001; background:rgba(11,11,20,.78); display:flex; align-items:center; justify-content:center; }
+    #sc-mobile-overlay .sc-phone { display:flex; flex-direction:column; width:390px; max-width:94vw; height:844px; max-height:94vh; background:#14141f; border-radius:28px; padding:10px; box-shadow:0 0 0 2px #2a2a3a, 0 24px 70px rgba(0,0,0,.6); }
+    #sc-mobile-overlay .sc-phone-bar { display:flex; align-items:center; justify-content:space-between; color:#cbd5e1; font-size:11px; padding:4px 6px 8px; }
+    #sc-mobile-overlay .sc-phone-bar button { background:transparent; border:1px solid rgba(255,255,255,.35); color:#fff; border-radius:6px; cursor:pointer; padding:2px 9px; font-size:12px; }
+    #sc-mobile-overlay .sc-phone-screen { flex:1 1 auto; width:100%; border:0; border-radius:20px; background:#fff; }
+
+    /* Embedded mobile mode (?embed=mobile): hide the cockpit, dashboard fills the iframe viewport. */
+    body.embed-mobile { flex-direction:column; }
+    body.embed-mobile #sc-cockpit { display:none !important; }
+    body.embed-mobile #sc-stage { flex:1 1 auto; }
+    body.embed-mobile #sc-stage > #myio-root { width:100%; height:100%; border-radius:0; box-shadow:none; }
+
+    #sc-cockpit { flex: 0 0 340px; display:flex; flex-direction:column; background:#1f1147; color:#fff; font-size:12px; overflow:hidden; transition: flex-basis .2s ease; }
+    #sc-cockpit .sc-head { flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid rgba(255,255,255,.15); }
+    #sc-cockpit .sc-title { white-space:nowrap; }
+    #sc-cockpit .sc-badge { margin-left:auto; font-size:10px; font-weight:700; letter-spacing:.04em; padding:3px 8px; border-radius:999px; background:#22c55e; color:#052e16; }
+    /* sc-body = 3 zones: scrollable fields (top) · collapsible console (mid) · fixed buttons (bottom) */
+    #sc-cockpit .sc-body { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+    #sc-cockpit .sc-scroll { flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:5px; padding:10px 12px; }
+    #sc-cockpit .sc-console { flex:0 0 auto; border-top:1px solid rgba(255,255,255,.15); }
+    #sc-cockpit .sc-console-head { padding:4px 12px; }
+    #sc-cockpit .sc-console.collapsed #sc-log { display:none; }
+    #sc-cockpit label { opacity:.8; margin-top:4px; }
+    #sc-cockpit input { font-size:12px; padding:6px; border-radius:6px; border:1px solid #ccc; width:100%; box-sizing:border-box; }
+    #sc-cockpit select { font-size:12px; padding:6px; border-radius:6px; border:1px solid #ccc; width:100%; box-sizing:border-box; color:#111; }
+    #sc-cockpit input[type=color] { height:30px; padding:2px; }
+    #sc-cockpit .sc-checkbox { display:flex; align-items:center; gap:8px; margin-top:6px; }
+    #sc-cockpit .sc-checkbox input { width:auto; }
+    #sc-cockpit fieldset.sc-fieldset { border:1px solid rgba(255,255,255,.22); border-radius:8px; padding:4px 10px 10px; margin-top:10px; }
+    #sc-cockpit fieldset.sc-fieldset > legend { font-weight:600; font-size:11px; opacity:.9; padding:0 4px; }
+    #sc-cockpit fieldset.sc-fieldset > legend.sc-fs-legend { cursor:pointer; user-select:none; }
+    #sc-cockpit fieldset.sc-fieldset.collapsed { padding-bottom:4px; }
+    #sc-cockpit fieldset.sc-fieldset.collapsed > .sc-fs-body { display:none; }
+    #sc-cockpit fieldset.sc-scenario { margin-top:0; border-color:rgba(167,139,250,.7); display:flex; flex-direction:column; gap:3px; }
+    #sc-cockpit .sc-hint { font-size:10.5px; opacity:.65; line-height:1.35; }
+    #sc-cockpit .sc-fs-ico { display:inline-block; width:12px; font-size:9px; }
+    #sc-cockpit .sc-actions { flex:0 0 auto; display:flex; flex-direction:column; gap:6px; padding:10px 12px; border-top:1px solid rgba(255,255,255,.15); background:#1f1147; }
+    #sc-cockpit button { font-size:12px; padding:8px 12px; border:none; border-radius:6px; background:#6c5ce7; color:#fff; cursor:pointer; }
+    #sc-cockpit button:hover { background:#5a4bd6; }
+    #sc-cockpit button.sc-ghost { background:transparent; border:1px solid rgba(255,255,255,.4); padding:4px 9px; }
+    #sc-cockpit button.sc-ghost:hover { background:rgba(255,255,255,.12); }
+    /* collapsed: cockpit shrinks to a thin strip, only the toggle stays visible */
+    body.console-collapsed #sc-cockpit { flex-basis: 46px; }
+    body.console-collapsed #sc-cockpit .sc-body,
+    body.console-collapsed #sc-cockpit .sc-title,
+    body.console-collapsed #sc-cockpit .sc-badge { display:none; }
+
+    #sc-log { max-height:160px; overflow:auto; margin:0 12px 10px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size:11px; background:#0b0b14; color:#9ef1c0; padding:8px; border-radius:6px; }
+    #sc-log .err { color:#ff8080; }
+    #sc-log .warn { color:#ffd479; }
+    #sc-log .info { color:#9ecbff; }
+
+    /* ---- mock status (substitui o status de login da showcase com APIs reais) ---- */
+    #sc-mock { font-size:11.5px; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,.08); color:#9ef1c0; line-height:1.45; }
+    #sc-mock.blocked { color:#ffd479; }
+
+    /* ---- boot countdown: full-screen blur that auto-runs onInit (Cancel aborts) ---- */
+    #sc-boot { position:fixed; inset:0; z-index:11000; display:flex; align-items:center; justify-content:center;
+      background:rgba(15,17,30,.55); backdrop-filter:blur(16px) saturate(120%); -webkit-backdrop-filter:blur(16px) saturate(120%); }
+    #sc-boot.hidden { display:none; }
+    #sc-boot .sc-boot-card { text-align:center; color:#fff; padding:32px 44px; }
+    #sc-boot .sc-boot-title { font-size:19px; font-weight:700; opacity:.95; }
+    #sc-boot .sc-boot-count { font-size:128px; font-weight:800; line-height:1; margin:6px 0 2px; color:#a78bfa; text-shadow:0 10px 50px rgba(124,58,237,.65); }
+    #sc-boot .sc-boot-sub { font-size:13px; opacity:.8; margin-bottom:24px; }
+    #sc-boot .sc-boot-cancel { font-size:14px; font-weight:600; padding:11px 30px; border:1px solid rgba(255,255,255,.5);
+      border-radius:10px; background:rgba(255,255,255,.08); color:#fff; cursor:pointer; }
+    #sc-boot .sc-boot-cancel:hover { background:rgba(255,255,255,.18); }
+    body.embed-mobile #sc-boot { display:none !important; }   /* the iframe auto-runs; no countdown */
+    /* The v-5.4.0 controller generates its DOM into the structure below. */
+  </style>
+</head>
+<body>
+  <!-- ===================== v-5.4.0 template ===================== -->
+  <!-- Fetched from the REAL v-5.4.0/template.html at runtime (loadTemplate) — no inline copy → no drift. -->
+  <div id="sc-stage"></div><!-- filled with v-5.4.0/template.html before onInit -->
+
+  <!-- ===================== Showcase cockpit (right sidebar) ===================== -->
+  <aside id="sc-cockpit">
+    <div class="sc-head">
+      <button id="sc-toggle" class="sc-ghost" title="Recolher/expandir cockpit">⟩</button>
+      <strong class="sc-title">v-5.4.0 cockpit</strong>
+      <span class="sc-badge" title="Nenhuma API real é chamada">100% MOCK</span>
+    </div>
+    <div class="sc-body">
+      <!-- ZONE 1: scrollable fields -->
+      <div class="sc-scroll">
+        <div id="sc-mock">🧪 rede mockada — nenhuma chamada real</div>
+
+        <!-- Cenário: o que o mock-server responde e quem é o usuário. -->
+        <fieldset class="sc-fieldset sc-scenario">
+          <legend>Cenário (mock)</legend>
+          <label for="sc-profile">Perfil de usuário <span class="sc-hint">(recarrega)</span></label>
+          <select id="sc-profile"></select>
+          <label for="sc-theme">Tema <span class="sc-hint">(recarrega)</span></label>
+          <select id="sc-theme">
+            <option value="">padrão das settings / escolha do menu</option>
+            <option value="light">light</option>
+            <option value="dark">dark</option>
+          </select>
+          <div class="sc-checkbox">
+            <input type="checkbox" id="sc-unknown" />
+            <label for="sc-unknown" style="margin:0">Devices fora da taxonomia <span class="sc-hint">(recarrega)</span></label>
+          </div>
+          <label for="sc-latency">Latência simulada (ms)</label>
+          <input id="sc-latency" type="number" min="0" step="50" />
+          <label for="sc-fail">Falhar valores do domínio</label>
+          <select id="sc-fail"></select>
+          <label for="sc-slow">Atrasar valores do domínio (+4 s)</label>
+          <select id="sc-slow"></select>
+          <div class="sc-hint">Latência, falha e atraso valem na hora: clique <b>Carregar</b> no header (ou ▶ Run) para buscar de novo.</div>
+        </fieldset>
+
+        <!-- Widget settings — rendered dynamically from settingsSchema.json (mirrors TB "Appearance"). -->
+        <div id="sc-fields"><span style="opacity:.7">carregando settingsSchema.json…</span></div>
+      </div>
+      <!-- ZONE 2: collapsible console -->
+      <div class="sc-console" id="sc-console">
+        <div class="sc-console-head">
+          <button type="button" id="sc-log-toggle" class="sc-ghost">▾ console</button>
+        </div>
+        <div id="sc-log"></div>
+      </div>
+      <!-- ZONE 3: fixed action buttons (bottom) -->
+      <div class="sc-actions">
+        <button id="sc-run">▶ Run onInit + onDataUpdated</button>
+        <button id="sc-data">⟳ onDataUpdated</button>
+        <button id="sc-destroy">✖ onDestroy</button>
+        <button id="sc-mobile" class="sc-ghost" title="Emular viewport mobile do dashboard/widget">📱 Emular Mobile</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===================== Boot countdown (auto-run onInit) ===================== -->
+  <div id="sc-boot">
+    <div class="sc-boot-card">
+      <div class="sc-boot-title">Carregando o dashboard com dados fictícios…</div>
+      <div class="sc-boot-count" id="sc-boot-count">3</div>
+      <div class="sc-boot-sub">Iniciando em <span id="sc-boot-secs">3</span>s — árvore, devices e valores vêm do mock. (F5 para recarregar)</div>
+      <button type="button" id="sc-boot-cancel" class="sc-boot-cancel">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- ===================== Mock de rede (ANTES de tudo que faz requisição) ===================== -->
+  <script src="./mocks/mock-data.js"></script>
+  <script src="./mock-server.js"></script>
+
+  <!-- ===================== Dependencies ===================== -->
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+    // cache-bust the freshly-built UMD
+    document.write('<script src="../../dist/myio-js-library.umd.js?v=' + Date.now() + '"><\/script>');
+  </script>
+
+  <!-- ===================== Showcase harness ===================== -->
+  <script>
+    const MOCK = window.ShowcaseMockServer;
+    const DATA = window.ShowcaseMockData;
+    const WIDGET_DIR = '../../src/thingsboard/main-dashboard-shopping/v-5.4.0/';
+
+    // ---- scenario: lives in the URL so a reload (and the mobile iframe) keeps it ----
+    // ?profile=superadmin|admin|restricted &theme=light|dark &unknown=0|1 &latency=250 &fail=<domínio> &slow=<domínio>
+    // &countdown=<s> (0 = roda na hora) &embed=mobile
+    const QS = new URLSearchParams(location.search);
+    const EMBED_MOBILE = QS.get('embed') === 'mobile';
+    if (EMBED_MOBILE) document.body.classList.add('embed-mobile');
+    const SCENARIO = {
+      profile: DATA.USERS[QS.get('profile')] ? QS.get('profile') : 'superadmin',
+      theme: ['light', 'dark'].includes(QS.get('theme')) ? QS.get('theme') : '',
+      unknown: QS.get('unknown') !== '0',
+      latency: QS.has('latency') ? Math.max(0, Number(QS.get('latency')) || 0) : 250,
+      fail: QS.get('fail') || '',
+      slow: QS.get('slow') || '',
+    };
+    function applyScenarioToMock() {
+      MOCK.config.profile = SCENARIO.profile;
+      MOCK.config.latencyMs = SCENARIO.latency;
+      MOCK.config.failDomains = SCENARIO.fail ? [SCENARIO.fail] : [];
+      MOCK.config.slowDomains = SCENARIO.slow ? [SCENARIO.slow] : [];
+      if (MOCK.config.includeUnknown !== SCENARIO.unknown) {
+        MOCK.config.includeUnknown = SCENARIO.unknown;
+        MOCK.reset();
+      }
+    }
+    applyScenarioToMock();
+    function scenarioQuery(extra) {
+      const q = new URLSearchParams();
+      if (SCENARIO.profile !== 'superadmin') q.set('profile', SCENARIO.profile);
+      if (SCENARIO.theme) q.set('theme', SCENARIO.theme);
+      if (!SCENARIO.unknown) q.set('unknown', '0');
+      if (SCENARIO.latency !== 250) q.set('latency', String(SCENARIO.latency));
+      if (SCENARIO.fail) q.set('fail', SCENARIO.fail);
+      if (SCENARIO.slow) q.set('slow', SCENARIO.slow);
+      if (QS.has('countdown')) q.set('countdown', QS.get('countdown'));
+      for (const [k, v] of Object.entries(extra || {})) q.set(k, v);
+      const s = q.toString();
+      return s ? '?' + s : '';
+    }
+
+    // ---- tiny event log ----
+    const logEl = document.getElementById('sc-log');
+    function log(kind, msg) {
+      const t = new Date().toISOString().slice(11, 19);
+      const div = document.createElement('div');
+      div.className = kind;
+      div.textContent = `[${t}] ${msg}`;
+      logEl.prepend(div);
+      while (logEl.childElementCount > 500) logEl.lastElementChild.remove();
+    }
+    MOCK.setLogger(log); // requisições bloqueadas / sem mock dedicado / gravações em memória
+    const brief = (d) => {
+      try { return d ? JSON.stringify(d, (k, v) => (v instanceof Map ? `Map(${v.size})` : Array.isArray(v) && v.length > 5 ? `Array(${v.length})` : v)).slice(0, 120) : ''; }
+      catch { return '[detail]'; }
+    };
+    const LOGGED_EVENTS = new Set();
+    function logEvents(names) {
+      names.filter((n) => n && !LOGGED_EVENTS.has(n)).forEach((ev) => {
+        LOGGED_EVENTS.add(ev);
+        window.addEventListener(ev, (e) => log('info', `event ${ev} ${brief(e.detail)}`));
+      });
+    }
+    logEvents(['myio:data-ready', 'myio:dashboard-state', 'myio:update-date', 'myio:alarms-updated',
+      'myio:tickets-ready', 'myio:feature-visibility-ready', 'myio:theme-change', 'myio:orchestrated-devices-updated',
+      'myio:global-alarm-filter', 'myio:global-annotation-filter', 'myio:device-status-filter',
+      'myio:group-filter-changed', 'myio:alarm-content-activated']);
+    window.addEventListener('error', (e) => log('err', `erro não tratado: ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log('err', `promise rejeitada: ${e.reason?.message || e.reason}`));
+
+    function updateMockStatus() {
+      const el = document.getElementById('sc-mock');
+      const s = MOCK.stats;
+      el.className = s.blocked.length ? 'blocked' : '';
+      el.textContent =
+        `🧪 rede mockada — ${s.mocked} resposta(s) do mock · ${s.blocked.length} bloqueada(s)` +
+        (s.unhandled.length ? ` · ${s.unhandled.length} rota(s) sem mock dedicado` : '') +
+        ` · ${MOCK.state.writes.length} gravação(ões) em memória`;
+    }
+    setInterval(updateMockStatus, 1000);
+
+    // ---- self.ctx.data: linhas no formato do datasource do TB ----
+    // Os devices NÃO vêm daqui (o v-5.4.0 lê do GCDR /devices, mockado). Só atributos do customer
+    // (alias "customer") — ex.: a faixa ideal usada pelos cards de leitura instantânea.
+    function buildMockData() {
+      const attrs = MOCK.state.customerAttrs;
+      return ['minTemperature', 'maxTemperature'].map((key) => ({
+        datasource: { entityId: DATA.IDS.tbCustomer, entityName: DATA.CUSTOMER_NAME, entityLabel: DATA.CUSTOMER_NAME, aliasName: 'customer', entityType: 'CUSTOMER' },
+        dataKey: { name: key },
+        data: [[Date.now(), attrs[key]]],
+      }));
+    }
+
+    // ---- settingsSchema.json → cockpit form (mirrors the TB widget "Appearance/Settings") ----
+    const SCHEMA_URL = WIDGET_DIR + 'settingsSchema.json?v=' + Date.now();
+    // Every value comes from ./mocks/settings.json (fictitious hosts/ids/keys) — never from the schema defaults.
+    let DEFAULT_OVERRIDES = {};
+    let _mockSettings = {};
+    let _schema = null;
+    let _bootCountdownSecs = 3; // ./mocks/settings.json → "general-settings".bootCountdownSeconds; ?countdown=N overrides
+
+    async function loadMockSettings() {
+      try {
+        const r = await fetch('./mocks/settings.json?v=' + Date.now());
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const cfg = await r.json();
+        _mockSettings = cfg.settings || {};
+        const gs = cfg['general-settings'] || {};
+        if (gs.bootCountdownSeconds != null) _bootCountdownSecs = Math.max(0, Number(gs.bootCountdownSeconds) || 0);
+        if (QS.has('countdown')) _bootCountdownSecs = Math.max(0, Number(QS.get('countdown')) || 0);
+        if (SCENARIO.theme) _mockSettings.defaultThemeMode = SCENARIO.theme;
+        DEFAULT_OVERRIDES = flattenSettings(_mockSettings);
+        log('info', 'mocks/settings.json carregado (hosts *.mock.invalid, chaves mock-…)');
+      } catch (err) { log('err', 'mocks/settings.json: ' + (err?.message || err)); }
+    }
+
+    // Flatten nested settings ({darkMode:{backgroundColor}} → {"darkMode.backgroundColor"}) so they match
+    // the dotted form keys used by renderField (arrays are kept as values, not flattened).
+    function flattenSettings(obj, prefix, out) {
+      out = out || {};
+      for (const [k, v] of Object.entries(obj || {})) {
+        const key = prefix ? `${prefix}.${k}` : k;
+        if (v && typeof v === 'object' && !Array.isArray(v)) flattenSettings(v, key, out);
+        else out[key] = v;
+      }
+      return out;
+    }
+
+    function schemaProp(path) {
+      // resolve "darkMode.backgroundType" against schema.properties (nested object props)
+      const parts = path.split('.');
+      let node = _schema.schema.properties[parts[0]];
+      for (let i = 1; i < parts.length && node; i++) node = node.properties?.[parts[i]];
+      return node || {};
+    }
+    // A schema default that is a URL, an id or a key is production data — the showcase never shows it.
+    const isRealLookingDefault = (v) => typeof v === 'string' && /https?:\/\/|\.com\b|_key_|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v);
+
+    function renderField(key, typeOverride) {
+      const p = schemaProp(key);
+      const def = key in DEFAULT_OVERRIDES ? DEFAULT_OVERRIDES[key] : (isRealLookingDefault(p.default) ? '' : (p.default ?? ''));
+      const id = 'set__' + key;
+      const title = p.title || key;
+      const wrap = document.createElement('div');
+      wrap.dataset.fieldkey = key;
+      if (p.type === 'boolean') {
+        wrap.className = 'sc-checkbox';
+        wrap.innerHTML =
+          `<input type="checkbox" id="${id}" data-setkey="${key}" data-kind="boolean" ${def ? 'checked' : ''}/>` +
+          `<label for="${id}" style="margin:0">${title}</label>`;
+        return wrap;
+      }
+      const lbl = document.createElement('label');
+      lbl.textContent = title; lbl.setAttribute('for', id);
+      wrap.appendChild(lbl);
+      let field;
+      if (Array.isArray(p.enum) || typeOverride === 'select') {
+        field = document.createElement('select');
+        (p.enum || []).forEach((opt) => {
+          const o = document.createElement('option'); o.value = opt; o.textContent = opt;
+          if (String(opt) === String(def)) o.selected = true;
+          field.appendChild(o);
+        });
+        field.dataset.kind = 'string';
+      } else if (p.type === 'number') {
+        field = document.createElement('input'); field.type = 'number'; field.value = def; field.dataset.kind = 'number';
+      } else if (p.type === 'array') {
+        field = document.createElement('input'); field.type = 'text';
+        field.value = (Array.isArray(def) ? def : []).join(', ');
+        field.placeholder = 'comma-separated'; field.dataset.kind = 'array';
+      } else {
+        field = document.createElement('input'); field.type = typeOverride === 'color' ? 'color' : 'text';
+        field.value = def; field.dataset.kind = 'string';
+      }
+      field.id = id; field.dataset.setkey = key;
+      wrap.appendChild(field);
+      return wrap;
+    }
+
+    function buildFieldset(item) {
+      const fs = document.createElement('fieldset'); fs.className = 'sc-fieldset collapsed'; // default collapsed
+      const lg = document.createElement('legend'); lg.className = 'sc-fs-legend';
+      lg.innerHTML = `<span class="sc-fs-ico">▸</span> ${item.title || ''}`;
+      const body = document.createElement('div'); body.className = 'sc-fs-body';
+      for (const sub of item.items) {
+        if (typeof sub === 'string') body.appendChild(renderField(sub));
+        else body.appendChild(renderField(sub.key, sub.type));
+      }
+      lg.addEventListener('click', () => {
+        const collapsed = fs.classList.toggle('collapsed');
+        lg.querySelector('.sc-fs-ico').textContent = collapsed ? '▸' : '▾';
+      });
+      fs.appendChild(lg); fs.appendChild(body);
+      return fs;
+    }
+
+    function renderForm() {
+      const root = document.getElementById('sc-fields');
+      root.innerHTML = '';
+      const fieldsets = [];
+      // first pass: simple fields in schema order
+      for (const item of _schema.form) {
+        if (typeof item === 'string') { root.appendChild(renderField(item)); continue; }
+        if (item.type === 'fieldset') { fieldsets.push(item); continue; }
+        root.appendChild(renderField(item.key, item.type)); // { key, type }
+      }
+      // collapsible fieldsets go LAST (bottom of the cockpit)
+      for (const item of fieldsets) root.appendChild(buildFieldset(item));
+    }
+
+    function assignPath(obj, path, val) {
+      const parts = path.split('.'); let node = obj;
+      for (let i = 0; i < parts.length - 1; i++) node = (node[parts[i]] ||= {});
+      node[parts[parts.length - 1]] = val;
+    }
+    function readSettings() {
+      // Seed from mocks/settings.json so keys that are NOT rendered as form fields (e.g. chartsBaseUrl)
+      // still reach ctx.settings. The editable form values are overlaid on top.
+      const settings = JSON.parse(JSON.stringify(_mockSettings));
+      document.querySelectorAll('#sc-fields [data-setkey]').forEach((el) => {
+        const key = el.dataset.setkey, kind = el.dataset.kind;
+        let val;
+        if (kind === 'boolean') val = el.checked;
+        else if (kind === 'number') val = Number(el.value);
+        else if (kind === 'array') val = el.value.split(',').map((s) => s.trim()).filter(Boolean);
+        else val = el.value.trim();
+        assignPath(settings, key, val);
+      });
+      return settings;
+    }
+
+    async function loadSchema() {
+      try {
+        const resp = await fetch(SCHEMA_URL);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        _schema = await resp.json();
+        log('info', `settingsSchema.json carregado (${_schema.form.length} form rows)`);
+      } catch (err) {
+        document.getElementById('sc-fields').innerHTML = '<span class="err">falha ao carregar settingsSchema.json</span>';
+        log('err', 'loadSchema failed: ' + (err?.message || err));
+      }
+    }
+
+    // ---- cockpit: scenario controls ----
+    async function buildScenarioControls() {
+      const profileSel = document.getElementById('sc-profile');
+      for (const [key, u] of Object.entries(DATA.USERS)) {
+        const o = document.createElement('option'); o.value = key; o.textContent = `${u.label} — ${u.email}`;
+        if (key === SCENARIO.profile) o.selected = true;
+        profileSel.appendChild(o);
+      }
+      document.getElementById('sc-theme').value = SCENARIO.theme;
+      document.getElementById('sc-unknown').checked = SCENARIO.unknown;
+      document.getElementById('sc-latency').value = SCENARIO.latency;
+      // domain options come from the mock tree (no domain list written here)
+      let domains = [];
+      try { domains = ((await MOCK.loadTree()).data.roots || []).map((r) => ({ code: r.entityKey, label: r.entityValue })); }
+      catch (err) { log('err', 'árvore mock: ' + (err?.message || err)); }
+      for (const [id, current] of [['sc-fail', SCENARIO.fail], ['sc-slow', SCENARIO.slow]]) {
+        const sel = document.getElementById(id);
+        sel.innerHTML = '<option value="">nenhum</option>';
+        domains.forEach((d) => {
+          const o = document.createElement('option'); o.value = d.code; o.textContent = d.label;
+          if (d.code === current) o.selected = true;
+          sel.appendChild(o);
+        });
+      }
+      // profile / theme / taxonomy change what onInit builds → reload with the scenario in the URL
+      const reload = () => location.assign(location.pathname + scenarioQuery());
+      profileSel.addEventListener('change', () => { SCENARIO.profile = profileSel.value; reload(); });
+      document.getElementById('sc-theme').addEventListener('change', (e) => { SCENARIO.theme = e.target.value; reload(); });
+      document.getElementById('sc-unknown').addEventListener('change', (e) => { SCENARIO.unknown = e.target.checked; reload(); });
+      // latency / fail / slow apply live
+      const live = (what) => {
+        applyScenarioToMock();
+        history.replaceState(null, '', location.pathname + scenarioQuery());
+        log('info', `cenário: ${what}`);
+      };
+      document.getElementById('sc-latency').addEventListener('change', (e) => {
+        SCENARIO.latency = Math.max(0, Number(e.target.value) || 0); live(`latência ${SCENARIO.latency} ms`);
+      });
+      document.getElementById('sc-fail').addEventListener('change', (e) => {
+        SCENARIO.fail = e.target.value; live(SCENARIO.fail ? `valores de "${SCENARIO.fail}" falham (503)` : 'nenhum domínio falhando');
+      });
+      document.getElementById('sc-slow').addEventListener('change', (e) => {
+        SCENARIO.slow = e.target.value; live(SCENARIO.slow ? `valores de "${SCENARIO.slow}" atrasam +4 s` : 'nenhum domínio atrasado');
+      });
+    }
+
+    // ---- self.ctx (ThingsBoard widget context simulation) ----
+    function buildCtx() {
+      if (!_schema) { log('err', 'settingsSchema.json ainda não carregado'); return false; }
+      const settings = readSettings();
+      const u = DATA.USERS[SCENARIO.profile];
+      // mock JWT (never valid anywhere) where the TB runtime keeps the real one
+      localStorage.setItem('jwt_token', DATA.mockJwt(SCENARIO.profile));
+      self.ctx = {
+        settings,
+        data: buildMockData(),
+        datasources: [{ type: 'entity', name: DATA.CUSTOMER_NAME, entityLabel: DATA.CUSTOMER_NAME, aliasName: 'customer' }],
+        currentUser: {
+          userId: u.id, id: { entityType: 'USER', id: u.id },
+          email: u.email, firstName: u.firstName, lastName: u.lastName, authority: u.authority,
+          customerId: { entityType: 'CUSTOMER', id: DATA.IDS.tbCustomer },
+          tenantId: { entityType: 'TENANT', id: DATA.IDS.tbTenant },
+          customerTitle: DATA.CUSTOMER_NAME,
+        },
+        http: { getServerCredentials: () => ({ token: localStorage.getItem('jwt_token') || '' }) },
+        $scope: {},
+        detectChanges: () => {},
+      };
+      log('info', `ctx ready — usuário ${u.email} (${u.label}) · tb ${settings.thingsboardUrl} · gcdr ${settings.gcdrApiBaseUrl}`);
+      return true;
+    }
+
+    // ---- inject the REAL v-5.4.0 template.html into #sc-stage (no inline copy → no drift) ----
+    let _templateLoaded = false;
+    async function loadTemplate() {
+      if (_templateLoaded) return;
+      const res = await fetch(WIDGET_DIR + 'template.html?v=' + Date.now());
+      if (!res.ok) throw new Error('template.html HTTP ' + res.status);
+      document.getElementById('sc-stage').innerHTML = await res.text();
+      _templateLoaded = true;
+      log('info', 'v-5.4.0/template.html injected into #sc-stage');
+    }
+
+    // ---- load the v-5.4.0 controller (cache-busted, once) ----
+    let _controllerLoaded = false;
+    function loadController() {
+      return new Promise((resolve, reject) => {
+        if (_controllerLoaded) return resolve();
+        const s = document.createElement('script');
+        s.src = WIDGET_DIR + 'controller.js?v=' + Date.now();
+        s.onload = () => { _controllerLoaded = true; log('info', 'v-5.4.0/controller.js loaded'); resolve(); };
+        s.onerror = (e) => { log('err', 'failed to load controller.js'); reject(e); };
+        document.body.appendChild(s);
+      });
+    }
+
+    // A second Run re-initialises the widget: tear the previous instance down first (the TB runtime
+    // would destroy the widget) and drop the globals the controller only creates when absent.
+    let _initialised = false;
+    function teardownPreviousRun() {
+      if (!_initialised) return;
+      try { self.onDestroy?.(); } catch (err) { log('warn', 'onDestroy: ' + (err?.message || err)); }
+      for (const g of ['MyIOOrchestrator', 'AlarmServiceOrchestrator', 'AnnotationServiceOrchestrator', 'TicketServiceOrchestrator', 'MyIOAuthContext', 'STATE']) delete window[g];
+      _templateLoaded = false; // fresh containers
+      log('info', 'instância anterior destruída — reiniciando');
+    }
+
+    document.getElementById('sc-run').addEventListener('click', async () => {
+      try {
+        if (typeof MyIOLibrary === 'undefined') { log('err', 'MyIOLibrary (UMD) not loaded — rode `npm run build`'); return; }
+        // per-domain summary events are named by the lib's domain map
+        logEvents(Object.values(MyIOLibrary.exportMapDomain?.() || {}).map((d) => d?.summaryEvent));
+        if (SCENARIO.theme && MyIOLibrary.MENU_THEME_STORAGE_KEY) localStorage.setItem(MyIOLibrary.MENU_THEME_STORAGE_KEY, SCENARIO.theme);
+        applyScenarioToMock();
+        teardownPreviousRun();
+        if (!buildCtx()) return;
+        await loadTemplate(); // inject template.html BEFORE onInit fills the containers
+        await loadController();
+        if (typeof self.onInit !== 'function') { log('err', 'self.onInit not defined by controller'); return; }
+        log('info', 'calling self.onInit() …');
+        await self.onInit();
+        _initialised = true;
+        window.__scOnInitDone = (window.__scOnInitDone || 0) + 1;
+        log('info', 'onInit done — triggering onDataUpdated()');
+        self.onDataUpdated?.();
+      } catch (err) { log('err', 'run failed: ' + (err?.message || err)); console.error(err); }
+    });
+    document.getElementById('sc-data').addEventListener('click', () => {
+      if (!self.ctx) { log('warn', 'rode ▶ Run primeiro'); return; }
+      self.ctx.data = buildMockData(); self.onDataUpdated?.(); log('info', 'onDataUpdated() called');
+    });
+    document.getElementById('sc-destroy').addEventListener('click', () => {
+      self.onDestroy?.(); log('info', 'onDestroy() called');
+    });
+    document.getElementById('sc-toggle').addEventListener('click', () => {
+      const collapsed = document.body.classList.toggle('console-collapsed');
+      document.getElementById('sc-toggle').textContent = collapsed ? '⟨' : '⟩';
+      document.getElementById('sc-toggle').title = collapsed ? 'Expandir cockpit' : 'Recolher cockpit';
+    });
+    document.getElementById('sc-log-toggle').addEventListener('click', () => {
+      const c = document.getElementById('sc-console').classList.toggle('collapsed');
+      document.getElementById('sc-log-toggle').textContent = c ? '▸ console' : '▾ console';
+    });
+    // Mobile preview: open the showcase in a phone-sized iframe. The iframe gets a REAL 390px
+    // viewport, so the dashboard's @media (max-width) rules fire → true mobile layout
+    // (resizing the element in this same document would NOT trigger media queries).
+    document.getElementById('sc-mobile').addEventListener('click', () => {
+      const btn = document.getElementById('sc-mobile');
+      const close = () => {
+        document.getElementById('sc-mobile-overlay')?.remove();
+        btn.classList.remove('active'); btn.textContent = '📱 Emular Mobile';
+      };
+      if (document.getElementById('sc-mobile-overlay')) { close(); return; }
+      const ov = document.createElement('div');
+      ov.id = 'sc-mobile-overlay';
+      ov.innerHTML =
+        '<div class="sc-phone">' +
+          '<div class="sc-phone-bar"><span>📱 Mobile preview — 390×844 (viewport real)</span>' +
+          '<button id="sc-mobile-close" title="Fechar">✕ fechar</button></div>' +
+          '<iframe class="sc-phone-screen" src="./index.html' + scenarioQuery({ embed: 'mobile', v: Date.now() }) + '"></iframe>' +
+        '</div>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+      document.getElementById('sc-mobile-close').addEventListener('click', close);
+      btn.classList.add('active'); btn.textContent = '📱 Fechar Mobile';
+      log('info', 'Mobile preview aberto (iframe @390px — dispara @media reais).');
+    });
+
+    // Full-screen blur countdown → auto-run onInit, then fully collapse the cockpit.
+    // Cancel aborts (keeps the cockpit so you can run manually). One-shot per load — F5 to redo.
+    function startBootCountdown() {
+      const ov = document.getElementById('sc-boot');
+      const countEl = document.getElementById('sc-boot-count');
+      const secsEl = document.getElementById('sc-boot-secs');
+      const cancelBtn = document.getElementById('sc-boot-cancel');
+      if (!ov || !countEl) return;
+      let n = _bootCountdownSecs, timer = null;
+      const hide = () => { if (timer) clearInterval(timer); timer = null; ov.classList.add('hidden'); };
+      const render = (v) => { countEl.textContent = Math.max(v, 0); if (secsEl) secsEl.textContent = Math.max(v, 0); };
+      const runAndCollapse = () => {
+        hide();
+        log('info', 'Run onInit + colapsar cockpit.');
+        document.getElementById('sc-run').click();
+        document.body.classList.add('console-collapsed');         // colapsa o cockpit totalmente
+        const tg = document.getElementById('sc-toggle');
+        if (tg) { tg.textContent = '⟨'; tg.title = 'Expandir cockpit'; }
+      };
+      cancelBtn.addEventListener('click', () => {
+        hide();
+        log('warn', 'Auto-carregamento cancelado — use ▶ Run onInit manualmente.');
+      });
+      render(n);
+      if (n <= 0) { runAndCollapse(); return; }   // countdown disabled (0) → run immediately
+      timer = setInterval(() => {
+        n -= 1;
+        render(n);
+        if (n <= 0) runAndCollapse();
+      }, 1000);
+    }
+
+    window.addEventListener('load', async () => {
+      await loadMockSettings();  // fictitious settings (hosts/ids/keys)
+      await loadSchema();        // the widget's real settingsSchema.json
+      if (_schema) renderForm();
+      await buildScenarioControls();
+      updateMockStatus();
+      log('info', typeof MyIOLibrary !== 'undefined'
+        ? `MyIOLibrary ${MyIOLibrary.version || ''} loaded · parseClassificationEntities=${typeof MyIOLibrary.parseClassificationEntities}`
+        : 'MyIOLibrary NOT loaded — rode `npm run build` na raiz do repo');
+      // In the mobile-preview iframe, run the dashboard automatically (no cockpit to click).
+      if (EMBED_MOBILE) {
+        log('info', 'embed-mobile: auto-running onInit…');
+        document.getElementById('sc-run').click();
+      } else {
+        startBootCountdown();   // blur countdown → auto Run onInit → collapse cockpit
+      }
+    });
+  </script>
+</body>
+</html>

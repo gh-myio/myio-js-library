@@ -73,6 +73,12 @@ export interface DomainDescriptor {
   validRange?: { min: number; max: number };
   /** Customer attribute names (case-insensitive) holding the ideal range of an instant domain. */
   idealRangeKeys?: { min: string; max: string };
+  /**
+   * Device type the card renders a profile as when the card's own table does not list that
+   * profile (icon, unit and value formatting). The classification tree may file any profile under
+   * a domain; without this the card would treat it as a generic, unit-less device.
+   */
+  cardType?: string;
   /** Which kind of device a `deviceProfile` of this domain is (drives card fields and modals). */
   deviceKinds?: {
     /** Kind of every profile no rule matches. */

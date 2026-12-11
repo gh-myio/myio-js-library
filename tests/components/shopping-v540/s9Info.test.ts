@@ -498,6 +498,8 @@ describe('S9 — controller wiring (harness)', () => {
       measureKind: DOMAIN[CODE_A].measureKind,
     });
     expect(typeof p.getExportPeriod).toBe('function');
+    // title from the tree's label, never the raw domain code
+    expect(p.labelWidget).toBe(`Informações de ${TREE_A.label}`);
   });
 
   it('feeds the panel with the devices behind each column', async () => {

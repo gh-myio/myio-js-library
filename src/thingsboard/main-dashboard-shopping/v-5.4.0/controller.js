@@ -852,6 +852,8 @@ function ensureInfoInstance(code) {
   const inst = lib.createTelemetryInfoShoppingComponent({
     container: infoEl,
     domain: code,
+    // Panel title from the tree's own label (never the domain code).
+    labelWidget: `Informações de ${d?.label || desc.name || code}`,
     themeMode: _currentThemeMode,
     showChart: true,
     showExpandButton: true,
@@ -1272,12 +1274,9 @@ function notifyAlarmChanges(diff) {
 }
 
 function updateAlarmBadge() {
-  const lib = window.MyIOLibrary;
-  const alarms = window.MyIOOrchestrator?.customerAlarms || [];
-  const showOffline = window.MyIOOrchestrator?.showOfflineAlarms === true;
-  // Offline/connectivity alarms are excluded from the badge unless showOfflineAlarms is on.
-  const count = lib?.countVisibleAlarms ? lib.countVisibleAlarms(alarms, { showOffline }) : alarms.length;
-  _headerInstance?.setAlarmBadge?.(count, { loading: false, configured: true });
+  // Same alarms as the bell filter and the alarm view (v-5.2.0 HEADER parity): only the devices
+  // of this dashboard, and offline/connectivity alarms only when showOfflineAlarms is on.
+  _headerInstance?.setAlarmBadge?.(visibleCustomerAlarms().length, { loading: false, configured: true });
 }
 
 // The bell's click (global alarm filter) is owned by the header component (globalFilters):
@@ -2117,6 +2116,11 @@ window.addEventListener('myio:update-date', (e) => {
 window.addEventListener('myio:alarms-updated', () => {
   updateAlarmBadge();
   if (_alarmFilterActive) feedAllGrids();
+});
+// The device index decides which alarms belong to this dashboard: count again once it is (re)built
+// — only after the alarms arrived, so the bell keeps its loading state until then.
+window.addEventListener('myio:orchestrated-devices-updated', () => {
+  if (window.MyIOOrchestrator?.customerAlarms) updateAlarmBadge();
 });
 const onAnnotationsChanged = () => {
   updateAnnotationBadge();

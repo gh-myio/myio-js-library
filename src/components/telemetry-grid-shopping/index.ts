@@ -9,6 +9,7 @@ export { exportGridCsv, exportGridXls, exportGridPdf } from './export';
 // Profile-driven card entity + filter-modal logic (Shopping v-5.4.0 grid parity)
 export {
   resolveDeviceKind,
+  resolveCardType,
   findDeviceKindRule,
   isInstantDomain,
   resolveDomainIdealRange,
