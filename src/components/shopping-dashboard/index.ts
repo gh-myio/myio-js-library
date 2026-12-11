@@ -29,6 +29,22 @@ export type {
 } from './engine';
 
 export {
+  resolveCardAction,
+  openShoppingDeviceAction,
+  resolveCardTbId,
+  friendlyCardActionError,
+} from './cardActions';
+export type {
+  ShoppingCardAction,
+  ShoppingCardActionTarget,
+  ShoppingCardActionRoute,
+  ShoppingCardDevice,
+  ShoppingCardActionOpeners,
+  ShoppingCardActionContext,
+  ShoppingCardActionResult,
+} from './cardActions';
+
+export {
   createTotalsValueResolver,
   createLatestReadingResolver,
   fetchDomainTotalsResolver,

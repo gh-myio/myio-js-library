@@ -1527,8 +1527,15 @@ export {
   refreshTicketBadges,
   addIncidentBadge,
   refreshIncidentBadges,
+  setAnnotationBadges,
 } from './components/card-badges';
-export type { AlarmBadgeOptions, TicketBadgeOptions, IncidentBadgeOptions } from './components/card-badges';
+export type {
+  AlarmBadgeOptions,
+  TicketBadgeOptions,
+  IncidentBadgeOptions,
+  AnnotationBadgeOptions,
+  CardAnnotation,
+} from './components/card-badges';
 
 // RFC-0205: Premium Dialog — exported confirm/message modal + generic HTML modal
 export { openConfirmDialog, openMessageDialog, openGenericModal } from './components/premium-modals/dialog';
@@ -2001,6 +2008,38 @@ export type {
   CardAction as TelemetryGridShoppingCardAction,
 } from './components/telemetry-grid-shopping';
 
+// Shopping grid: profile-driven card entity + filter-modal logic (v-5.2.0 TELEMETRY parity)
+export {
+  resolveDeviceKind,
+  findDeviceKindRule,
+  isInstantDomain,
+  resolveDomainIdealRange,
+  isReadingMissing,
+  summarizeReadings,
+  formatDomainValue,
+  formatGridTotal,
+  buildGridCardEntity,
+  ALARM_FILTER_MODES,
+  normalizeAlarmFilterMode,
+  profileFilterId,
+  quickFilterTags,
+  buildQuickFilterGroups,
+  matchesValueRange,
+  buildFilterStats,
+  filterValueLabels,
+  countVisibleDeviceAlarms,
+} from './components/telemetry-grid-shopping';
+export type {
+  DomainDescriptorMap,
+  GridCardEntity,
+  GridCardEntityContext,
+  AlarmFilterMode,
+  QuickFilterGroup,
+  QuickFilterTab,
+  FilterStats,
+  FilterStatsRow,
+} from './components/telemetry-grid-shopping';
+
 export {
   DOMAIN_CONFIG as TELEMETRY_GRID_SHOPPING_DOMAIN_CONFIG,
   CONTEXT_CONFIG as TELEMETRY_GRID_SHOPPING_CONTEXT_CONFIG,
@@ -2032,8 +2071,20 @@ export {
   fetchLatestReadingResolver,
   applyResolvedValues,
   defaultMonthPeriod,
+  // Card action routing by device profile (v-5.2.0 TELEMETRY card handlers)
+  resolveCardAction,
+  openShoppingDeviceAction,
+  resolveCardTbId,
+  friendlyCardActionError,
 } from './components/shopping-dashboard';
 export type {
+  ShoppingCardAction,
+  ShoppingCardActionTarget,
+  ShoppingCardActionRoute,
+  ShoppingCardDevice,
+  ShoppingCardActionOpeners,
+  ShoppingCardActionContext,
+  ShoppingCardActionResult,
   GcdrDeviceStatus,
   DeviceStatusFilterValue,
   DashboardDeviceFilters,

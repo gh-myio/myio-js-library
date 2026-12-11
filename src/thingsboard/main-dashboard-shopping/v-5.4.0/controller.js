@@ -1775,7 +1775,8 @@ function openReportsHub() {
   try {
     _reportsHubHandle = lib.openTreeReportsHub({
       tree: _classificationTree,
-      classified: window.STATE?.classified || {},
+      // "Status Disp." also scopes the reports (v-5.2.0: MAIN filters what the Reports Hub lists).
+      classified: statusScoped(window.STATE?.classified || {}),
       domainMap: DOMAIN,
       // RFC-0210 D: free-form map { '<domainCode>_<columnKey>': bool } + default for absent keys.
       enabledItems: settings.enabledReportItems,
@@ -1806,97 +1807,92 @@ function openReportsHub() {
 }
 
 // --- RFC-0211-grid: card actions (dashboard/report/settings) + selection/drag-to-footer ---
-function _resolveCardDeviceId(device) {
-  return device?.entityId || device?.tbId || device?.id || device?.ingestionId || null;
+// Which modal a card opens (by deviceProfile + domain descriptor) is the lib's decision
+// (openShoppingDeviceAction); the controller only hands over the context.
+function tbJwt() {
+  return self.ctx?.http?.getServerCredentials?.()?.token || localStorage.getItem('jwt_token') || null;
 }
+
+// ED-1400: `#<tab>&settings&<tbId>` while a device's settings modal is open, `#<tab>` after.
+function setSettingsDeepLink(code, tbId) {
+  const domains = [...(_classificationTree?.domains || []).map((d) => d.code), ALARM_TAB];
+  const link = tbId ? { domain: code, action: 'settings', tbId } : { domain: code };
+  window.MyIOLibrary?.setMenuDeepLinkHash?.(link, domains);
+}
+
 function handleGridCardAction(action, device) {
   const lib = window.MyIOLibrary;
-  if (!lib) {
-    toastError('Biblioteca de componentes indisponível.');
-    return;
+  if (typeof lib?.openShoppingDeviceAction !== 'function') {
+    toastError('Ação indisponível nesta versão da biblioteca. Atualize a biblioteca MyIO.');
+    return Promise.resolve(null);
   }
-  const jwtToken = localStorage.getItem('jwt_token');
-  if (!jwtToken) {
-    toastError('Autenticação necessária. Faça login novamente.');
-    return;
-  }
-  const deviceId = _resolveCardDeviceId(device);
-  if (!deviceId) {
-    toastError('Não foi possível identificar o dispositivo.');
-    return;
-  }
-  const startDateISO = self.ctx?.scope?.startDateISO || null;
-  const endDateISO = self.ctx?.scope?.endDateISO || null;
-  const apiConfig = {
+  const code = device?.domain || _activeTab || '';
+  const orch = window.MyIOOrchestrator || {};
+  const utils = window.MyIOUtils || {};
+  return lib.openShoppingDeviceAction(action, device, {
+    domainCode: code,
+    domainDescriptor: DOMAIN[code] || null,
+    domainMap: DOMAIN,
+    period: _currentPeriod || defaultMonthPeriod(),
     tbBaseUrl: THINGSBOARD_URL,
-    dataApiBaseUrl: DATA_API_HOST,
-    ingestionToken: _credentials?.ingestionId || undefined,
-    clientId: _credentials?.clientId || undefined,
-    clientSecret: _credentials?.clientSecret || undefined,
-  };
-  try {
-    if (action === 'settings') {
-      if (!lib.openDashboardPopupSettings) {
-        toastError('Configurações indisponíveis nesta versão.');
-        return;
-      }
-      lib.openDashboardPopupSettings({
-        deviceId,
-        jwtToken,
-        api: apiConfig,
-        seed: {
-          label: device?.labelOrName || device?.name || undefined,
-          identifier: device?.deviceIdentifier || device?.identifier || undefined,
-        },
-        onSaved: (result) => {
-          if (result?.ok) LogHelper.log('[RFC-0211-grid] settings saved', deviceId);
-        },
-        onError: (err) => toastError(err?.message || 'Erro ao salvar configurações.'),
-      });
-      return;
-    }
-    if (action === 'report') {
-      if (!lib.openDashboardPopupReport) {
-        toastError('Relatório indisponível nesta versão.');
-        return;
-      }
-      lib.openDashboardPopupReport({
-        deviceId,
-        ingestionId: device?.ingestionId || undefined,
-        label: device?.labelOrName || device?.name || undefined,
-        deviceType: device?.deviceProfile || undefined, // campo legado (deviceType em desuso)
-        jwtToken,
-        api: apiConfig,
-        startDate: startDateISO,
-        endDate: endDateISO,
-      });
-      return;
-    }
-    if (action === 'dashboard') {
-      if (!lib.openDashboardPopup) {
-        toastError('Dashboard indisponível nesta versão.');
-        return;
-      }
-      lib.openDashboardPopup({
-        deviceId,
-        ingestionId: device?.ingestionId || undefined,
-        label: device?.labelOrName || device?.name || undefined,
-        deviceType: device?.deviceProfile || undefined, // campo legado (deviceType em desuso)
-        jwtToken,
-        api: apiConfig,
-        startDate: startDateISO,
-        endDate: endDateISO,
-      });
-      return;
-    }
-    LogHelper.warn('[RFC-0211-grid] Unknown card action:', action);
-  } catch (err) {
-    LogHelper.error('[RFC-0211-grid] card action failed:', action, err);
-    toastError('Falha ao executar a ação do card.');
-  }
+    dataApiHost: DATA_API_HOST,
+    getTbToken: tbJwt,
+    getIngestionToken: getIngestionBearer,
+    credentials: { clientId: _credentials?.clientId, clientSecret: _credentials?.clientSecret },
+    customerTbId: orch.customerTB_ID || utils.customerTB_ID || null,
+    customerName: resolveShoppingName() || '',
+    userEmail: utils.currentUserEmail || '',
+    isSuperAdmin: utils.SuperAdmin === true,
+    isHoldingAdmin: utils.HoldingAdmin === true,
+    enableAnnotationsOnboarding: utils.enableAnnotationsOnboarding === true,
+    canShowDemandButtons: orch.canShowDemandButtons,
+    idealRange: lib.resolveDomainIdealRange?.(utils.customerAttrs, DOMAIN[code]) || null,
+    palette: utils.theme || undefined,
+    alarms: { bundle: orch.alarmBundle ?? null, customerAlarms: orch.customerAlarms ?? null },
+    setSettingsDeepLink: (tbId) => setSettingsDeepLink(code, tbId),
+    toast: { error: toastError },
+    logger: LogHelper,
+  });
 }
-function gridCardWiring() {
-  return { enableSelection: true, enableDragDrop: true, onCardAction: handleGridCardAction };
+
+// Open a device's settings from outside its card: the ED-1400 deep link at load, or
+// myio:open-device-settings { tbId } (v-5.2.0 contract). Unknown id → nothing.
+function openDeviceSettingsById(tbId) {
+  const id = String(tbId || '').toLowerCase();
+  const item = id && (window.STATE?.itemsBase || []).find((it) => String(it.id || '').toLowerCase() === id);
+  if (!item) return false;
+  handleGridCardAction('settings', toTelemetryDevice(item));
+  return true;
+}
+let _deepLinkSettingsDone = false;
+function openDeepLinkSettingsOnce() {
+  if (_deepLinkSettingsDone) return;
+  const link = _menuInstance?.getDeepLink?.();
+  if (!link) return;
+  _deepLinkSettingsDone = true;
+  if (link.action === 'settings' && link.tbId) openDeviceSettingsById(link.tbId);
+}
+
+function gridCardWiring(code, col) {
+  return {
+    enableSelection: true,
+    enableDragDrop: true,
+    onCardAction: handleGridCardAction,
+    // Card entity, unit and formatting by deviceProfile + descriptor (lib buildGridCardEntity).
+    domainDescriptor: DOMAIN[code] || null,
+    domainMap: DOMAIN,
+    getIdealRange: () =>
+      window.MyIOLibrary.resolveDomainIdealRange?.(window.MyIOUtils?.customerAttrs, DOMAIN[code]) || null,
+    // Filter modal: quick filters by profile, value range, alarm filter, summary.
+    enhancedFilters: true,
+    getExportPeriod: () => _currentPeriod,
+    getCustomerName: () => resolveShoppingName() || null,
+    respectOfflineAlarmRule: true,
+    syncGlobalAlarmFilter: true,
+    annotationBadges: true,
+    // myio:group-filter-changed { domain, groupFilter }: a column is one group.
+    groupKey: col?.key,
+  };
 }
 
 // ============================================================================
@@ -3015,7 +3011,7 @@ function createDomainSectionsAndGrids(lib) {
             themeMode: _currentThemeMode,
             labelWidget: col.label,
             debugActive: DEBUG_ACTIVE,
-            ...gridCardWiring(), // RFC-0211-grid: card actions + selection + drag-to-footer
+            ...gridCardWiring(code, col), // card actions, selection, drag-to-footer, grid parity (S8)
           })
         );
       }
@@ -3313,6 +3309,19 @@ window.addEventListener('myio:offline-alarms-toggle', () => {
 window.addEventListener('myio:internal-support-rule-changed', () => {
   const o = window.MyIOOrchestrator;
   if (o?.gcdrCustomerId) _prefetchCustomerAlarms(o.gcdrCustomerId, o.gcdrTenantId, o.alarmsApiBaseUrl || '');
+});
+// A grid's filter modal left "apenas com alarmes" while the bell filter was on: stop narrowing
+// the feed, or that grid's own choice ("todos" / "sem alarmes") would have nothing to show.
+window.addEventListener('myio:telemetry-alarm-filter-changed', (e) => {
+  if (!_alarmFilterActive || (e.detail?.mode || 'ativado') === 'apenas_ativados') return;
+  _alarmFilterActive = false;
+  feedAllGrids();
+});
+// v-5.2.0 contract (ED-1400): open a device's settings modal by its ThingsBoard id.
+window.addEventListener('myio:open-device-settings', (e) => {
+  const detail = e.detail;
+  if (!detail || detail.handled || !detail.tbId) return;
+  if (openDeviceSettingsById(detail.tbId)) detail.handled = true;
 });
 
 // ============================================================================
@@ -3751,6 +3760,8 @@ self.onInit = async function () {
   setTimeout(() => {
     const first = _menuInstance?.getCurrentDomain?.() || _classificationTree?.domains?.[0]?.code;
     if (first) switchContentState(first);
+    // ED-1400: `#<tab>&settings&<tbId>` at load opens that device's settings (once).
+    openDeepLinkSettingsOnce();
   }, 200);
 
   LogHelper.log('onInit complete');

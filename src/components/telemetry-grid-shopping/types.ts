@@ -3,6 +3,8 @@
  * Shopping-style grid for device cards with filters and search
  */
 
+import type { DomainDescriptor } from '../../types/domain/DomainDescriptor';
+
 // ============================================
 // DOMAIN AND CONTEXT TYPES
 // ============================================
@@ -94,6 +96,8 @@ export interface FilterState {
   selectedDeviceIds: string[];
   statusFilter: 'all' | 'online' | 'offline' | 'not_installed';
   consumptionFilter: 'all' | 'with' | 'without';
+  /** Alarm filter of the modal / header bell (v-5.2.0 contract). Absent = `ativado` (show all). */
+  alarmFilter?: 'ativado' | 'apenas_ativados' | 'apenas_sem_alarmes';
 }
 
 // ============================================
@@ -159,6 +163,49 @@ export interface TelemetryGridShoppingParams {
   onSearchChange?: OnSearchChangeCallback;
   /** RFC-0185: called when the "+" presetup button in the grid header is clicked */
   onPresetupClick?: () => void;
+
+  // ── Shopping v-5.4.0 grid parity (all optional; absent = the behaviour above) ──────────────
+  /**
+   * Descriptor of the grid's domain (`exportMapDomain()[code]`). When given, the card entity is
+   * built from `deviceProfile` + descriptor (`buildGridCardEntity`) and the header total, unit
+   * and export use the descriptor instead of the fixed `DOMAIN_CONFIG`.
+   */
+  domainDescriptor?: DomainDescriptor | null;
+  /** Every known descriptor — lets a profile owned by another domain keep its device kind. */
+  domainMap?: Record<string, DomainDescriptor | undefined> | null;
+  /** Ideal range of an instant domain (customer limits), shown by the cards. */
+  getIdealRange?: () => { min?: number | null; max?: number | null } | null;
+  /**
+   * Filter modal with quick filters (connectivity / status / value / deviceProfile), value
+   * range, alarm filter and the summary card.
+   */
+  enhancedFilters?: boolean;
+  /** `deviceProfile` code → label for the "Tipo" quick filters (default: the code). */
+  profileLabels?: Record<string, string> | null;
+  /** Period printed in the PDF / XLS / CSV exports. */
+  getExportPeriod?: () => { startISO?: string | null; endISO?: string | null } | null;
+  /** Customer name for the exports (default: the first device's `customerName`). */
+  getCustomerName?: () => string | null;
+  /**
+   * Alarm badge and alarm filter count only the alarms the dashboard shows: offline alarms are
+   * left out unless `MyIOOrchestrator.showOfflineAlarms` is on (re-evaluated on
+   * `myio:offline-alarms-toggle`).
+   */
+  respectOfflineAlarmRule?: boolean;
+  /** Follow `myio:global-alarm-filter` (header bell) and announce modal changes back. */
+  syncGlobalAlarmFilter?: boolean;
+  /**
+   * Group key of this grid for `myio:group-filter-changed { domain, groupFilter }`: the grid
+   * hides its cards (and zeroes its header) while `groupFilter[groupKey] === false`.
+   */
+  groupKey?: string;
+  /** Annotation indicator on the cards, from `AnnotationServiceOrchestrator.getByDevice(entityId)`. */
+  annotationBadges?: boolean;
+  /**
+   * Extension point: called for every rendered card wrapper (e.g. incident / work-order badges
+   * from orchestrators this component does not know).
+   */
+  decorateCard?: (wrapper: HTMLElement, device: TelemetryDevice) => void;
 }
 
 // ============================================
@@ -201,6 +248,14 @@ export interface TelemetryGridShoppingInstance {
   openFilterModal: () => void;
   closeFilterModal: () => void;
   showLoading: (show: boolean, message?: string) => void;
+
+  // Shopping v-5.4.0 grid parity
+  /** Alarm filter (`ativado` | `apenas_ativados` | `apenas_sem_alarmes`). */
+  setAlarmFilter: (mode: 'ativado' | 'apenas_ativados' | 'apenas_sem_alarmes') => void;
+  getAlarmFilter: () => 'ativado' | 'apenas_ativados' | 'apenas_sem_alarmes';
+  /** Group filter: `false` hides the grid's cards and zeroes its header. */
+  setGroupActive: (active: boolean) => void;
+  isGroupActive: () => boolean;
 
   // Lifecycle
   destroy: () => void;

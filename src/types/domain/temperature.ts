@@ -21,4 +21,11 @@ export const Temperature: TemperatureType = {
   summaryEvent: 'myio:temperature-data-ready',
   // Instantaneous reading: no per-customer totals endpoint — latest point per device.
   valueSource: 'device-latest',
+  measureKind: 'instant',
+  measureLabel: 'Temperatura',
+  deviceNoun: ['sensor', 'sensores'],
+  // Sensor faults report -6 °C, 99 °C…: outside this range a reading is not a temperature.
+  validRange: { min: 15, max: 40 },
+  idealRangeKeys: { min: 'minTemperature', max: 'maxTemperature' },
+  deviceKinds: { default: 'thermostat', rules: [{ kind: 'thermostat', prefixes: ['TERMOSTATO'] }] },
 };

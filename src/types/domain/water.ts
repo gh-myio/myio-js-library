@@ -22,4 +22,19 @@ export const Water: WaterType = {
   order: 2,
   valueField: 'pulses',
   summaryEvent: 'myio:water-summary-ready',
+  measureKind: 'accumulated',
+  measureLabel: 'Consumo',
+  deviceKinds: {
+    default: 'meter',
+    rules: [
+      {
+        // Reservoirs: the level lives in the ThingsBoard timeseries, not in the Data Apps API.
+        kind: 'tank',
+        profiles: ['TANK', 'CAIXA_DAGUA', 'CISTERNA', 'CISTERNA_ENTRADA'],
+        reportDomain: 'water_level',
+        levelKey: 'water_percentage',
+        telemetryKeys: ['water_level', 'water_percentage', 'waterLevel', 'nivel', 'level'],
+      },
+    ],
+  },
 };

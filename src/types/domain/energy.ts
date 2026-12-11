@@ -22,4 +22,7 @@ export const Energy: EnergyType = {
   order: 1,
   valueField: 'consumption',
   summaryEvent: 'myio:energy-summary-ready',
+  measureKind: 'accumulated',
+  measureLabel: 'Consumo',
+  deviceKinds: { default: 'meter' },
 };

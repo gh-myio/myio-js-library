@@ -57,6 +57,49 @@ export interface DomainDescriptor {
    * Lets the controller pick the fetch strategy without comparing domain codes.
    */
   valueSource?: 'customer-totals' | 'device-latest';
+
+  // --- Card / grid binding (what a device card of this domain shows and opens) ---
+  /**
+   * Nature of the primary value:
+   *  - 'accumulated' (default when omitted): a quantity over the period — sums, shares (%);
+   *  - 'instant': a reading — never summed, no share, a missing reading is not zero.
+   */
+  measureKind?: 'accumulated' | 'instant';
+  /** Noun of the measure for filter / summary texts (e.g. 'Consumo' | 'Temperatura'). */
+  measureLabel?: string;
+  /** Singular / plural noun of a device, used where a total makes no sense (e.g. ['sensor', 'sensores']). */
+  deviceNoun?: [string, string];
+  /** Readings outside this range are discarded as invalid (sensor fault) in reports. */
+  validRange?: { min: number; max: number };
+  /** Customer attribute names (case-insensitive) holding the ideal range of an instant domain. */
+  idealRangeKeys?: { min: string; max: string };
+  /** Which kind of device a `deviceProfile` of this domain is (drives card fields and modals). */
+  deviceKinds?: {
+    /** Kind of every profile no rule matches. */
+    default: DomainDeviceKind;
+    rules?: DomainDeviceKindRule[];
+  };
+}
+
+/**
+ * Kind of device behind a card:
+ *  - 'meter': accumulates a quantity (consumption chart / report from the Data Apps API);
+ *  - 'tank': level of a reservoir (ThingsBoard timeseries);
+ *  - 'thermostat': instantaneous reading with an ideal range.
+ */
+export type DomainDeviceKind = 'meter' | 'tank' | 'thermostat';
+
+/** `deviceProfile` → kind. A profile matches by exact code or by prefix (upper-cased). */
+export interface DomainDeviceKindRule {
+  kind: DomainDeviceKind;
+  profiles?: string[];
+  prefixes?: string[];
+  /** Report `domain` for this kind when it is not the domain code (e.g. a level report). */
+  reportDomain?: string;
+  /** ThingsBoard timeseries key holding the level as a 0–1 fraction. */
+  levelKey?: string;
+  /** ThingsBoard timeseries keys the level modal reads. */
+  telemetryKeys?: string[];
 }
 
 /** Map of every core domain to its descriptor. */
