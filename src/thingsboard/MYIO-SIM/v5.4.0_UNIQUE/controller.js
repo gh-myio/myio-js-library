@@ -1494,6 +1494,12 @@ body.filter-modal-open { overflow: hidden !important; }
   // Fail-closed (false) em qualquer erro — já tratado dentro de detectHoldingUserAdmin.
   window.MyIOUtils.HoldingAdmin = await MyIOLibrary.detectHoldingUserAdmin();
 
+  // Só nós folha no welcome/menu: marca os customers que agrupam outros customers
+  await refreshNonLeafCustomerIds(self.ctx.data || [], getJwtToken());
+  if (_nonLeafCustomerIds.size) {
+    LogHelper.log('[MAIN_UNIQUE] Customers intermediários (ocultos, mostram os filhos):', [..._nonLeafCustomerIds]);
+  }
+
   // Build shopping cards from datasource with fallback to DEFAULT_SHOPPING_CARDS
   _currentCustomersCards = buildCustomerCardsFromDatasource(self.ctx.data || []);
   LogHelper.log('Initial shopping cards:', _currentCustomersCards.length, 'cards');
@@ -10811,7 +10817,9 @@ function buildCustomersListFromAlias(data) {
     const aliasName = row?.datasource?.aliasName || '';
     // Contrato do dashboard: o alias dos customers filhos chama-se 'customers'
     // (neutro — vale para shoppings, estações, hospitais…)
-    if (aliasName === 'customers') {
+    // Só CUSTOMER: com o alias 'customers' em 2+ níveis o TB também devolve devices/assets
+    // dos customers filhos — eles não são itens da lista.
+    if (aliasName === 'customers' && _isCustomerAliasRow(row)) {
       const entityId = row?.datasource?.entityId || '';
       const entityLabel = row?.datasource?.entityLabel || '';
       const dataKey = row?.dataKey?.name || '';
@@ -12173,13 +12181,66 @@ function createDemandPanelOpener(deps) {
   };
 }
 
+/**
+ * O alias 'customers' é um relationsQuery a partir da holding. Com maxLevel ≥ 2 o TB
+ * devolve também as entidades dos customers filhos (devices, assets…). Só CUSTOMER
+ * vira card/item; sem entityType no datasource, mantém o comportamento antigo.
+ */
+function _isCustomerAliasRow(row) {
+  const t = String(row?.datasource?.entityType || 'CUSTOMER').toUpperCase();
+  if (t !== 'CUSTOMER') return false;
+  // Só nós folha: um customer que agrupa outros customers (ex.: GreenYellow → Moxuara,
+  // Mestre Álvaro) não vira card — os filhos dele aparecem no lugar.
+  const id = row?.datasource?.entityId || '';
+  return !(id && _nonLeafCustomerIds.has(id));
+}
+
+// Customers do alias 'customers' que têm customers filhos (relação FROM CUSTOMER → CUSTOMER).
+// Preenchido por refreshNonLeafCustomerIds() antes de montar welcome/menu.
+const _nonLeafCustomerIds = new Set();
+
+/**
+ * Descobre quais customers do alias 'customers' são nós intermediários (têm customer filho)
+ * consultando as relações no TB. Falha em um customer = tratado como folha (fail-open:
+ * nunca some um customer por erro de rede).
+ */
+async function refreshNonLeafCustomerIds(data, jwt) {
+  const ids = new Set();
+  for (const row of data || []) {
+    if ((row?.datasource?.aliasName || '') !== 'customers') continue;
+    const t = String(row?.datasource?.entityType || 'CUSTOMER').toUpperCase();
+    const id = row?.datasource?.entityId;
+    if (t === 'CUSTOMER' && id) ids.add(id);
+  }
+  if (!ids.size || !jwt) return _nonLeafCustomerIds;
+  await Promise.all(
+    [...ids].map(async (id) => {
+      try {
+        const res = await fetch(
+          `/api/relations?fromId=${encodeURIComponent(id)}&fromType=CUSTOMER&relationTypeGroup=COMMON`,
+          { headers: { 'X-Authorization': `Bearer ${jwt}` } }
+        );
+        if (!res.ok) return;
+        const rels = await res.json();
+        const hasCustomerChild = Array.isArray(rels) && rels.some((r) => r?.to?.entityType === 'CUSTOMER');
+        if (hasCustomerChild) _nonLeafCustomerIds.add(id);
+        else _nonLeafCustomerIds.delete(id);
+      } catch {
+        /* fail-open: mantém como folha */
+      }
+    })
+  );
+  return _nonLeafCustomerIds;
+}
+
 function buildCustomerCardsFromDatasource(data) {
   const customerMap = new Map();
 
   data.forEach((row) => {
     const aliasName = row?.datasource?.aliasName || '';
-    // Contrato do dashboard: alias 'customers' (neutro; não existe alias 'Shopping')
-    if (aliasName === 'customers') {
+    // Contrato do dashboard: alias 'customers' (neutro; não existe alias 'Shopping').
+    // Só CUSTOMER — ver _isCustomerAliasRow (alias com 2+ níveis traz devices).
+    if (aliasName === 'customers' && _isCustomerAliasRow(row)) {
       const entityId = row?.datasource?.entityId || '';
       const entityLabel = row?.datasource?.entityLabel || '';
       const entityType = row?.datasource?.entityType || 'CUSTOMER';
