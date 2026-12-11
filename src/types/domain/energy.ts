@@ -25,4 +25,12 @@ export const Energy: EnergyType = {
   measureKind: 'accumulated',
   measureLabel: 'Consumo',
   deviceKinds: { default: 'meter' },
+  // The entry meters measure the whole building; what the other columns do not explain is
+  // the unmapped residual (v-5.2.0: Entrada − Σ consumidores, validated at ±2 %).
+  breakdown: {
+    referenceProfiles: ['ENTRADA', 'RELOGIO', 'SUBESTACAO', 'TRAFO', 'TRAFO_ENTRADA'],
+    residualLabel: 'Não Mapeado',
+    residualIcon: '❓',
+    tolerance: 0.02,
+  },
 };

@@ -79,6 +79,29 @@ export interface DomainDescriptor {
     default: DomainDeviceKind;
     rules?: DomainDeviceKindRule[];
   };
+
+  // --- Breakdown binding (how the info panel adds this domain's columns up) ---
+  /**
+   * Present when one column measures the whole and the others are its parts. Absent → the
+   * columns are peers: plain shares of their sum, no residual, no validation.
+   */
+  breakdown?: DomainBreakdownRule;
+}
+
+/**
+ * Reference / parts rule of a domain's breakdown. The classification tree carries no role per
+ * column, so the reference column is found by `deviceProfile`: it is the tree column that holds
+ * any of `referenceProfiles`.
+ */
+export interface DomainBreakdownRule {
+  /** deviceProfiles (upper-case) of the meters that measure the whole (the 100 % reference). */
+  referenceProfiles: string[];
+  /** Label of the residual entry (reference − Σ parts). Absent → no residual entry. */
+  residualLabel?: string;
+  /** Emoji of the residual entry. */
+  residualIcon?: string;
+  /** Fraction of the reference the parts may exceed it by before it is flagged (default 0.02). */
+  tolerance?: number;
 }
 
 /**

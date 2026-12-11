@@ -676,10 +676,66 @@ export const TELEMETRY_INFO_SHOPPING_STYLES = `
     gap: 12px !important;
   }
 }
+
+/* ========== AGNOSTIC MODE — group filter, drag, validation, banner ========== */
+.telemetry-info-root .tis-card.tis-card--filterable {
+  cursor: pointer !important;
+  user-select: none !important;
+}
+
+.telemetry-info-root .tis-card.tis-card--inactive {
+  opacity: 0.45 !important;
+  filter: grayscale(0.6) !important;
+}
+
+.telemetry-info-root .tis-card[draggable="true"] {
+  cursor: grab !important;
+}
+
+.telemetry-info-root .tis-card.tis-card--dragging {
+  opacity: 0.6 !important;
+  border-style: dashed !important;
+}
+
+.telemetry-info-root .tis-card.tis-card--error {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.35) !important;
+}
+
+.telemetry-info-root .tis-error-icon {
+  color: #dc2626 !important;
+  margin-left: 4px !important;
+  cursor: help !important;
+}
+
+.telemetry-info-root .tis-residual-note {
+  color: #d97706 !important;
+  cursor: help !important;
+}
+
+.telemetry-info-root .tis-alarm-banner {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-bottom: 8px !important;
+  padding: 6px 10px !important;
+  border-radius: 6px !important;
+  border: 1px solid #f59e0b !important;
+  background: rgba(245, 158, 11, 0.12) !important;
+  color: var(--tis-primary) !important;
+  font-family: 'Nunito', sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  flex-shrink: 0 !important;
+}
+
+.telemetry-info-root .tis-alarm-banner.tis-hidden {
+  display: none !important;
+}
 `;
 
 export function injectStyles(_container?: HTMLElement): void {
-  const styleId = 'telemetry-info-shopping-styles-v2';
+  const styleId = 'telemetry-info-shopping-styles-v3';
 
   // Check if styles already exist in document head
   if (document.getElementById(styleId)) {

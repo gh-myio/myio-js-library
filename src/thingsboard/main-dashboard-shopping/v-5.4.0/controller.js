@@ -2018,7 +2018,8 @@ function updateOneInfo(d, classified) {
   const cap = d.code.charAt(0).toUpperCase() + d.code.slice(1);
   const setter = inst.setColumnsData || inst[`set${cap}Data`] || inst.setData || inst.update;
   if (typeof setter === 'function') {
-    setter.call(inst, summary);
+    // Second argument: the devices behind each column (tooltip lists, export, drag to footer).
+    setter.call(inst, summary, classified?.[d.code] || {});
     LogHelper.log(`Info component updated for ${d.code}`);
   }
 }
@@ -2031,21 +2032,36 @@ function ensureInfoInstance(code) {
   const infoEl = _infoEls.get(code);
   if (!lib?.createTelemetryInfoShoppingComponent || !infoEl) return;
   const d = (_classificationTree?.domains || []).find((x) => x.code === code);
-  _infoInstances.set(
-    code,
-    lib.createTelemetryInfoShoppingComponent({
-      container: infoEl,
-      domain: code,
-      themeMode: _currentThemeMode,
-      showChart: true,
-      showExpandButton: true,
-      debugActive: DEBUG_ACTIVE,
-      // RFC-0214/agnostic: render one card per GCDR tree column (label + unit from the tree/DomainMap)
-      // instead of the fixed energy/water categories — so the panel reflects any customer taxonomy.
-      columns: (d?.columns || []).map((c) => ({ key: c.key, label: c.label })),
-      unit: DOMAIN[code]?.unit || '',
-    })
-  );
+  const desc = DOMAIN[code] || {};
+  const columns = (d?.columns || []).map((c) => ({ key: c.key, label: c.label, profiles: c.profiles }));
+  const inst = lib.createTelemetryInfoShoppingComponent({
+    container: infoEl,
+    domain: code,
+    themeMode: _currentThemeMode,
+    showChart: true,
+    showExpandButton: true,
+    debugActive: DEBUG_ACTIVE,
+    // RFC-0214/agnostic: render one card per GCDR tree column (label + unit from the tree/DomainMap)
+    // instead of the fixed energy/water categories — so the panel reflects any customer taxonomy.
+    columns,
+    unit: desc.unit || '',
+    // v-5.2.0 TELEMETRY_INFO parity, all inside the lib: which column is the 100 % reference and
+    // the residual come from the descriptor (bound to the tree by deviceProfile); a card click
+    // announces myio:group-filter-changed (the grids obey); (i) = device list + export; a card
+    // can be dragged to the footer dock; banner while an alarm filter is on.
+    breakdown: lib.resolveInfoBreakdown?.(columns, desc.breakdown) || null,
+    measureKind: desc.measureKind,
+    deviceNoun: desc.deviceNoun,
+    enableGroupFilter: true,
+    deviceTooltips: true,
+    enableGroupDrag: true,
+    alarmFilterBanner: true,
+    getExportPeriod: () => _currentPeriod,
+    getCustomerName: () => resolveShoppingName() || null,
+  });
+  _infoInstances.set(code, inst);
+  // Created lazily: an alarm filter turned on before this tab was first shown still shows.
+  if (_alarmFilterActive) inst.setAlarmFilterMode?.('apenas_ativados');
   if (d) updateOneInfo(d, statusScoped(window.STATE?.classified || {}));
 }
 

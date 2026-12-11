@@ -22,8 +22,38 @@ import {
   formatPercentage,
   CategoryType,
   GenericColumnSummary,
+  GenericColumnDevices,
+  GenericColumn,
+  InfoAlarmFilterMode,
+  InfoGroupDragPayload,
+  InfoTooltipLike,
+  InfoExporter,
+  INFO_GROUP_DRAG_MIME,
 } from './types';
 import { injectStyles } from './styles';
+import {
+  computeInfoBreakdown,
+  InfoBreakdownEntry,
+  InfoBreakdownResult,
+  InfoGroupFilter,
+  INFO_RESIDUAL_KEY,
+} from './breakdown';
+import {
+  buildInfoExportFooter,
+  buildInfoGroupTooltipContent,
+  infoDeviceLabel,
+  infoDeviceValue,
+  injectInfoTooltipPartsCss,
+  toInfoExportRows,
+  InfoColumnDevice,
+  InfoExportFormat,
+} from './groupTooltip';
+import { InfoTooltip } from '../../utils/tooltips/InfoTooltip';
+import { exportGridCsv, exportGridXls, exportGridPdf } from '../telemetry-grid-shopping/export';
+import type { TelemetryDevice } from '../telemetry-grid-shopping/types';
+
+let infoViewSeq = 0;
+const TOTAL_KEY = 'total';
 
 // Chart.js type (loaded externally)
 type ChartInstance = {
@@ -57,6 +87,12 @@ export class TelemetryInfoShoppingView {
   private waterState: WaterState | null = null;
   // Agnostic mode: per-column totals (keyed by the tree column key). Set when params.columns is given.
   private genericSummary: GenericColumnSummary | null = null;
+  // Agnostic mode, v-5.2.0 parity: devices per column, RFC-0196 group filter, last breakdown.
+  private genericDevices: GenericColumnDevices = {};
+  private groupFilter: InfoGroupFilter = {};
+  private breakdownResult: InfoBreakdownResult | null = null;
+  private readonly uid = `tis-${++infoViewSeq}`;
+  private cleanups: Array<() => void> = [];
 
   // Fallback palette for the generic pie chart (when no per-category chartColors apply).
   private static GENERIC_PALETTE = ['#7c3aed', '#2563eb', '#059669', '#d97706', '#dc2626', '#0891b2', '#9333ea', '#65a30d'];
@@ -101,6 +137,7 @@ export class TelemetryInfoShoppingView {
     this.root.innerHTML = this.buildHTML();
     this.cacheElements();
     this.bindEvents();
+    this.bindGenericEvents();
     this.renderMaximizeButton();
     // Defer chart init to ensure container has dimensions
     // Use longer delay to ensure DOM is fully rendered
@@ -158,6 +195,13 @@ export class TelemetryInfoShoppingView {
             : ''
         }
       </header>
+      ${
+        this.isGeneric && this.params.alarmFilterBanner
+          ? `<div class="tis-alarm-banner tis-hidden" id="tisAlarmFilterBanner" role="status">
+        <span>🔔</span><span id="tisAlarmFilterBannerText"></span>
+      </div>`
+          : ''
+      }
 
       <div class="tis-grid" id="infoGrid">
         ${this.isGeneric ? this.buildGenericCards() : this.domain === 'energy' ? this.buildEnergyCards() : this.buildWaterCards()}
@@ -171,41 +215,99 @@ export class TelemetryInfoShoppingView {
   /** One card per tree column + a Total card. Values filled by setColumnsData(). */
   private buildGenericCards(): string {
     const cols = this.params.columns || [];
+    const rule = this.boundBreakdown;
+    const groupAttrs = (c: GenericColumn) =>
+      `${this.params.enableGroupFilter || this.params.enableGroupDrag ? ` data-group="${c.key}"` : ''}${
+        this.params.enableGroupDrag ? ' draggable="true"' : ''
+      }`;
     const colCards = cols
-      .map(
-        (c) => `
-      <div class="tis-card" data-category="${c.key}">
+      .map((c) => {
+        const isRef = c.key === rule?.referenceKey;
+        const hint = isRef
+          ? `Medição de referência (100%) de "${c.label}".`
+          : this.isInstant
+            ? `Média das leituras da coluna "${c.label}".`
+            : `Consumo total da coluna "${c.label}".`;
+        return `
+      <div class="tis-card${isRef ? ' tis-reference-card' : ''}${this.params.enableGroupFilter ? ' tis-card--filterable' : ''}" data-category="${c.key}"${groupAttrs(c)}>
         <div class="tis-card-header">
-          <span class="tis-card-icon">${c.icon || '📦'}</span>
+          <span class="tis-card-icon">${c.icon || (isRef ? '📥' : '📦')}</span>
           <h3 class="tis-card-title">${c.label}</h3>
-          ${this.tooltipSpan(`Consumo total da coluna "${c.label}".`)}
+          ${this.genericTooltipSpan(c.key, hint)}
         </div>
         <div class="tis-card-body">
           <div class="tis-stat-row tis-main-stat">
             <span class="tis-stat-value" id="gen__${c.key}">${this.formatGeneric(0)}</span>
-            <span class="tis-stat-perc" id="genperc__${c.key}">(0%)</span>
+            <span class="tis-stat-perc" id="genperc__${c.key}">${isRef ? '(100%)' : '(0%)'}</span>
+          </div>
+        </div>
+      </div>`;
+      })
+      .join('');
+
+    const residualCard = rule?.residual
+      ? `
+      <div class="tis-card tis-residual-card" data-category="${rule.residual.key}">
+        <div class="tis-card-header">
+          <span class="tis-card-icon">${rule.residual.icon}</span>
+          <h3 class="tis-card-title">${rule.residual.label}</h3>
+          ${this.genericTooltipSpan(rule.residual.key, this.residualFormula())}
+        </div>
+        <div class="tis-card-body">
+          <div class="tis-stat-row tis-main-stat">
+            <span class="tis-stat-value" id="gen__${rule.residual.key}">${this.formatGeneric(0)}</span>
+            <span class="tis-stat-perc" id="genperc__${rule.residual.key}">(0%)</span>
           </div>
         </div>
       </div>`
-      )
-      .join('');
+      : '';
 
     return `
       ${colCards}
-      <div class="tis-card tis-total-card" data-category="total">
+      ${residualCard}
+      <div class="tis-card tis-total-card" data-category="${TOTAL_KEY}">
         <div class="tis-card-header">
           <span class="tis-card-icon">📊</span>
-          <h3 class="tis-card-title">Total</h3>
-          ${this.tooltipSpan(TOTAL_CARD_TOOLTIP)}
+          <h3 class="tis-card-title">${this.totalCardTitle()}</h3>
+          ${this.genericTooltipSpan(TOTAL_KEY, this.isInstant ? 'Média de todas as leituras.' : TOTAL_CARD_TOOLTIP)}
         </div>
         <div class="tis-card-body">
           <div class="tis-stat-row tis-main-stat">
             <span class="tis-stat-value" id="gen__total">${this.formatGeneric(0)}</span>
-            <span class="tis-stat-perc" id="genperc__total">(100%)</span>
+            <span class="tis-stat-perc" id="genperc__total">${this.isInstant ? '' : '(100%)'}</span>
           </div>
         </div>
       </div>
     `;
+  }
+
+  /** Breakdown rule, only while its reference column exists and the domain accumulates. */
+  private get boundBreakdown() {
+    const b = this.params.breakdown;
+    if (!b || this.isInstant) return null;
+    return (this.params.columns || []).some((c) => c.key === b.referenceKey) ? b : null;
+  }
+  private get isInstant(): boolean {
+    return this.params.measureKind === 'instant';
+  }
+  private totalCardTitle(): string {
+    if (this.isInstant) return 'Média Geral';
+    return this.boundBreakdown ? 'Total dos Grupos' : 'Total';
+  }
+  private columnLabel(key: string): string {
+    return (this.params.columns || []).find((c) => c.key === key)?.label || key;
+  }
+  /** "Entrada − (A + B)" with the labels of the tree. */
+  private residualFormula(): string {
+    const rule = this.boundBreakdown;
+    if (!rule) return '';
+    const parts = (this.params.columns || []).filter((c) => c.key !== rule.referenceKey).map((c) => c.label);
+    return `${this.columnLabel(rule.referenceKey)} − (${parts.join(' + ')})`;
+  }
+  /** (i) of a generic card: InfoTooltip trigger when `deviceTooltips`, else the plain title. */
+  private genericTooltipSpan(key: string, hint: string): string {
+    if (!this.params.deviceTooltips) return this.tooltipSpan(hint);
+    return `<span class="tis-tooltip tis-tooltip-trigger" data-tip="${key}">ℹ️</span>`;
   }
 
   private buildEnergyCards(): string {
@@ -426,7 +528,7 @@ export class TelemetryInfoShoppingView {
     return `
       <div class="tis-card tis-chart-card">
         <div class="tis-card-header">
-          <h3 class="tis-card-title">Distribuição de Consumo</h3>
+          <h3 class="tis-card-title">${this.isGeneric && this.isInstant ? 'Distribuição de Dispositivos' : 'Distribuição de Consumo'}</h3>
         </div>
         <div class="tis-card-body">
           <div class="tis-chart-container">
@@ -439,8 +541,13 @@ export class TelemetryInfoShoppingView {
   }
 
   private buildModalHTML(): string {
-    const title =
-      this.domain === 'energy' ? 'Distribuição de Consumo de Energia' : 'Distribuição de Consumo de Água';
+    const title = this.isGeneric
+      ? this.isInstant
+        ? 'Distribuição de Dispositivos'
+        : 'Distribuição de Consumo'
+      : this.domain === 'energy'
+        ? 'Distribuição de Consumo de Energia'
+        : 'Distribuição de Consumo de Água';
 
     return `
       <div class="tis-modal-overlay tis-hidden" id="modalExpanded">
@@ -580,7 +687,7 @@ export class TelemetryInfoShoppingView {
               tooltip: {
                 callbacks: {
                   label: (context: { label: string; parsed: number }) => {
-                    const formatter = this.domain === 'energy' ? formatEnergy : formatWater;
+                    const formatter = this.chartValueFormatter();
                     return `${context.label}: ${formatter(context.parsed)}`;
                   },
                 },
@@ -593,7 +700,7 @@ export class TelemetryInfoShoppingView {
         // setEnergyData/setWaterData already ran. Those earlier refreshChart() calls were
         // no-ops because mainChart was null, leaving the chart stuck on the gray
         // "Sem dados" placeholder. Re-apply any state we already hold now that the chart exists.
-        if (this.energyState || this.waterState) {
+        if (this.energyState || this.waterState || this.genericSummary) {
           this.log('Re-applying existing state to freshly created chart');
           this.refreshChart();
         }
@@ -647,7 +754,7 @@ export class TelemetryInfoShoppingView {
             tooltip: {
               callbacks: {
                 label: (context: { label: string; parsed: number }) => {
-                  const formatter = this.domain === 'energy' ? formatEnergy : formatWater;
+                  const formatter = this.chartValueFormatter();
                   return `${context.label}: ${formatter(context.parsed)}`;
                 },
               },
@@ -656,6 +763,14 @@ export class TelemetryInfoShoppingView {
         },
       });
     }
+  }
+
+  /** Formatter of a pie slice / legend value (agnostic mode: the panel's own unit or a device count). */
+  private chartValueFormatter(): (v: number) => string {
+    if (this.isGeneric) {
+      return this.isInstant ? (v) => this.countLabel(v) : (v) => this.formatGeneric(v);
+    }
+    return this.domain === 'energy' ? formatEnergy : formatWater;
   }
 
   refreshChart(): void {
@@ -691,15 +806,25 @@ export class TelemetryInfoShoppingView {
     const colors: string[] = [];
 
     if (this.isGeneric && this.genericSummary) {
-      const cols = this.params.columns || [];
       const palette = TelemetryInfoShoppingView.GENERIC_PALETTE;
-      cols.forEach((c, i) => {
-        const t = Number(this.genericSummary?.[c.key]?.total) || 0;
-        if (t > 0) {
-          labels.push(c.label);
-          values.push(t);
-          colors.push(palette[i % palette.length]);
-        }
+      if (this.isInstant) {
+        // A reading is never summed: the pie shows how the devices spread over the columns.
+        (this.params.columns || []).forEach((c, i) => {
+          const n = this.groupFilter[c.key] === false ? 0 : this.instantStats(c.key).count;
+          if (n > 0) {
+            labels.push(c.label);
+            values.push(n);
+            colors.push(palette[i % palette.length]);
+          }
+        });
+        return { labels, values, colors };
+      }
+      // The reference column is the whole, not a slice; filtered-out groups leave the pie.
+      (this.breakdownResult?.entries || []).forEach((e, i) => {
+        if (e.role === 'reference' || !e.active || !(e.total > 0)) return;
+        labels.push(e.label);
+        values.push(e.total);
+        colors.push(e.role === 'residual' ? '#94a3b8' : palette[i % palette.length]);
       });
       return { labels, values, colors };
     }
@@ -752,7 +877,7 @@ export class TelemetryInfoShoppingView {
     const legendEl = this.root.querySelector(`#${elementId}`);
     if (!legendEl) return;
 
-    const formatter = this.domain === 'energy' ? formatEnergy : formatWater;
+    const formatter = this.chartValueFormatter();
 
     legendEl.innerHTML = chartData.labels
       .map(
@@ -805,9 +930,10 @@ export class TelemetryInfoShoppingView {
   }
 
   /** Agnostic mode: per-column totals keyed by the tree column key (params.columns). */
-  setColumnsData(summary: GenericColumnSummary): void {
+  setColumnsData(summary: GenericColumnSummary, devicesByColumn?: GenericColumnDevices | null): void {
     this.log('setColumnsData:', summary);
     this.genericSummary = summary || {};
+    if (devicesByColumn !== undefined) this.genericDevices = devicesByColumn || {};
     this.updateGenericUI();
     this.refreshChart();
   }
@@ -815,14 +941,415 @@ export class TelemetryInfoShoppingView {
   private updateGenericUI(): void {
     if (!this.genericSummary) return;
     const cols = this.params.columns || [];
-    const total = cols.reduce((s, c) => s + (Number(this.genericSummary?.[c.key]?.total) || 0), 0);
-    for (const c of cols) {
-      const t = Number(this.genericSummary?.[c.key]?.total) || 0;
-      this.updateElement(`#gen__${c.key}`, this.formatGeneric(t));
-      const perc = total > 0 ? (t / total) * 100 : 0;
-      this.updateElement(`#genperc__${c.key}`, `(${formatPercentage(perc)})`);
+    if (this.isInstant) {
+      this.breakdownResult = null;
+      this.updateInstantUI(cols);
+      return;
     }
-    this.updateElement('#gen__total', this.formatGeneric(total));
+    const result = computeInfoBreakdown(cols, this.genericSummary, this.boundBreakdown, this.groupFilter);
+    this.breakdownResult = result;
+    for (const e of result.entries) {
+      this.updateElement(`#gen__${e.key}`, this.formatGeneric(e.total));
+      this.updateElement(`#genperc__${e.key}`, e.perc === null ? '' : `(${formatPercentage(e.perc)})`);
+      this.cardOf(e.key)?.classList.toggle('tis-card--inactive', !e.active);
+    }
+    this.updateElement('#gen__total', this.formatGeneric(result.activeTotal));
+    this.updateElement('#genperc__total', result.activeTotal > 0 ? '(100%)' : '');
+    this.renderResidualNote(result);
+    this.renderValidation(result);
+  }
+
+  /** Instant domain: mean reading per column and device count instead of a share. */
+  private updateInstantUI(cols: GenericColumn[]): void {
+    let sum = 0;
+    let n = 0;
+    for (const c of cols) {
+      const active = this.groupFilter[c.key] !== false;
+      const s = this.instantStats(c.key);
+      this.updateElement(`#gen__${c.key}`, s.mean === null ? '—' : this.formatGeneric(s.mean));
+      this.updateElement(`#genperc__${c.key}`, `(${this.countLabel(s.count)})`);
+      this.cardOf(c.key)?.classList.toggle('tis-card--inactive', !active);
+      if (active && s.mean !== null) {
+        sum += s.mean * s.readings;
+        n += s.readings;
+      }
+    }
+    this.updateElement('#gen__total', n > 0 ? this.formatGeneric(sum / n) : '—');
+    this.updateElement('#genperc__total', '');
+  }
+
+  /** Mean of the readings of a column (devices when fed, else total / count of the summary). */
+  private instantStats(key: string): { mean: number | null; count: number; readings: number } {
+    const devices = this.genericDevices[key];
+    if (devices) {
+      const vals = devices.map(infoDeviceValue).filter((v): v is number => v !== null);
+      const mean = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+      return { mean, count: devices.length, readings: vals.length };
+    }
+    const s = this.genericSummary?.[key];
+    const count = Number(s?.count) || 0;
+    const total = Number(s?.total) || 0;
+    return { mean: count > 0 ? total / count : null, count, readings: count };
+  }
+
+  private countLabel(n: number): string {
+    const [one, many] = this.params.deviceNoun || ['dispositivo', 'dispositivos'];
+    return `${n} ${n === 1 ? one : many}`;
+  }
+
+  private cardOf(key: string): HTMLElement | null {
+    return this.root.querySelector(`.tis-card[data-category="${key}"]`);
+  }
+
+  /** The residual only holds while every group is active (RFC-0196). */
+  private renderResidualNote(result: InfoBreakdownResult): void {
+    const card = this.cardOf(INFO_RESIDUAL_KEY);
+    if (!card) return;
+    card.querySelector('.tis-residual-note')?.remove();
+    if (result.residualValid) return;
+    const note = document.createElement('span');
+    note.className = 'tis-residual-note';
+    note.title = 'O residual só é válido quando todos os grupos estão ativos';
+    note.textContent = ' ⚠';
+    card.querySelector('.tis-card-title')?.appendChild(note);
+  }
+
+  /** ±tolerance check: the parts may not exceed the reference (v-5.2.0 validation / RFC-0196 error). */
+  private renderValidation(result: InfoBreakdownResult): void {
+    const rule = this.boundBreakdown;
+    if (!rule) return;
+    const card = this.cardOf(rule.referenceKey);
+    if (!card) return;
+    const over = result.validation === 'over';
+    card.classList.toggle('tis-card--error', over);
+    card.querySelector('.tis-error-icon')?.remove();
+    if (!over) return;
+    const refLabel = this.columnLabel(rule.referenceKey);
+    const message =
+      `Total dos grupos (${this.formatGeneric(result.partsTotal)}) é maior que ${refLabel} ` +
+      `(${this.formatGeneric(result.referenceTotal || 0)}) em mais de ${formatPercentage(rule.tolerance * 100)}. ` +
+      'Verifique a classificação e a configuração dos medidores.';
+    const icon = document.createElement('span');
+    icon.className = 'tis-error-icon';
+    icon.textContent = '⚠';
+    icon.setAttribute('data-message', message);
+    if (!this.params.deviceTooltips) icon.title = message;
+    card.querySelector('.tis-card-title')?.appendChild(icon);
+  }
+
+  // =========================================================================
+  // Agnostic mode — group filter, tooltips, drag, banner (v-5.2.0 TELEMETRY_INFO)
+  // =========================================================================
+
+  getGroupFilter(): InfoGroupFilter {
+    const out: InfoGroupFilter = {};
+    for (const c of this.params.columns || []) out[c.key] = this.groupFilter[c.key] !== false;
+    return out;
+  }
+
+  setGroupFilter(groupFilter: InfoGroupFilter | null, announce = true): void {
+    this.groupFilter = { ...(groupFilter || {}) };
+    this.updateGenericUI();
+    this.refreshChart();
+    if (announce) this.announceGroupFilter();
+  }
+
+  getBreakdown(): InfoBreakdownResult | null {
+    return this.breakdownResult;
+  }
+
+  private announceGroupFilter(): void {
+    const groupFilter = this.getGroupFilter();
+    window.dispatchEvent(
+      new CustomEvent('myio:group-filter-changed', { detail: { domain: this.domain, groupFilter } })
+    );
+    this.params.onGroupFilterChange?.(groupFilter, this.domain);
+  }
+
+  setAlarmFilterMode(mode: InfoAlarmFilterMode | null | undefined): void {
+    const banner = this.root.querySelector('#tisAlarmFilterBanner');
+    if (!banner) return;
+    const active = !!mode && mode !== 'ativado';
+    banner.classList.toggle('tis-hidden', !active);
+    if (!active) return;
+    this.updateElement(
+      '#tisAlarmFilterBannerText',
+      mode === 'apenas_ativados'
+        ? 'Filtro ativo: apenas dispositivos com alarmes'
+        : 'Filtro ativo: apenas dispositivos sem alarmes'
+    );
+  }
+
+  private get tooltipImpl(): InfoTooltipLike {
+    return this.params.infoTooltip || (InfoTooltip as unknown as InfoTooltipLike);
+  }
+
+  private devicesOf(key: string): InfoColumnDevice[] {
+    if (key === TOTAL_KEY) {
+      const ref = this.boundBreakdown?.referenceKey;
+      return (this.params.columns || [])
+        .filter((c) => c.key !== ref && this.groupFilter[c.key] !== false)
+        .flatMap((c) => this.genericDevices[c.key] || []);
+    }
+    return this.genericDevices[key] || [];
+  }
+
+  private entryOf(key: string): InfoBreakdownEntry | undefined {
+    return this.breakdownResult?.entries.find((e) => e.key === key);
+  }
+
+  /** InfoTooltip options for the (i) of one card. */
+  private buildTooltip(key: string): { icon: string; title: string; content: string } {
+    const devices = key === INFO_RESIDUAL_KEY ? [] : this.devicesOf(key);
+    const footer = devices.length ? buildInfoExportFooter(this.uid, key) : '';
+    const fmt = (v: number) => this.formatGeneric(v);
+    const rule = this.boundBreakdown;
+
+    if (this.isInstant) {
+      const stats =
+        key === TOTAL_KEY
+          ? (() => {
+              const vals = devices.map(infoDeviceValue).filter((v): v is number => v !== null);
+              return { mean: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, count: devices.length };
+            })()
+          : this.instantStats(key);
+      return {
+        icon: key === TOTAL_KEY ? '📊' : '📦',
+        title: key === TOTAL_KEY ? this.totalCardTitle() : this.columnLabel(key),
+        content: buildInfoGroupTooltipContent({
+          rows: [
+            ['Média', stats.mean === null ? '—' : fmt(stats.mean)],
+            ['Dispositivos', String(stats.count)],
+          ],
+          devices,
+          formatValue: fmt,
+          footer,
+        }),
+      };
+    }
+
+    if (key === TOTAL_KEY) {
+      const r = this.breakdownResult;
+      return {
+        icon: '📊',
+        title: this.totalCardTitle(),
+        content: buildInfoGroupTooltipContent({
+          rows: [
+            ['Total', fmt(r?.activeTotal || 0)],
+            ['Dispositivos', String(devices.length)],
+          ],
+          devices,
+          formatValue: fmt,
+          notice: rule
+            ? `Soma dos grupos ativos${rule.residual && r?.residualValid ? ` + ${rule.residual.label}` : ''}. Em condições normais é igual a ${this.columnLabel(rule.referenceKey)}.`
+            : 'Soma de todas as colunas ativas.',
+          footer,
+        }),
+      };
+    }
+
+    const e = this.entryOf(key);
+    if (key === INFO_RESIDUAL_KEY) {
+      return {
+        icon: rule?.residual?.icon || '❓',
+        title: rule?.residual?.label || '',
+        content: buildInfoGroupTooltipContent({
+          rows: [
+            ['Total', fmt(e?.total || 0)],
+            ['Participação', e?.perc == null ? '—' : formatPercentage(e.perc)],
+          ],
+          formatValue: fmt,
+          notice: `Residual calculado: ${this.residualFormula()}. Sem dispositivos próprios.`,
+        }),
+      };
+    }
+    const rows: Array<[string, string]> = [['Total', fmt(e?.total || 0)]];
+    if (e?.perc != null) rows.push(['Participação', formatPercentage(e.perc)]);
+    rows.push(['Dispositivos', String(devices.length)]);
+    return {
+      icon: e?.role === 'reference' ? '📥' : '📦',
+      title: this.columnLabel(key),
+      content: buildInfoGroupTooltipContent({
+        rows,
+        devices,
+        formatValue: fmt,
+        notice: e?.role === 'reference' ? 'Referência de 100% do consumo.' : undefined,
+        footer,
+      }),
+    };
+  }
+
+  /** Export of one card's device list through the grid exporters (CSV / XLS / PDF). */
+  exportGroup(format: InfoExportFormat, key: string): boolean {
+    const devices = this.devicesOf(key);
+    if (!devices.length) return false;
+    const defaults: Record<InfoExportFormat, InfoExporter> = {
+      csv: (rows, ...rest) => exportGridCsv(rows as unknown as TelemetryDevice[], ...rest),
+      xls: (rows, ...rest) => exportGridXls(rows as unknown as TelemetryDevice[], ...rest),
+      pdf: (rows, ...rest) => exportGridPdf(rows as unknown as TelemetryDevice[], ...rest),
+    };
+    const run = this.params.exporters?.[format] || defaults[format];
+    const label = key === TOTAL_KEY ? this.totalCardTitle() : this.columnLabel(key);
+    try {
+      run(
+        toInfoExportRows(devices, !this.isInstant),
+        label,
+        this.unit,
+        this.params.getExportPeriod?.() || null,
+        this.params.getCustomerName?.() || null
+      );
+      return true;
+    } catch (err) {
+      console.error('[TelemetryInfoShoppingView] export failed:', err);
+      return false;
+    }
+  }
+
+  /** Drag payload of a column card + registration of its devices in the selection store. */
+  private startGroupDrag(e: DragEvent, card: HTMLElement): void {
+    const group = card.dataset.group || '';
+    const devices = (this.genericDevices[group] || []).filter((d) => d.id || d.entityId);
+    if (!group || !devices.length) {
+      e.preventDefault(); // nothing to carry
+      return;
+    }
+    const win = window as unknown as {
+      MyIOLibrary?: { MyIOSelectionStore?: { registerEntity?: (x: Record<string, unknown>) => void } };
+      MyIOSelectionStore?: { registerEntity?: (x: Record<string, unknown>) => void };
+    };
+    const store = this.params.selectionStore ?? win.MyIOLibrary?.MyIOSelectionStore ?? win.MyIOSelectionStore;
+    const deviceIds: string[] = [];
+    for (const d of devices) {
+      const id = String(d.id || d.entityId);
+      deviceIds.push(id);
+      try {
+        const label = infoDeviceLabel(d);
+        store?.registerEntity?.({
+          id,
+          name: label,
+          label,
+          value: infoDeviceValue(d) || 0,
+          unit: this.unit,
+          domain: this.domain,
+          ingestionId: d.ingestionId || id,
+          group,
+        });
+      } catch {
+        /* the dock can still show the chip */
+      }
+    }
+    const payload: InfoGroupDragPayload = {
+      type: 'myio-group',
+      group,
+      label: this.columnLabel(group),
+      domain: this.domain,
+      deviceIds,
+    };
+    try {
+      e.dataTransfer?.setData(INFO_GROUP_DRAG_MIME, JSON.stringify(payload));
+      e.dataTransfer?.setData('text/plain', `myio-group:${group}:${deviceIds.join(',')}`);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+    } catch {
+      /* some browsers reject non-text MIME types */
+    }
+    card.classList.add('tis-card--dragging');
+  }
+
+  private bindGenericEvents(): void {
+    if (!this.isGeneric) return;
+    const on = (
+      target: HTMLElement | Document | Window,
+      type: string,
+      handler: (e: Event) => void,
+      capture = false
+    ) => {
+      target.addEventListener(type, handler as EventListener, capture);
+      this.cleanups.push(() => target.removeEventListener(type, handler as EventListener, capture));
+    };
+
+    if (this.params.enableGroupFilter) {
+      on(this.root, 'click', (e) => {
+        const target = e.target as HTMLElement;
+        if (target.closest?.('.tis-tooltip, .tis-error-icon, .tis-residual-note')) return;
+        const card = target.closest?.('.tis-card[data-group]') as HTMLElement | null;
+        const group = card?.dataset.group;
+        if (!group) return;
+        this.setGroupFilter({ ...this.groupFilter, [group]: this.groupFilter[group] === false });
+      });
+    }
+
+    if (this.params.enableGroupDrag) {
+      on(this.root, 'dragstart', (e) => {
+        const card = (e.target as HTMLElement).closest?.('.tis-card[data-group]') as HTMLElement | null;
+        if (card) this.startGroupDrag(e as DragEvent, card);
+      });
+      on(this.root, 'dragend', (e) => {
+        (e.target as HTMLElement).closest?.('.tis-card')?.classList.remove('tis-card--dragging');
+      });
+    }
+
+    if (this.params.deviceTooltips) {
+      injectInfoTooltipPartsCss();
+      on(this.root, 'mouseover', (e) => {
+        const target = e.target as HTMLElement;
+        const tip = target.closest?.('.tis-tooltip-trigger') as HTMLElement | null;
+        if (tip?.dataset.tip) {
+          this.tooltipImpl.show(tip, this.buildTooltip(tip.dataset.tip));
+          return;
+        }
+        const err = target.closest?.('.tis-error-icon') as HTMLElement | null;
+        if (err) {
+          this.tooltipImpl.show(err, {
+            icon: '⚠️',
+            title: 'Inconsistência de Dados',
+            content: buildInfoGroupTooltipContent({
+              rows: [],
+              formatValue: (v) => this.formatGeneric(v),
+              notice: err.getAttribute('data-message') || '',
+            }),
+          });
+        }
+      });
+      on(this.root, 'mouseout', (e) => {
+        if ((e.target as HTMLElement).closest?.('.tis-tooltip-trigger, .tis-error-icon')) {
+          this.tooltipImpl.startDelayedHide();
+        }
+      });
+      // The tooltip lives in <body> (and may be pinned as a clone): delegated, capture phase so
+      // the click runs before the tooltip's own dismiss listeners.
+      on(
+        document,
+        'click',
+        (e) => {
+          const target = e.target as HTMLElement;
+          const expand = target.closest?.('.tis-tt-expand') as HTMLElement | null;
+          if (expand) {
+            const list = expand.closest('.tis-tt-devices-section')?.querySelector('.tis-tt-devices') as HTMLElement | null;
+            if (!list) return;
+            // One toggle per click, whichever panel's listener sees it first.
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            const open = list.style.display === 'none';
+            list.style.display = open ? '' : 'none';
+            expand.textContent = open ? '−' : '+';
+            expand.setAttribute('aria-expanded', String(open));
+            return;
+          }
+          const btn = target.closest?.('.tis-tt-export') as HTMLElement | null;
+          if (!btn || btn.getAttribute('data-tis-owner') !== this.uid) return;
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          this.exportGroup(btn.getAttribute('data-format') as InfoExportFormat, btn.getAttribute('data-group') || '');
+        },
+        true
+      );
+    }
+
+    if (this.params.alarmFilterBanner) {
+      const onAlarmFilter = (e: Event) => this.setAlarmFilterMode((e as CustomEvent).detail?.mode);
+      on(window, 'myio:global-alarm-filter', onAlarmFilter);
+      on(window, 'myio:telemetry-alarm-filter-changed', onAlarmFilter);
+    }
   }
 
   private updateEnergyUI(): void {
@@ -907,6 +1434,15 @@ export class TelemetryInfoShoppingView {
   clearData(): void {
     this.energyState = null;
     this.waterState = null;
+
+    if (this.isGeneric) {
+      // Agnostic mode: zero through the same path as real data (own unit, shares, validation).
+      this.genericSummary = {};
+      this.genericDevices = {};
+      this.updateGenericUI();
+      this.refreshChart();
+      return;
+    }
 
     // Reset all values to zero
     this.root.querySelectorAll('.tis-stat-value').forEach((el) => {
@@ -1004,6 +1540,7 @@ export class TelemetryInfoShoppingView {
 
   destroy(): void {
     this.log('destroy');
+    for (const off of this.cleanups.splice(0)) off();
     this.mainChart?.destroy();
     this.modalChart?.destroy();
     this.closeModal();

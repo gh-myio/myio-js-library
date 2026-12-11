@@ -24,6 +24,13 @@ export const Water: WaterType = {
   summaryEvent: 'myio:water-summary-ready',
   measureKind: 'accumulated',
   measureLabel: 'Consumo',
+  // The entry meter measures the whole; the rest is "pontos não mapeados" (v-5.2.0).
+  breakdown: {
+    referenceProfiles: ['HIDROMETRO_ENTRADA'],
+    residualLabel: 'Não Mapeado',
+    residualIcon: '❓',
+    tolerance: 0.02,
+  },
   deviceKinds: {
     default: 'meter',
     rules: [

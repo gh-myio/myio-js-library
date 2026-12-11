@@ -26,6 +26,7 @@ import { createShoppingAlarmsView } from '../../../src/components/shopping-alarm
 import { isFeatureVisible, fetchUserFeatureVisibility } from '../../../src/utils/featureVisibility';
 import { MENU_THEME_STORAGE_KEY, readStoredMenuThemeMode } from '../../../src/components/menu-shopping/theme';
 import { resolveTicketsGate } from '../../../src/components/header-shopping/ticketsGate';
+import { resolveInfoBreakdown } from '../../../src/components/telemetry-info-shopping/breakdown';
 
 export const CONTROLLER_PATH = 'src/thingsboard/main-dashboard-shopping/v-5.4.0/controller.js';
 export const CONTROLLER_SRC = readFileSync(resolve(process.cwd(), CONTROLLER_PATH), 'utf8');
@@ -204,6 +205,7 @@ export function loadController(options: HarnessOptions = {}): Harness {
     MENU_THEME_STORAGE_KEY,
     readStoredMenuThemeMode,
     resolveTicketsGate,
+    resolveInfoBreakdown,
     AlarmService: instances.alarmService,
     createAlarmsNotificationsPanelComponent: vi.fn((params: any) => {
       const element = document.createElement('div');
@@ -263,7 +265,7 @@ export function loadController(options: HarnessOptions = {}): Harness {
       return track('grid', inst, params);
     }),
     createTelemetryInfoShoppingComponent: vi.fn((params: any) => {
-      const inst = { params, setColumnsData: vi.fn(), destroy: vi.fn() };
+      const inst = { params, setColumnsData: vi.fn(), setAlarmFilterMode: vi.fn(), destroy: vi.fn() };
       instances.infos.set(params.domain, inst);
       return track('info', inst, params);
     }),

@@ -2102,6 +2102,28 @@ export type {
 
 export { createTelemetryInfoShoppingComponent } from './components/telemetry-info-shopping';
 
+// v-5.2.0 TELEMETRY_INFO parity for the agnostic info panel (reference / parts breakdown,
+// group drag payload) — S9 of docs/plans/v540-widget-migration-plan.md
+export {
+  resolveInfoBreakdown,
+  computeInfoBreakdown,
+  INFO_RESIDUAL_KEY,
+  INFO_DEFAULT_TOLERANCE,
+  INFO_GROUP_DRAG_MIME,
+} from './components/telemetry-info-shopping';
+export type {
+  InfoBreakdown,
+  InfoBreakdownColumn,
+  InfoBreakdownEntry,
+  InfoBreakdownResult,
+  InfoGroupFilter,
+  InfoColumnDevice,
+  InfoGroupDragPayload,
+  GenericColumn as TelemetryInfoGenericColumn,
+  GenericColumnSummary as TelemetryInfoGenericColumnSummary,
+  GenericColumnDevices as TelemetryInfoGenericColumnDevices,
+} from './components/telemetry-info-shopping';
+
 export type {
   TelemetryInfoShoppingParams,
   TelemetryInfoShoppingInstance,
