@@ -19,4 +19,6 @@ export const Temperature: TemperatureType = {
   order: 3,
   valueField: 'temperature',
   summaryEvent: 'myio:temperature-data-ready',
+  // Instantaneous reading: no per-customer totals endpoint — latest point per device.
+  valueSource: 'device-latest',
 };

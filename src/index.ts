@@ -1648,6 +1648,10 @@ export type {
 
 // RFC-0199: GCDR Auth Context
 export { MyIOAuthContext, initMyIOAuthContext, PERM } from './components/gcdr-auth';
+// RFC-0199: dashboard bootstrap (TB user lookup + admin bypass + GCDR init), ported from the
+// Shopping v-5.2.0 MAIN_VIEW widget; used by the v-5.4.0 controller.
+export { bootstrapMyIOAuthContext } from './components/gcdr-auth';
+export type { BootstrapAuthContextConfig, BootstrapAuthLogger } from './components/gcdr-auth';
 export type { AuthConfig, AuthContextSnapshot, Permission } from './components/gcdr-auth';
 
 export type {
@@ -1875,6 +1879,20 @@ export type {
 // RFC-0139: HeaderShopping Component (Shopping Dashboard toolbar)
 export { createHeaderShoppingComponent } from './components/header-shopping';
 export { HeaderShoppingView, injectHeaderShoppingStyles } from './components/header-shopping';
+// RFC-0214: hover panels for the header notification buttons (moved out of the v-5.4.0 controller)
+export {
+  attachHeaderShoppingNotifTooltips,
+  buildHeaderAlarmSummaryHtml,
+  buildHeaderTicketSummaryHtml,
+  HEADER_NOTIF_TOOLTIP_ID,
+} from './components/header-shopping';
+export type {
+  HeaderShoppingNotifTooltipsParams,
+  HeaderShoppingNotifTooltipsInstance,
+  HeaderNotifTicket,
+  HeaderAlarmTooltipLike,
+  HeaderAnnotationsPanelLike,
+} from './components/header-shopping';
 
 export type {
   HeaderShoppingDomainType,
@@ -1939,6 +1957,36 @@ export {
 } from './components/telemetry-grid-shopping';
 
 // RFC-0148: TelemetryInfoShopping Component (Shopping Dashboard info panel)
+// Shopping dashboard (v-5.4.0) — tree-driven data engine: GCDR device → item, classification
+// through the RFC-0047 tree, summaries, STATE.itemsBase / gcdrDeviceNameMap, value enrichment.
+export {
+  gcdrDeviceToMeta,
+  classifyGcdrDevices,
+  toTelemetryDevice,
+  summarizeDomainDevices,
+  summarizeColumns,
+  domainDevices,
+  buildItemsBase,
+  buildGcdrDeviceNameMap,
+  createTotalsValueResolver,
+  createLatestReadingResolver,
+  fetchDomainTotalsResolver,
+  fetchLatestReadingResolver,
+  applyResolvedValues,
+  defaultMonthPeriod,
+} from './components/shopping-dashboard';
+export type {
+  GcdrDeviceRecord,
+  ShoppingDeviceMeta,
+  ClassifiedDevices,
+  DomainDeviceSummary,
+  DomainValueSource,
+  ValuePeriod,
+  ValueResolver,
+  FetchDomainTotalsParams,
+  FetchLatestReadingParams,
+} from './components/shopping-dashboard';
+
 export { createTelemetryInfoShoppingComponent } from './components/telemetry-info-shopping';
 
 export type {
@@ -2708,6 +2756,22 @@ export { DEFAULT_INTEGRATION_TABS } from './components/premium-modals/integratio
 
 // RFC-0175: Alarm Service (Alarms Backend integration — MTBF, MTTR, Availability)
 export { AlarmService } from './services/alarm';
+// RFC-0183: AlarmServiceOrchestrator — device-keyed alarm maps + offline rule + new/closed diff
+// (ported from the Shopping v-5.2.0 MAIN_VIEW widget; used by the v-5.4.0 controller).
+export {
+  createAlarmServiceOrchestrator,
+  isOfflineAlarm,
+  selectVisibleAlarms,
+  countVisibleAlarms,
+  filterAlarmsToDevices,
+  diffAlarms,
+} from './services/alarm';
+export type {
+  RawCustomerAlarm,
+  AlarmServiceOrchestratorOptions,
+  AlarmServiceOrchestratorInstance,
+  AlarmDiff,
+} from './services/alarm';
 export type {
   AvailabilityResponse,
   AvailabilitySummary,

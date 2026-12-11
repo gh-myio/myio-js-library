@@ -1,0 +1,443 @@
+# v-5.4.0 Widget Migration Plan — Shopping dashboard v-5.2.0 → v-5.4.0
+
+- **Created**: 2026-12-10
+- **Branch**: `desenv` (all changes uncommitted in the working tree)
+- **Source**: `src/thingsboard/main-dashboard-shopping/v-5.2.0/WIDGET/` — 7 widgets
+  (`MAIN_VIEW`, `TELEMETRY`, `TELEMETRY_INFO`, `MENU`, `HEADER`, `FOOTER`, `ALARM`)
+- **Target**: `src/thingsboard/main-dashboard-shopping/v-5.4.0/` (single `controller.js` + `template.html`)
+- **Builds on**: RFC-0201 (umbrella sync), RFC-0209 (slim agnostic controller), RFC-0210 (settings
+  parity), RFC-0211 (menu/footer/grid/info parity), RFC-0214 (header buttons + orchestrators),
+  RFC-0215 (settings hub), RFC-0207 (classification single source), RFC-0243 (settings live update).
+  Nothing here contradicts a decision recorded in those RFCs; where this plan picks between open
+  alternatives it says so in § Open questions.
+
+> **Status column legend** — `done` (built + tested in this working tree), `partial` (some of the
+> slice landed; the remainder is listed), `not started`. This file is the truthful record of
+> progress: it is updated at the end of every slice.
+
+---
+
+## 1. Where v-5.4.0 actually is today (verified by reading the code, 2026-12-10)
+
+RFC-0201 and the project notes describe v-5.4.0 as a 1.1k-line controller missing the orchestrators.
+That is stale. The controller is now **3 512 lines** and already has:
+
+| Area | State in `v-5.4.0/controller.js` (before this plan) |
+|---|---|
+| Device source | GCDR `/devices` (paginated), **not** the TB datasource. Classified by `deviceProfile` through the RFC-0047 tree (`parseClassificationEntities` → `profileIndex`). |
+| Sections / grids | Generated from the tree: one section per domain, one `createTelemetryGridShoppingComponent` per column, one lazy `createTelemetryInfoShoppingComponent` per domain. |
+| Values | Data Apps API: `/telemetry/customers/{id}/{domain}/devices/totals` joined by `slaveId+centralId`; per-device `/temperature` for one hard-coded domain code (`TEMPERATURE_DOMAIN_CODES = ['temperature']`). |
+| Menu | `createMenuShoppingComponent`, tabs from the tree, shopping name, settings hub (RFC-0215, 8 options; 3 SuperAdmin modals are ~1 150 lines **inline** in the controller). |
+| Header | `createHeaderShoppingComponent` with 🔔/🎫/✏️ buttons + badges (RFC-0214). Hover tooltips are ~130 lines **inline** in the controller. |
+| Orchestrators | `AlarmServiceOrchestrator` built **inline** (reduced shape), `AnnotationServiceOrchestrator` and `TicketServiceOrchestrator` via the lib. |
+| Footer | `createFooterComponent` + ingestion token for the comparison modal (RFC-0211). |
+| Alarm view | `template.html` declares `alarm_content` / `#alarmContentContainer`; **nothing mounts in it**. |
+| Missing globals | `MyIOAuthContext`, `STATE.itemsBase`, `MyIOOrchestrator.gcdrDeviceNameMap`, `MyIOOrchestrator.filterAlarmsToOrchestratedDevices`. |
+
+So the remaining work is (a) closing real functional gaps, (b) moving the logic that still lives in
+the controller into library components, and (c) removing the last domain literal from the controller.
+
+## 2. Inventory — v-5.2.0 widgets
+
+Sizes are `controller.js` line counts. "Lib bridge" = symbols read through `window.MyIOUtils`
+(only MAIN_VIEW touches `window.MyIOLibrary` in v-5.2.0).
+
+### 2.1 MAIN_VIEW (13 619 lines)
+
+- **Responsibilities**: `window.MyIOUtils` bridge (`LIB_SYMBOLS`, ~95 symbols) and helpers (theme,
+  measurement formatting, deep links, feature visibility, token keep-alive); `MyIOOrchestrator`
+  (busy overlay, period, `fetchAndEnrich`, `hydrateDomain`, `emitProvide`, token manager);
+  `window.STATE` per domain with fixed groups (`populateState*`, `buildSummary*`,
+  `categorizeItemsByGroup*`); item construction (`buildMetadataMapFromCtxData`,
+  `createOrchestratorItem`); service orchestrators (alarm, annotation, ticket, work-order,
+  incident); `MyIOAuthContext`; alarm new/closed toasts + alarm day map; contract validation;
+  goals / "Metas e Tarifas" / R$ money mode (RFC-0241); RFC-0243 settings-live hub; RFC-0234 GCDR
+  classification store; ED-1354 wells; **RFC-0240 manual-device provisioner (out of scope)**.
+- **Globals written**: `MyIOUtils`, `MyIOOrchestrator`, `MyIOOrchestratorData[domain]`,
+  `MyIOOrchestratorState`, `STATE`, `CONTRACT_STATE`, `AlarmServiceOrchestrator`,
+  `AnnotationServiceOrchestrator`, `TicketServiceOrchestrator`, `WorkOrderServiceOrchestrator`,
+  `IncidentServiceOrchestrator`, `MyIOAuthContext`, plus internal `__myio*` flags.
+- **Events dispatched (main ones)**: `myio:dashboard-state`, `myio:theme-changed`,
+  `myio:update-date`, `myio:telemetry:provide-data`, `myio:telemetry:clear`, `myio:state:ready`,
+  `myio:domain:fetch-complete`, `myio:energy-summary-ready`, `myio:alarms-updated`,
+  `myio:annotations-ready`, `myio:tickets-gate-changed`, `myio:orchestrated-devices-updated`,
+  `myio:user-info-ready`, `myio:feature-visibility-ready`, `myio:measurement-settings-updated`,
+  `myio:value-display-mode-updated`, `myio:money-valuation-ready`, `myio:goals-updated`,
+  `myio:tariffs-updated`, `myio:orchestrator:ready`, `myio:contract:loaded`,
+  `myio:alarm-content-activated`.
+- **Events consumed**: `myio:dashboard-state`, `myio:update-date`, `myio:telemetry:request-data`,
+  `myio:widget:register` / `ready`, `myio:device-status-filter`, `myio:annotation-clicked`,
+  `myio:internal-support-rule-changed`, `myio:tariffs-updated`, settings-changed / settings-closed.
+- **Settings**: `customerTB_ID`, `tbBaseUrl`, `dataApiHost`, `homologMode`, `alarmsApiBaseUrl`,
+  `gcdrApiBaseUrl`, `debugMode`, `domainsEnabled`, `excludeDevicesAtCountSubtotalCAG`,
+  `shortDelayMinsToBypassOfflineStatus`, `chartsBaseUrl`, `maxSelection`,
+  `enableTemperatureApiDataFetch`, `enableContractValidation`, `enableDeviceDataExport`,
+  `enableAnnotationsOnboarding`, `enableReportButton`, `enabledReportItems`,
+  `defaultThemeMode` / `darkMode` / `lightMode`, `goals*`, `delayTimeConnectionInMinsTo*`,
+  `freshdeskApiKey` / `Domain` / `WidgetId`.
+- **Customer SERVER_SCOPE**: `integration_setup` (ingestion + GCDR ids/keys, with legacy flat
+  fallbacks), `alarmNotificationsEnabled`, `showOfflineAlarms`, `isInternalSupportRule`,
+  `tickets_enabled`, `tickets_only_to_myio`, `customerDefaultDashboard`, `canShowDemandButtons`,
+  `includeManualStoresInLojas`, `moneyCategoryRule`, `exclude_groups_totals`,
+  `measurementDisplaySettings`, contract counts. **USER scope**: `isUserAdmin`, `isHolding`,
+  `restrict_view`.
+- **Domain hard-coding**: fixed `['energy','water','temperature']` lists in ~10 places, one
+  datasource alias per domain, per-domain builders with fixed group names, water profile branches,
+  `3F_MEDIDOR` store rule, temperature defaults.
+
+### 2.2 TELEMETRY (8 183 lines)
+
+- **Responsibilities**: device cards (`renderCardComponentV5`) with selection + drag; badges (alarm
+  with offline filtering, ticket, incident, work-order, annotation indicator); search, 4 sorts,
+  filter modal (quick filters, min/max range, stats); card actions routed by device profile
+  (energy / water-tank / temperature modals, report, settings with deep link); header export
+  (PDF/XLS/CSV); manual-device "+", telemetry import, presetup gateway; GCDR sync job (RFC-0195);
+  totals sent to TELEMETRY_INFO; money mode; busy modal; RFC-0243 card highlight.
+- **Dispatches**: `myio:widget:register` / `ready`, `myio:telemetry:update`,
+  `myio:telemetry:provide-water`, `myio:telemetry:request-data`,
+  `myio:telemetry-alarm-filter-changed`, `myio:telemetry-annotation-filter-changed`.
+- **Consumes**: `myio:telemetry:provide-data`, `myio:update-date`, `myio:dashboard-state`,
+  `myio:telemetry:clear`, `myio:alarms-updated`, `myio:tickets-ready`, `myio:incidents-updated`,
+  `myio:work-orders-ready`, `myio:offline-alarms-toggle`, `myio:global-alarm-filter`,
+  `myio:global-annotation-filter`, `myio:group-filter-changed`, measurement / money events,
+  `myio:open-device-settings`.
+- **Settings**: `labelWidget`, `DOMAIN`, `waterContext`, `manualDevicesWidget`, presetup keys.
+- **Domain hard-coding**: `labelWidget` → STATE group map, tank / thermostat profile branches,
+  quick-filter categories by profile, bathroom keywords, 15–40 °C clamp.
+
+### 2.3 TELEMETRY_INFO (5 678 lines)
+
+- **Responsibilities**: category cards + total, residual "Área Comum" / PNM, ±2 % validation, pie
+  chart + expanded modal, per-card (i) tooltips with device lists and export footer, group filter
+  (RFC-0196), drag-to-footer, alarm-filter banner, money mode, taxonomy-driven category visibility.
+- **Dispatches**: `myio:group-filter-changed`, `myio:telemetry:update` (`request_refresh`).
+- **Consumes**: `myio:telemetry:update`, `myio:telemetry:provide-data`,
+  `myio:telemetry:provide-water`, `myio:telemetry:clear`, `myio:update-date`, alarm-filter,
+  measurement and money events.
+- **Settings**: `DOMAIN`, `labelWidget`, `modalTitle`, `showDevicesList`, `waterIncludeBathrooms`,
+  `chartColors.*`, `waterChartColors.*`.
+
+### 2.4 MENU (3 631 lines)
+
+- **Responsibilities**: tabs from `settings.links`, navigation (TB states or `[data-content-state]`
+  fallback), hash deep links (ED-1400), `restrict_view` (RFC-0233), collapse + tooltips, user info
+  and logout, settings hub (RFC-0108/0215) incl. three inline SuperAdmin modals, Reports Hub
+  (RFC-0181/0239), goals modal, theme toggle, library version checker.
+- **Dispatches**: `myio:dashboard-state {tab: domain}`, `myio:menu-toggle`,
+  `myio:*-settings-updated`, `myio:contract-devices-updated`, `myio:integration-setup-updated`.
+- **Consumes**: `myio:feature-visibility-ready`, `myio:user-info-ready`, `myio:open-goals-modal`,
+  `myio:theme-changed`.
+- **Settings**: `links[] {content, stateId, enableLink}`.
+
+### 2.5 HEADER (3 276 lines)
+
+- **Responsibilities**: date-range picker, Carregar / Limpar, general report, kWh/m³ ↔ R$ switch,
+  device-status slider, 🔔 bell (rich hover panel, persisted toggles, global alarm filter),
+  🎫 tickets (tooltip, FreshWorks widget, new-ticket wizard, detail modal, gate), ✏️ annotations
+  (badge, panel, filter), `restrict_view`, RFC-0152b bootstrap fallback. No KPI cards.
+- **Dispatches**: `myio:update-date`, `myio:alarm-filter-change`, `myio:global-alarm-filter`,
+  `myio:global-annotation-filter`, `myio:offline-alarms-toggle`,
+  `myio:internal-support-rule-changed`, `myio:device-status-filter`, `myio:telemetry:clear`.
+- **Consumes**: `myio:dashboard-state`, summary / data-ready events, `myio:alarms-updated`,
+  `myio:tickets-ready`, `myio:annotations-*`, `myio:closed-alarms-toggle`.
+- **Settings**: `labelWidget` only.
+
+### 2.6 FOOTER (1 950 lines)
+
+- **Responsibilities**: selection dock on `MyIOSelectionStore` (chips, totals / average, mixed-unit
+  and limit alerts, scroll arrows, hover zoom), group drop and single drop, measurement-aware
+  formatting, money mode, comparison modals (energy/water via `openDashboardPopupEnergy`,
+  temperature via `openTemperatureComparisonModal` with an ingestion fetcher + sensor offsets).
+- **Dispatches**: none. **Consumes**: `myio:dashboard-state`, measurement / money events, store
+  events.
+- **Note**: the widget does **not** use `createFooterComponent`; it is a hand-written dock. It also
+  carries a hard-coded credential fallback — never copied.
+
+### 2.7 ALARM (741 lines)
+
+- **Responsibilities**: thin wrapper around `createAlarmsNotificationsPanelComponent`. What the
+  widget adds is the data layer: `AlarmService` configuration, fetch (active states without date
+  filter; CLOSED within the period), enrichment of opaque `source` ids into device names, filter to
+  orchestrated devices, stats from the API summary, 7-day trend, auto-refresh, batch
+  ack / escalate / snooze / close → `AlarmServiceOrchestrator.refresh()`, alarm-rules map button.
+- **Consumes**: `myio:theme-changed`, `myio:alarm-filter-change`, `myio:alarm-content-activated`,
+  `myio:closed-alarms-toggle`, `myio:alarms-updated`, `myio:orchestrated-devices-updated`,
+  `myio:offline-alarms-toggle`.
+- **Settings**: `labelWidget`, `defaultTab`, `showCustomerName`, `refreshIntervalSeconds`,
+  `cacheIntervalSeconds`, `maxAlarmsVisible`, `enableDebugMode`.
+
+## 3. Gap table — v-5.2.0 capability vs v-5.4.0 (before this plan)
+
+| # | Capability (v-5.2.0 owner) | v-5.4.0 before | Slice |
+|---|---|---|---|
+| G1 | `AlarmServiceOrchestrator` full shape: `deviceAlarmTypes`, `getAlarmTypesForDevice`, `source` normalisation, `myio:alarms-updated` dispatch, new/closed diff (MAIN_VIEW) | Reduced inline build; **never dispatches `myio:alarms-updated`**, so nothing refreshes after `refresh()` | S1 |
+| G2 | Card alarm badges appear when alarms arrive after the cards rendered (TELEMETRY) | Badge only computed at card render time | S1 |
+| G3 | `STATE.itemsBase`, `gcdrDeviceNameMap`, `filterAlarmsToOrchestratedDevices` (MAIN_VIEW) | Absent | S2 |
+| G4 | Controller free of domain literals | `TEMPERATURE_DOMAIN_CODES = ['temperature']`; classification/summary helpers inline | S2 |
+| G5 | `MyIOAuthContext` (RFC-0199) (MAIN_VIEW) | Absent | S3 |
+| G6 | Header hover panels for bell / tickets / annotations (HEADER) | Present but inline in the controller | S4 |
+| G7 | Alarm view: panel, fetch, enrichment, batch actions, auto-refresh (ALARM) | Container exists, nothing mounted, no menu entry | S5 |
+| G8 | Footer follows the dashboard theme (FOOTER) | Controller passes `themeMode`; the component param is `theme` → ignored | S0 |
+| G9 | Footer clears selection on tab change for any domain (FOOTER) | Component has a fixed domain list | S0 |
+| G10 | Menu: Reports Hub, goals, logout, version checker, theme toggle, `restrict_view`, deep links (MENU) | Tabs, name, settings hub only | S6 |
+| G11 | Header: load enabled per domain from data, alarm-tab date filter, value-mode switch, device-status filter, ticket wizard (HEADER) | Component only loads for two fixed domain codes | S7 |
+| G12 | Grid: card entity fields per profile, quick filters / range / stats, action routing per profile, incident / work-order / annotation badges, group filter, export period (TELEMETRY) | Search, sort, checklist, export, alarm + ticket badges, generic actions | S8 |
+| G13 | Info: group filter, tooltips with device lists, drag to footer, alarm-filter banner, residual % base (TELEMETRY_INFO) | Cards + pie + modal, plain `title` tooltips | S9 |
+| G14 | Footer: measurement-aware formatting, group drop, bare-id drop, scroll arrows, temperature comparison fetcher (FOOTER) | Chips, totals, alerts, comparison via `openDashboardPopupEnergy` | S10 |
+| G15 | Three SuperAdmin modals (integration, default dashboard, client config) as reusable code (MENU) | ~1 150 lines inline in the v-5.4.0 controller | S11 |
+| G16 | Money mode R$ (RFC-0241), settings-live hub (RFC-0243), contract validation, wells (ED-1354), work orders, incidents, GCDR sync job (RFC-0195) | Absent | follow-ups (§ 7) |
+| G17 | Manual-device provisioner (RFC-0240 / RFC-0244) | Absent | **out of scope** (§ 7) |
+
+## 4. Component breakdown
+
+### 4.1 Existing components — what each absorbs
+
+| Component | Absorbs | Change |
+|---|---|---|
+| `src/components/telemetry-grid-shopping/` | TELEMETRY cards, filters, badges | S1: refresh alarm badges on `myio:alarms-updated`. S8: entity builder, quick filters, more badges. |
+| `src/components/telemetry-info-shopping/` | TELEMETRY_INFO | S9. |
+| `src/components/header-shopping/` | HEADER | S4: `attachHeaderShoppingNotifTooltips`. S7: `loadableDomains`. |
+| `src/components/menu-shopping/` | MENU chrome | S0: `myio:dashboard-state` carries the domain in `tab`. S6: reports / logout / version checker. |
+| `src/components/settings-hub/` | MENU settings hub | S11: the three custom modals move next to `openSettingsHubModal`. |
+| `src/components/footer/` | FOOTER | S0: agnostic domain handling. S10. |
+| `src/components/AlarmsNotificationsPanel/` | ALARM UI | Unchanged; wrapped by the new alarms view (S5). |
+| `src/components/gcdr-auth/` | `MyIOAuthContext` | S3: `bootstrapMyIOAuthContext`. |
+| `src/services/alarm/` | `AlarmService` (already there) | S1: gains the device-keyed orchestrator. |
+
+### 4.2 New components and their public API
+
+**`src/services/alarm/AlarmServiceOrchestrator.ts`** (S1) — port of MAIN_VIEW
+`_buildAlarmServiceOrchestrator` / `_filterAlarmsToOrchestratedDevices`, without the unrelated side
+effects that v-5.2.0 nests inside it (annotation orchestrator init, annotation-click handler).
+
+```ts
+createAlarmServiceOrchestrator(alarms: RawCustomerAlarm[], opts?: { refresh?: () => Promise<void> }): AlarmServiceOrchestratorInstance
+// instance: alarms, deviceAlarmMap, deviceAlarmTypes, getAlarmCountForDevice(id),
+//           getAlarmsForDevice(id), getAlarmTypesForDevice(id), refresh()
+isOfflineAlarm(alarm): boolean
+countVisibleAlarms(alarms, { showOffline }): number
+filterAlarmsToDevices(alarms, knownDeviceIds: { has(id): boolean; size: number }): RawCustomerAlarm[]
+diffAlarms(previous: Map<string, RawCustomerAlarm> | null, current: RawCustomerAlarm[]): { added, closed, currentMap }
+```
+
+**`src/components/shopping-dashboard/`** (S2) — the tree-driven data engine the controller has
+inline today. Pure functions; no domain literals; fetch is injected.
+
+```ts
+gcdrDeviceToMeta(device): ShoppingDeviceMeta
+classifyGcdrDevices(devices, tree): { byDomainColumn, unknown, unknownProfiles }
+toTelemetryDevice(meta): TelemetryDevice
+summarizeDomainDevices(devices): { totalDevices, totalConsumption, globalAvg }
+summarizeColumns(domainNode, classified): Record<columnKey, { total }>
+buildItemsBase(tree, classified): ShoppingDeviceMeta[]            // → window.STATE.itemsBase
+buildGcdrDeviceNameMap(items): Map<gcdrDeviceId, label>          // → MyIOOrchestrator.gcdrDeviceNameMap
+createTotalsValueResolver(rows): ValueResolver                    // slaveId+centralId, ingestionId fallback
+createLatestReadingResolver(entries): ValueResolver
+fetchDomainTotalsResolver({ dataApiHost, ingestionCustomerId, domainCode, period, token, fetchImpl })
+fetchLatestReadingResolver({ dataApiHost, devices, period, token, valuePath, fetchImpl })
+applyResolvedValues(devices, resolver): number                    // returns how many got a value
+```
+
+`DomainDescriptor` (`src/types/domain/DomainDescriptor.ts`) gains the optional engine-binding field
+`valueSource?: 'customer-totals' | 'device-latest'` (its own doc-comment already reserves that
+section for "lets a generic controller stay domain-agnostic"). The controller asks the descriptor
+instead of comparing against a domain code.
+
+**`bootstrapMyIOAuthContext`** in `src/components/gcdr-auth/` (S3) — port of MAIN_VIEW
+`_initAuthContext`: resolves the TB user (`/api/auth/user`), grants `allowAll` to `TENANT_ADMIN` /
+super admin, otherwise initialises from GCDR assignments. Never throws; on failure the context stays
+unset (callers already treat a missing context as "no permission").
+
+```ts
+bootstrapMyIOAuthContext(cfg: { gcdrApiBaseUrl, gcdrApiKey, gcdrTenantId?, gcdrCustomerId?, tbBaseUrl,
+  jwtToken, currentUserEmail?, isSuperAdmin?, fetchImpl?, init?, logger? }): Promise<MyIOAuthContext | null>
+```
+
+**`attachHeaderShoppingNotifTooltips`** in `src/components/header-shopping/` (S4).
+
+```ts
+attachHeaderShoppingNotifTooltips({ root, getAlarms, getShowOfflineAlarms, getTickets, onTicketOpen,
+  alarmTooltip?, getAnnotationsPanel? }): { destroy(): void }
+```
+
+**`src/components/shopping-alarms/`** (S5) — the ALARM widget as a component.
+
+```ts
+createShoppingAlarmsView({ container, themeMode, alarmService, createPanel, getCustomerId,
+  getPeriod?, getUserEmail?, getDeviceNameMaps?, filterAlarms?, refreshOrchestrator?,
+  openAlarmDetails?, onOpenRulesMap?, refreshIntervalSeconds?, maxAlarms?, showCustomerName?,
+  defaultTab?, logger? }): { refresh(): Promise<void>; setThemeMode(m); setClosedMode(b);
+  setDateFilter(from, to); applyAlarms(raw, summary?); getPanel(); destroy() }
+enrichAlarmSources(alarms, maps): Alarm[]
+buildAlarmStats(alarms, apiSummary?): AlarmStats
+```
+
+All new symbols are exported from `src/index.ts`.
+
+## 5. Slices
+
+Each slice ends with: `npm run build:tsup`, ESLint on the touched `.js` files (the repo's ESLint
+config only covers `.js`/`.mjs`/`.cjs`; TypeScript is checked by the tsup DTS build), the listed
+Vitest files, and a status update in § 6.
+
+### S0 — Baseline and wiring defects
+- Record baseline build / size-check / test results.
+- Controller: pass `theme` (not `themeMode`) to `createFooterComponent`.
+- `footer/FooterController`: clear the selection on any `myio:dashboard-state` whose domain differs
+  from the previous one (no fixed domain list).
+- `menu-shopping`: `myio:dashboard-state` detail carries the domain in `tab` (v-5.2.0 contract) and
+  the tab id in `tabId`.
+- **Acceptance**: footer test proves a tab change to an arbitrary domain code clears the selection;
+  menu test proves `detail.tab === domain`; controller source test proves `theme:` is passed.
+
+### S1 — Alarm service orchestrator in the library
+- New `AlarmServiceOrchestrator.ts` (API in § 4.2), exported.
+- Controller: replace the inline builder; dispatch `myio:alarms-updated {alarms, count}` after each
+  build (re-entrancy safe); badge count via `countVisibleAlarms`; new/closed diff → `MyIOToast`.
+- Grid view: re-inject alarm badges on `myio:alarms-updated`; listeners removable on `destroy()`.
+- **Acceptance**: unit tests for maps / counts / types / offline rule / device filter / diff;
+  grid test: badge appears after the event without a re-render; controller harness test: prefetch →
+  global exists with full shape and the event fires exactly once per build.
+
+### S2 — Tree-driven data engine in the library
+- New `src/components/shopping-dashboard/` (API in § 4.2) + `DomainDescriptor.valueSource`.
+- Controller: delete the inline `gcdrDeviceToMeta` / `classifyGcdrDevices` / `toTelemetryDevice` /
+  fetchers; publish `STATE.itemsBase`, `MyIOOrchestrator.gcdrDeviceNameMap`,
+  `MyIOOrchestrator.filterAlarmsToOrchestratedDevices`; dispatch
+  `myio:orchestrated-devices-updated`; remove `TEMPERATURE_DOMAIN_CODES`.
+- **Acceptance**: unit tests against `v-5.4.0/responseEntity.json`; resolver tests (composite key,
+  id fallback, envelopes); a source-level test asserting the controller contains no
+  `'energy' | 'water' | 'temperature'` string literal.
+
+### S3 — MyIOAuthContext
+- `bootstrapMyIOAuthContext` + export; controller calls it after the GCDR ids/key are known
+  (non-blocking) and sets `window.MyIOAuthContext`.
+- **Acceptance**: tests for admin bypass, non-admin path, user-lookup failure, init failure (returns
+  `null`, never throws); controller harness: global is set.
+
+### S4 — Header notification tooltips in the library
+- Move the hover-panel code from the controller into `header-shopping`; controller keeps one call.
+- **Acceptance**: jsdom tests (alarm summary honours the offline rule, ticket row click calls
+  `onTicketOpen`, loading buttons do not open, `destroy()` removes the panel); controller shrinks.
+
+### S5 — Alarm view
+- New `src/components/shopping-alarms/`; controller mounts it lazily in `#alarmContentContainer`
+  the first time the alarm tab is shown and adds the tab to the menu when alarms are configured.
+- **Acceptance**: tests with a fake `alarmService` + fake panel: active vs closed fetch params,
+  enrichment only for opaque ids, summary ignored when the device filter removed alarms, batch
+  actions call the service then refresh, timer cleared on `destroy()`.
+
+### S6 — Menu parity
+- Reports Hub entry (RFC-0181/0239, tree-driven catalog per RFC-0210 phase D), logout, library
+  version checker, theme toggle, `restrict_view` on tabs, hash deep links.
+- **Acceptance**: component tests per affordance; reports open with the active group's devices only.
+
+### S7 — Header parity
+- `loadableDomains` from the tree instead of two fixed codes; alarm tab → `myio:alarm-filter-change`;
+  device-status filter; new-ticket wizard; value-mode switch (depends on RFC-0241 follow-up).
+
+### S8 — Grid parity
+- Card entity builder (profile-driven fields), quick filters / range / stats, action routing by
+  profile, incident / work-order / annotation badges via `card-badges`, export period, group filter.
+
+### S9 — Info parity
+- Group filter (`myio:group-filter-changed`), InfoTooltip with device lists, drag to footer,
+  alarm-filter banner, residual percentage base.
+
+### S10 — Footer parity
+- Measurement-aware formatting, group drop, bare-id drop (`addEntityById`), scroll arrows,
+  temperature comparison fetcher. Money mode follows RFC-0241.
+
+### S11 — SuperAdmin modals out of the controller
+- Move `openDefaultDashboardSettings`, `openIntegrationSetupModal`, `openClientConfigModal`
+  (~1 150 lines) into `src/components/settings-hub/` with injected TB context; controller keeps the
+  hub handlers only.
+
+## 6. Status
+
+| Slice | Status | Notes |
+|---|---|---|
+| S0 | done | Footer `theme` + `selectionDomains`; menu `myio:dashboard-state` carries `tab: domain`; unused footer params removed. Tests: `s0Wiring.test.ts` (7). |
+| S1 | done | `src/services/alarm/AlarmServiceOrchestrator.ts` (orchestrator factory, offline rule, device filter, diff); controller builds the global from the lib, single `myio:alarms-updated` dispatch, toasts on new / closed alarms, reads `showOfflineAlarms` / `alarmNotificationsEnabled` / `isInternalSupportRule`; grid refreshes alarm badges and removes its window listeners on destroy. Tests: `s1AlarmOrchestrator.test.ts` (22). |
+| S2 | done | `src/components/shopping-dashboard/` (engine + values); `DomainDescriptor.valueSource`; controller publishes `STATE.itemsBase`, `MyIOOrchestrator.gcdrDeviceNameMap`, `filterAlarmsToOrchestratedDevices`, dispatches `myio:orchestrated-devices-updated`; `TEMPERATURE_DOMAIN_CODES` and the `'kWh'` fallback removed (no domain / unit literal left in the controller). Tests: `s2DataEngine.test.ts` (25). |
+| S3 | done | `bootstrapMyIOAuthContext` in `src/components/gcdr-auth/`; controller sets `window.MyIOAuthContext` after the user info resolves (non-blocking). Tests: `s3AuthContext.test.ts` (11). |
+| S4 | done | `attachHeaderShoppingNotifTooltips` in `src/components/header-shopping/notifTooltips.ts`; inline hover-tip code removed from the controller; panel destroyed in `onDestroy`. Tests: `s4HeaderNotifTooltips.test.ts` (10). |
+| S5 | not started | |
+| S6 | not started | |
+| S7 | not started | |
+| S8 | not started | |
+| S9 | not started | |
+| S10 | not started | |
+| S11 | not started | |
+
+Work stopped at the S4 / S5 boundary. Controller: 3 512 → 3 357 lines.
+
+### Verification log
+
+Run on 2026-12-10 / 11, branch `desenv`, nothing committed.
+
+| Check | Command | Result |
+|---|---|---|
+| Baseline build (before any change) | `npm run build` | exit 0 |
+| Baseline size check | `node scripts/size-check.js` | exit 1 — already red on `desenv` (index.cjs 6.54 MB, umd 7.91 MB, umd.min 6.36 MB, index.d.ts 1.37 MB against 50 / 60 / 25 / 10 KB limits) |
+| Build after S0–S4 | `npm run build` | exit 0, `verify-dts` OK |
+| Size check after S0–S4 | `node scripts/size-check.js` | exit 1, same files red; index.cjs 6.56 MB (+~20 KB), umd 7.93 MB, umd.min 6.37 MB (+~10 KB), index.d.ts 1.39 MB. Limits not touched. |
+| Lint | `npx eslint src/thingsboard/main-dashboard-shopping/v-5.4.0/controller.js` | 0 errors, 1 warning (`_e` unused, line 216). ESLint here only covers `.js`; the TypeScript is checked by the tsup DTS build. |
+| Slice tests | `npx vitest run tests/components/shopping-v540` | 5 files, 75 tests, all passed |
+| Regression | `npx vitest run --dir tests` | 171 files: 166 passed, 5 failed; 2 791 tests: 2 766 passed, 25 failed. The 5 failing files (`deviceStatus.test.js` 14, `format.test.js` 8, `deviceStatusMyTest.test.js` 1, `myio-bot/widget.access.test.ts` 1, `utils/deviceClassification.test.ts` 1) fail with the same counts in the baseline run taken before the slices; none touches code changed here. |
+
+Not verified: nothing was run against a live ThingsBoard / GCDR / Data Apps API; the controller is
+exercised through the jsdom harness (`tests/components/shopping-v540/harness.ts`) with real library
+logic and fake UI factories. The `device-latest` fetch path is unit-tested in the library but the
+harness fixture has no device in that domain, so the controller's branch into it is covered by
+reading, not by a controller-level test.
+
+## 7. Out of scope and follow-ups
+
+- **Manual-device provisioner (RFC-0240 / RFC-0244)** — deliberately excluded. The v-5.2.0
+  implementation carries hard-coded credentials in its `MANUAL_PROV_*` constants; porting needs a
+  credential design first. No value from those constants appears in any file written by this plan.
+- **Hard-coded secrets elsewhere** — `premium-modals/upsell/openUpsellModal.ts`,
+  `settings/.../DeviceProfileTab.ts` and the v-5.2.0 FOOTER credential fallback are not copied and
+  not modified here. They deserve their own clean-up ticket.
+- **Money mode R$ (RFC-0241)**, **settings-live hub (RFC-0243)**, **contract validation
+  (RFC-0107)**, **wells / pumps (ED-1354)**, **work-order and incident orchestrators**, **GCDR sync
+  job (RFC-0195)** — each is a self-contained feature with its own RFC; port after S6–S10.
+- **v-5.2.0 defects noticed while reading** (not fixed — v-5.2.0 is production and untouched):
+  TELEMETRY `onDestroy` references handlers declared inside `onInit`; TELEMETRY_INFO `onDestroy`
+  leaves several listeners attached; ALARM calls `setTheme` / `showListTab` which the panel instance
+  does not expose (live theme changes never reach the panel); MAIN_VIEW rebuilds the annotation
+  orchestrator on every alarm refresh.
+
+## 8. Risks
+
+| Risk | Mitigation |
+|---|---|
+| `onDataUpdated` fires during `onInit` awaits | Module-level listeners stay registered before any `await`; orchestrator-ready events are re-seeded after `createComponents()`. |
+| `MyIOAuthContext` deny-all while loading or on failure | Bootstrap is non-blocking; a missing context is treated as "unknown", never as an error; admin bypass does not depend on GCDR. |
+| Legacy `gcdrDeviceId` (TB devices never synced) | v-5.4.0 reads devices from GCDR, so `gcdrDeviceId` is the GCDR id by construction; alarms for devices outside the tree are filtered, not mis-attributed. |
+| `myio:alarms-updated` loops (listener rebuilds → dispatch → listener) | The controller listener only refreshes badges; building happens in one place and dispatches once. |
+| Bundle size | `scripts/size-check.js` already fails on `desenv` before this work (multi-MB bundles vs KB limits). Deltas are reported per slice; limits are not raised. |
+| Shared components used by other dashboards | Every component change is additive or behind an option; existing callers keep their behaviour (covered by the existing test suites). |
+
+## 9. Open questions (owner decision)
+
+1. **Alarms API key** — v-5.2.0 authenticates the alarms API with the customer's `gcdrApiKey`;
+   v-5.4.0 uses a widget setting `alarmsApiKey`. This plan keeps the v-5.4.0 behaviour. Confirm.
+2. **`isInternalSupportRule`** — S1 now reads the customer attribute and sends it on the alarm
+   prefetch (as v-5.2.0 does). The header toggle that flips it is still S7. Confirm that reading
+   it early is wanted.
+3. **Alarm tab in the menu** — shown whenever alarms are configured, or gated by `restrict_view`
+   as in v-5.2.0 (lands with S6)?
+4. **`size-check` limits** — the limits in `scripts/size-check.js` (50/60/25 KB) are two orders of
+   magnitude below the real bundle. Keep the script as a known-red check, or re-baseline it?
+5. **Reports catalog** — RFC-0210 phase D says the v-5.4.0 report catalog must be tree-driven and
+   must not copy the 13 fixed `enabledReportItems` keys. `createDashboardReportsHubContext` is
+   built around those keys; S6 needs a decision on the agnostic catalog shape.
+6. **`device-latest` endpoint path** — the per-device reading call now uses the domain code as the
+   path segment (`/telemetry/devices/{ingestionId}/{domainCode}`) instead of a fixed word. This is
+   identical for today's tree; confirm the Data Apps API keeps path segment = domain code.
+7. **Totals for domains without a totals endpoint** — any tree domain whose descriptor does not
+   declare `valueSource` is fetched as `customer-totals`. A new domain the Data Apps API does not
+   serve will log a warning and show no values; decide whether the tree (GCDR) should carry the
+   value source instead of the library descriptor.

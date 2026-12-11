@@ -66,6 +66,8 @@ export interface TelemetryDevice {
 
   // GCDR / connection identifiers (RFC-0180)
   gcdrDeviceId?: string;
+  /** Value still being fetched: the card shows a spinner instead of 0 (parity with v-5.2.0). */
+  dataLoading?: boolean;
   centralId?: string;
   slaveId?: string;
   floor?: string;

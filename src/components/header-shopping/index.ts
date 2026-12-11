@@ -7,6 +7,21 @@ export { createHeaderShoppingComponent } from './createHeaderShoppingComponent';
 export { HeaderShoppingView } from './HeaderShoppingView';
 export { injectHeaderShoppingStyles, HEADER_SHOPPING_STYLES } from './styles';
 
+// RFC-0214: hover panels for the 🔔 / 🎫 / ✏️ notification buttons
+export {
+  attachHeaderShoppingNotifTooltips,
+  buildAlarmSummaryHtml as buildHeaderAlarmSummaryHtml,
+  buildTicketSummaryHtml as buildHeaderTicketSummaryHtml,
+  HEADER_NOTIF_TOOLTIP_ID,
+} from './notifTooltips';
+export type {
+  HeaderShoppingNotifTooltipsParams,
+  HeaderShoppingNotifTooltipsInstance,
+  HeaderNotifTicket,
+  HeaderAlarmTooltipLike,
+  HeaderAnnotationsPanelLike,
+} from './notifTooltips';
+
 export type {
   DomainType as HeaderShoppingDomainType,
   ThemeMode as HeaderShoppingThemeMode,

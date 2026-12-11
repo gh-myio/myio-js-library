@@ -119,6 +119,9 @@ class InternalSelectionStore implements SelectionStore {
   }
 }
 
+/** Domains whose activation clears the selection when the caller does not provide its own list. */
+const DEFAULT_SELECTION_DOMAINS = ['energy', 'water', 'temperature', 'tank'];
+
 /**
  * FooterController class - handles business logic and SelectionStore integration
  */
@@ -247,7 +250,8 @@ export class FooterController {
   private handleDashboardState(e: CustomEvent): void {
     const domain = e.detail?.domain || e.detail?.tab;
 
-    if (domain && ['energy', 'water', 'temperature', 'tank'].includes(domain)) {
+    const clearOn = this.params.selectionDomains ?? DEFAULT_SELECTION_DOMAINS;
+    if (domain && clearOn.includes(domain)) {
       const count = this.getSelectionCount();
       if (count > 0) {
         this.log.log(`Clearing ${count} selections due to domain change to: ${domain}`);

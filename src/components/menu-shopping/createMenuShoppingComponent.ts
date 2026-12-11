@@ -219,9 +219,14 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
    */
   function dispatchDashboardState(domain: DomainType, tabId: string): void {
     const event = new CustomEvent('myio:dashboard-state', {
+      // `tab` carries the DOMAIN code — the contract every listener relies on (v-5.2.0 MENU
+      // dispatches `{ tab: domain }`; header-shopping and the footer read `detail.tab`). It used
+      // to carry the tab element id ("tab-<domain>"), which those listeners took for a domain.
+      // The element id stays available as `tabId`.
       detail: {
         domain,
-        tab: tabId,
+        tab: domain,
+        tabId,
         timestamp: Date.now(),
       },
       bubbles: true,

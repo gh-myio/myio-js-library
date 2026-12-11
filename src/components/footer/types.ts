@@ -346,6 +346,13 @@ export interface FooterComponentParams {
   /** Theme mode (default: 'dark') */
   theme?: FooterThemeMode;
 
+  /**
+   * Domain codes whose activation (`myio:dashboard-state`) clears the current selection.
+   * Default: the built-in list (energy / water / temperature / tank). Dashboards whose domains
+   * come from data (e.g. the GCDR classification tree) pass their own codes here.
+   */
+  selectionDomains?: string[];
+
   /** Custom color palette */
   colors?: Partial<FooterColors>;
 

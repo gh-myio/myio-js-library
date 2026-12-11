@@ -48,6 +48,13 @@ export class TelemetryGridShoppingView {
   private _ticketBadgeStylesInjected = false;
   private originalParent: HTMLElement | null = null;
   private originalNextSibling: Node | null = null;
+  // Window listeners kept as fields so destroy() can remove them (one grid per tree column —
+  // anonymous listeners would pile up on every re-creation).
+  private readonly onThemeChange = ((e: CustomEvent<{ mode: 'light' | 'dark' }>) => {
+    this.applyThemeMode(e.detail.mode);
+  }) as EventListener;
+  private readonly onTicketsReady = (): void => this._refreshTicketBadges();
+  private readonly onAlarmsUpdated = (): void => this._refreshAlarmBadges();
 
   constructor(params: TelemetryGridShoppingParams, controller: TelemetryGridShoppingController) {
     this.params = params;
@@ -228,14 +235,14 @@ export class TelemetryGridShoppingView {
 
   private bindEvents(): void {
     // Listen for global theme changes
-    window.addEventListener('myio:theme-change', ((e: CustomEvent<{ mode: 'light' | 'dark' }>) => {
-      this.applyThemeMode(e.detail.mode);
-    }) as EventListener);
+    window.addEventListener('myio:theme-change', this.onThemeChange);
 
     // RFC-0198: Re-inject ticket badges when TicketServiceOrchestrator refreshes
-    window.addEventListener('myio:tickets-ready', () => {
-      this._refreshTicketBadges();
-    });
+    window.addEventListener('myio:tickets-ready', this.onTicketsReady);
+
+    // RFC-0183: Re-inject alarm badges when AlarmServiceOrchestrator is (re)built. Alarms are
+    // prefetched asynchronously, so they usually arrive AFTER the cards rendered.
+    window.addEventListener('myio:alarms-updated', this.onAlarmsUpdated);
 
     // Search toggle
     const btnSearch = this.root.querySelector('#btnSearch');
@@ -515,6 +522,9 @@ export class TelemetryGridShoppingView {
         const wrapper = document.createElement('div');
         wrapper.className = 'card-wrapper';
         wrapper.dataset.entityId = device.entityId;
+        // Keys the badge refreshers resolve counts by (alarms: GCDR device id; tickets: identifier).
+        if (device.gcdrDeviceId) wrapper.dataset.gcdrDeviceId = device.gcdrDeviceId;
+        if (device.deviceIdentifier) wrapper.dataset.deviceIdentifier = device.deviceIdentifier;
         this.shopsListEl!.appendChild(wrapper);
 
         try {
@@ -802,8 +812,36 @@ export class TelemetryGridShoppingView {
     });
   }
 
+  /**
+   * RFC-0183: Called on myio:alarms-updated — refreshes alarm badge counts on all visible card
+   * wrappers without re-rendering the grid.
+   */
+  private _refreshAlarmBadges(): void {
+    const aso = (
+      window as unknown as { AlarmServiceOrchestrator?: {
+        getAlarmCountForDevice: (id: string) => number;
+      } }
+    ).AlarmServiceOrchestrator;
+    if (!aso) return;
+
+    const wrappers = this.root.querySelectorAll<HTMLElement>('[data-entity-id]');
+    wrappers.forEach((wrapper) => {
+      const gcdrDeviceId = wrapper.getAttribute('data-gcdr-device-id') ?? '';
+      if (!gcdrDeviceId) return;
+
+      const count = aso.getAlarmCountForDevice(gcdrDeviceId);
+      wrapper.querySelector('.myio-alarm-badge')?.remove();
+      if (count > 0) {
+        wrapper.appendChild(this._createAlarmBadge(count));
+      }
+    });
+  }
+
   destroy(): void {
     this.log('destroy');
+    window.removeEventListener('myio:theme-change', this.onThemeChange);
+    window.removeEventListener('myio:tickets-ready', this.onTicketsReady);
+    window.removeEventListener('myio:alarms-updated', this.onAlarmsUpdated);
     this.destroyCards();
     // Remove modal from body if it was moved there
     this.filterModalEl?.remove();

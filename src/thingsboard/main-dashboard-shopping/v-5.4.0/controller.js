@@ -98,9 +98,6 @@ let _dataProcessedOnce = false;
 let _currentPeriod = null;
 // RFC-0214: whether the alarm filter (show only devices with alarms) is currently active.
 let _alarmFilterActive = false;
-// Domains whose values come from the per-device temperature time-series endpoint instead of
-// the customer consumption-totals endpoint (the Data Apps totals readingType is energy|water).
-const TEMPERATURE_DOMAIN_CODES = ['temperature'];
 
 // Classification tree (domains → columns → deviceProfiles) from the GCDR entities
 // endpoint (RFC-0047). The dashboard derives EVERYTHING from this — no hard-coded domain.
@@ -114,90 +111,40 @@ const _infoInstances = new Map();
 // Info container elements, keyed by domainCode (component is created lazily on first show).
 const _infoEls = new Map();
 
-// Map a classified device (DeviceMeta) to the grid's TelemetryDevice shape.
-// The grid's own STATE self-extract uses a fixed context map that does not know the
-// agnostic tree column keys, so the controller feeds the grid directly instead.
+// ============================================================================
+// Data engine — lives in the lib (src/components/shopping-dashboard). The controller only
+// orchestrates: GCDR device → item, classification through the tree's profileIndex
+// (deviceProfile is the only authority), grid shape, summaries, value enrichment.
+// ============================================================================
 function toTelemetryDevice(item) {
-  return {
-    entityId: item.entityId || item.id || item.tbId || '',
-    ingestionId: item.ingestionId || item.id || '',
-    labelOrName: item.labelOrName || item.label || item.name || '',
-    name: item.name || item.label || '',
-    deviceIdentifier: item.deviceIdentifier || item.identifier || item.label || '',
-    deviceType: item.deviceType || '',
-    deviceProfile: item.deviceProfile || '',
-    deviceStatus: item.deviceStatus || item.connectionStatus || '',
-    connectionStatus: item.connectionStatus || '',
-    customerId: item.customerId || '',
-    centralName: item.centralName || '',
-    ownerName: item.ownerName || '',
-    val: typeof item.val === 'number' ? item.val : (typeof item.value === 'number' ? item.value : null),
-    unit: item.unit || undefined,
-    lastActivityTime: item.lastActivityTime,
-    lastConnectTime: item.lastConnectTime,
-    gcdrDeviceId: item.gcdrDeviceId || undefined,
-    centralId: item.centralId || undefined,
-    slaveId: item.slaveId || undefined,
-    identifier: item.identifier || undefined,
-    domain: item.domain || undefined,
-  };
+  return window.MyIOLibrary.toTelemetryDevice(item);
 }
-
-// ============================================================================
-// GCDR device → DeviceMeta + classification by deviceProfile (tree-driven, agnostic).
-// Devices come from the GCDR /devices endpoint (not ThingsBoard datasource rows).
-// ============================================================================
 function gcdrDeviceToMeta(dev) {
-  const raw = (dev.connectivityStatus || dev.status || '').toString().toLowerCase();
-  const deviceStatus = raw === 'online' ? 'online' : raw === 'offline' ? 'offline' : 'no_info';
-  return {
-    id: dev.metadata?.tbId || dev.id,
-    entityId: dev.metadata?.tbId || dev.id,
-    gcdrDeviceId: dev.id,
-    ingestionId: dev.ingestionId || '',
-    name: dev.name || '',
-    label: dev.label || dev.displayName || dev.name || '',
-    labelOrName: dev.label || dev.displayName || dev.name || '',
-    // deviceType em desuso (2026-07-14) — campo legado preenchido do profile; sem fallback profile←type
-    deviceType: dev.deviceProfile || '',
-    deviceProfile: dev.deviceProfile || '',
-    identifier: dev.identifier || '',
-    slaveId: dev.slaveId != null ? String(dev.slaveId) : '',
-    centralId: dev.centralId || '',
-    customerId: dev.customerId || '',
-    connectionStatus: deviceStatus,
-    deviceStatus,
-    // The device registry carries no live telemetry value; readings come later from the Data Apps API.
-    value: null,
-    val: null,
-    consumption: null,
-    domain: '',
-  };
+  return window.MyIOLibrary.gcdrDeviceToMeta(dev);
+}
+function classifyGcdrDevices(devices, tree) {
+  return window.MyIOLibrary.classifyGcdrDevices(devices, tree);
 }
 
-// Route GCDR devices into byDomainColumn using the tree's profileIndex (deviceProfile → {domain, column}).
-function classifyGcdrDevices(devices, tree) {
-  const byDomainColumn = {};
-  for (const d of tree?.domains || []) {
-    byDomainColumn[d.code] = {};
-    for (const c of d.columns) byDomainColumn[d.code][c.key] = [];
+// Publish the derived lookups v-5.2.0 MAIN_VIEW exposes, so library consumers written against
+// them (alarm view, AlarmNotificationTooltip, reports, tickets) work unchanged:
+//  - window.STATE.itemsBase                              flat list of every classified device
+//  - MyIOOrchestrator.gcdrDeviceNameMap                  gcdrDeviceId → label
+//  - MyIOOrchestrator.filterAlarmsToOrchestratedDevices  drop alarms of devices not on this dashboard
+function publishOrchestratedDevices(classified) {
+  const lib = window.MyIOLibrary;
+  const itemsBase = lib.buildItemsBase(_classificationTree, classified);
+  window.STATE.itemsBase = itemsBase;
+  const nameMap = lib.buildGcdrDeviceNameMap(itemsBase);
+  const orch = window.MyIOOrchestrator;
+  if (orch) {
+    orch.gcdrDeviceNameMap = nameMap;
+    orch.filterAlarmsToOrchestratedDevices = (alarms) =>
+      lib.filterAlarmsToDevices(alarms, window.MyIOOrchestrator?.gcdrDeviceNameMap);
   }
-  const unknown = [];
-  const unknownProfiles = {}; // deviceProfile (uppercased) → count, for diagnostics
-  const pidx = tree?.profileIndex || {};
-  for (const dev of devices || []) {
-    const meta = gcdrDeviceToMeta(dev);
-    const key = String(meta.deviceProfile || '').trim().toUpperCase();
-    const loc = pidx[key];
-    if (loc && byDomainColumn[loc.domain]) {
-      (byDomainColumn[loc.domain][loc.column] ||= []).push(meta);
-    } else {
-      unknown.push(meta);
-      const pk = key || '(vazio)';
-      unknownProfiles[pk] = (unknownProfiles[pk] || 0) + 1;
-    }
-  }
-  return { byDomainColumn, unknown, unknownProfiles };
+  window.dispatchEvent(
+    new CustomEvent('myio:orchestrated-devices-updated', { detail: { count: nameMap.size } })
+  );
 }
 
 // ============================================================================
@@ -477,6 +424,10 @@ function openDeviceProfileSettings() {
 // self.ctx.currentUser; customerName via resolveShoppingName(); TB fetches
 // prefixed with tbBaseUrl/THINGSBOARD_URL (never page origin); escHtml reuses
 // _escapeHtmlHdr; ModalHeader read from window.MyIOLibrary. ─────────────────
+
+function _escapeHtmlHdr(s) {
+  return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
 
 // Shared context for the custom (TB-attribute-backed) modals.
 function _customModalCtx() {
@@ -1828,6 +1779,7 @@ function processDataAndDispatchEvents() {
   // Store global state + dispatch one summary per domain — structure from the GCDR tree.
   window.STATE = window.STATE || {};
   window.STATE.classified = classified;
+  publishOrchestratedDevices(classified);
 
   for (const d of _classificationTree?.domains || []) {
     const code = d.code;
@@ -1865,12 +1817,7 @@ function processDataAndDispatchEvents() {
  * once real consumption values arrive.
  */
 function dispatchDomainSummary(code, allDevices) {
-  const numeric = allDevices.map((x) => Number(x.value || 0));
-  const total = numeric.reduce((s, n) => s + n, 0);
-  const positives = numeric.filter((n) => n > 0);
-  const globalAvg = positives.length
-    ? positives.reduce((a, b) => a + b, 0) / positives.length
-    : null;
+  const { totalDevices, totalConsumption, globalAvg } = window.MyIOLibrary.summarizeDomainDevices(allDevices);
 
   const desc = DOMAIN[code] || {};
   const evt = desc.summaryEvent || `myio:${code}-summary-ready`;
@@ -1878,8 +1825,8 @@ function dispatchDomainSummary(code, allDevices) {
     new CustomEvent(evt, {
       detail: {
         domain: code,
-        totalDevices: allDevices.length,
-        totalConsumption: total,
+        totalDevices,
+        totalConsumption,
         globalAvg,
         byStatus: window.MyIOLibrary.buildByStatusFromDevices(allDevices),
       },
@@ -1897,10 +1844,8 @@ function updateTelemetryInfoComponents(classified) {
 function updateOneInfo(d, classified) {
   const inst = _infoInstances.get(d.code);
   if (!inst) return;
-  const sumOf = (arr) => arr.reduce((s, x) => s + Number(x.value || x.consumption || 0), 0);
-  // Generic per-column summary { [columnKey]: { total } } — keyed by the tree's columns.
-  const summary = {};
-  for (const c of d.columns) summary[c.key] = { total: sumOf(classified?.[d.code]?.[c.key] || []) };
+  // Generic per-column summary { [columnKey]: { total, count } } — keyed by the tree's columns.
+  const summary = window.MyIOLibrary.summarizeColumns(d, classified);
   // RFC-0214/agnostic: prefer setColumnsData (renders one card per tree column). Fall back to the
   // domain-specific setter (set<Code>Data) / setData / update for non-agnostic info components.
   const cap = d.code.charAt(0).toUpperCase() + d.code.slice(1);
@@ -1931,7 +1876,7 @@ function ensureInfoInstance(code) {
       // RFC-0214/agnostic: render one card per GCDR tree column (label + unit from the tree/DomainMap)
       // instead of the fixed energy/water categories — so the panel reflects any customer taxonomy.
       columns: (d?.columns || []).map((c) => ({ key: c.key, label: c.label })),
-      unit: DOMAIN[code]?.unit || 'kWh',
+      unit: DOMAIN[code]?.unit || '',
     })
   );
   if (d) updateOneInfo(d, window.STATE?.classified || {});
@@ -1942,16 +1887,14 @@ function ensureInfoInstance(code) {
 // ----------------------------------------------------------------------------
 // The GCDR /devices registry carries NO telemetry value (gcdrDeviceToMeta sets value:null).
 // Real consumption is fetched separately from the Data Apps API and joined by ingestionId:
-//   - energy/water  → GET /telemetry/customers/{custId}/{domain}/devices/totals  (one call/domain)
-//   - temperature   → GET /telemetry/devices/{ingestionId}/temperature           (per device, latest)
+//   - valueSource 'customer-totals' (default) → GET /telemetry/customers/{custId}/{domain}/devices/totals  (one call/domain)
+//   - valueSource 'device-latest'             → GET /telemetry/devices/{ingestionId}/{domain}              (per device, latest)
 // Mirrors the v-5.2.0 fetchEnergyDayConsumption / fetchGoalsTemperature behavior.
 // ============================================================================
 
 /** Current-month period (1st 00:00 → now), parity with the v-5.2.0 default. */
 function defaultMonthPeriod() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-  return { startISO: start.toISOString(), endISO: now.toISOString() };
+  return window.MyIOLibrary.defaultMonthPeriod();
 }
 
 /** Get a fresh ingestion bearer token (shares buildMyioIngestionAuth's global cache). */
@@ -1975,97 +1918,30 @@ async function getIngestionBearer() {
   }
 }
 
-// A value resolver returned by the fetchers: get(deviceMeta) → number|null, plus `size`
-// (how many rows the API returned) for logging. Hides the join strategy from enrichDomainValues.
-
-/**
- * energy/water: one call per domain → value resolver.
- * The ingestion totals response keys each device by (slaveId + gatewayId); the GCDR device
- * carries the same pair as (slaveId + centralId). That composite is the authoritative join —
- * the bare ingestion `id` is only a fallback. Response envelope is `{ data: [...] }`.
- */
-async function fetchDomainTotals(domainCode, period, token) {
+// Value resolvers come from the lib (fetchDomainTotalsResolver / fetchLatestReadingResolver):
+// get(deviceMeta) → number|null, plus `size` (rows the API returned). Which one a domain uses is
+// declared by its descriptor (DOMAIN[code].valueSource) — the controller never compares a
+// domain code.
+function fetchDomainValueResolver(code, domainDevices, period, token) {
+  const lib = window.MyIOLibrary;
+  if (DOMAIN[code]?.valueSource === 'device-latest') {
+    return lib.fetchLatestReadingResolver({
+      dataApiHost: DATA_API_HOST,
+      domainCode: code,
+      devices: domainDevices,
+      period,
+      token,
+    });
+  }
   // The Data Apps API keys customers by the INGESTION customer id (GCDR customer.metadata.ingestionId),
   // NOT the GCDR customer id. fetchGcdrCustomerCredentials captured it into _credentials.ingestionId.
-  const ingestionCustomerId = _credentials?.ingestionId || '';
-  if (!ingestionCustomerId) {
-    throw new Error('ingestionCustomerId ausente (customer.metadata.ingestionId não resolvido)');
-  }
-  const url = new URL(`${DATA_API_HOST}/telemetry/customers/${ingestionCustomerId}/${domainCode}/devices/totals`);
-  url.searchParams.set('startTime', period.startISO);
-  url.searchParams.set('endTime', period.endISO);
-  url.searchParams.set('deep', '1');
-  url.searchParams.set('granularity', '1d');
-  const resp = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const json = await resp.json();
-  // Envelope is `{ data: [...] }`; tolerate `{ devices: [...] }` and a bare array.
-  const rows = Array.isArray(json?.data)
-    ? json.data
-    : Array.isArray(json?.devices)
-      ? json.devices
-      : Array.isArray(json)
-        ? json
-        : [];
-  const byComposite = new Map(); // `${slaveId}::${gatewayId}` → value (authoritative)
-  const byId = new Map(); // ingestion device id → value (fallback)
-  for (const row of rows) {
-    const val = row.total_value ?? row.totalValue ?? row.total ?? null;
-    if (val == null) continue;
-    const num = Number(val);
-    const id = row.id ?? row.deviceId ?? row.ingestionId;
-    if (id != null) byId.set(String(id), num);
-    const slaveId = row.slaveId;
-    const gatewayId = row.gatewayId ?? row.gateway_id ?? row.centralId;
-    if (slaveId != null && gatewayId) byComposite.set(`${slaveId}::${gatewayId}`, num);
-  }
-  return {
-    size: rows.length,
-    get(dev) {
-      // Primary: (slaveId + centralId) ↔ (slaveId + gatewayId).
-      if (dev.slaveId != null && dev.slaveId !== '' && dev.centralId) {
-        const v = byComposite.get(`${dev.slaveId}::${dev.centralId}`);
-        if (v != null) return v;
-      }
-      // Fallback: GCDR ingestionId ↔ ingestion device id.
-      if (dev.ingestionId) {
-        const v = byId.get(String(dev.ingestionId));
-        if (v != null) return v;
-      }
-      return null;
-    },
-  };
-}
-
-/** temperature: per-device latest reading → value resolver keyed by the device's ingestionId. */
-async function fetchDomainTemperature(devices, period, token) {
-  const byId = new Map();
-  const targets = devices.filter((d) => d.ingestionId);
-  await Promise.all(
-    targets.map(async (dev) => {
-      try {
-        const url = new URL(`${DATA_API_HOST}/telemetry/devices/${dev.ingestionId}/temperature`);
-        url.searchParams.set('startTime', period.startISO);
-        url.searchParams.set('endTime', period.endISO);
-        url.searchParams.set('granularity', '1h');
-        url.searchParams.set('deep', '0');
-        const resp = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
-        if (!resp.ok) return;
-        const data = await resp.json();
-        const deviceData = Array.isArray(data?.data) ? data.data[0] : Array.isArray(data) ? data[0] : data;
-        const points = deviceData?.consumption || deviceData?.readings || [];
-        const last = points.length ? points[points.length - 1] : null;
-        const v = last?.value ?? last?.consumption ?? null;
-        if (v != null) byId.set(String(dev.ingestionId), Number(v));
-      } catch {
-        /* skip this sensor */
-      }
-    })
-  );
-  return {
-    size: byId.size,
-    get: (dev) => (dev.ingestionId ? byId.get(String(dev.ingestionId)) ?? null : null),
-  };
+  return lib.fetchDomainTotalsResolver({
+    dataApiHost: DATA_API_HOST,
+    ingestionCustomerId: _credentials?.ingestionId || '',
+    domainCode: code,
+    period,
+    token,
+  });
 }
 
 /**
@@ -2084,9 +1960,23 @@ async function enrichDomainValues(period) {
     !_currentPeriod ||
     _currentPeriod.startISO !== period.startISO ||
     _currentPeriod.endISO !== period.endISO;
+  // Paridade v-5.2.0: enquanto o valor não chega o card mostra spinner, não 0.
+  // Marcado de forma síncrona (antes do primeiro await) e limpo por domínio ao resolver/falhar.
+  const setDomainLoading = (d, loading) => {
+    const cls = window.STATE?.classified || {};
+    for (const c of d.columns) {
+      const items = cls[d.code]?.[c.key] || [];
+      if (!items.length) continue;
+      items.forEach((it) => (it.dataLoading = loading));
+      _grids.get(`${d.code}::${c.key}`)?.updateDevices?.(items.map(toTelemetryDevice));
+    }
+  };
+  _classificationTree.domains.forEach((d) => setDomainLoading(d, true));
+
   const token = await getIngestionBearer();
   if (!token) {
     LogHelper.warn('[consumption] sem token de ingestão — valores de consumo não carregados.');
+    if (!stale()) _classificationTree.domains.forEach((d) => setDomainLoading(d, false));
     return;
   }
   if (stale()) {
@@ -2103,12 +1993,11 @@ async function enrichDomainValues(period) {
 
     let resolver;
     try {
-      resolver = TEMPERATURE_DOMAIN_CODES.includes(code)
-        ? await fetchDomainTemperature(domainDevices, period, token)
-        : await fetchDomainTotals(code, period, token);
+      resolver = await fetchDomainValueResolver(code, domainDevices, period, token);
     } catch (err) {
       LogHelper.error(`[consumption] falha ao buscar valores de ${code}:`, err);
       toastError(`Falha ao carregar consumo de ${DOMAIN[code]?.name || code}.`);
+      if (!stale()) setDomainLoading(d, false);
       continue;
     }
     if (stale()) {
@@ -2117,16 +2006,8 @@ async function enrichDomainValues(period) {
     }
 
     // Join into the classified metas (resolver matches by slaveId+centralId, id fallback).
-    let applied = 0;
-    for (const dev of domainDevices) {
-      const v = resolver.get(dev);
-      if (v != null) {
-        dev.value = v;
-        dev.val = v;
-        dev.consumption = v;
-        applied++;
-      }
-    }
+    const applied = window.MyIOLibrary.applyResolvedValues(domainDevices, resolver);
+    domainDevices.forEach((it) => (it.dataLoading = false));
 
     // Re-feed grids + breakdown + KPIs with the enriched values.
     for (const c of d.columns) {
@@ -2144,6 +2025,34 @@ async function enrichDomainValues(period) {
 // ============================================================================
 // Credentials Fetching
 // ============================================================================
+// Customer SERVER_SCOPE feature flags (never secrets) forwarded to the orchestrator / customerAttrs.
+const CUSTOMER_FEATURE_ATTR_KEYS = [
+  'showOfflineAlarms',
+  'alarmNotificationsEnabled',
+  'isInternalSupportRule',
+  'tickets_enabled',
+  'tickets_only_to_myio',
+];
+
+// Publish the feature flags: booleans on MyIOOrchestrator (what the alarm wiring and the lib
+// AlarmNotificationTooltip read) and the raw values under MyIOUtils.customerAttrs (lower-cased
+// keys, the shape extractCustomerAttributes uses) — without overriding datasource-provided values.
+function applyCustomerFeatureAttrs(featureAttrs) {
+  const fa = featureAttrs || {};
+  const isTrue = (v) => v === true || String(v) === 'true';
+  const o = window.MyIOOrchestrator;
+  if (o) {
+    o.showOfflineAlarms = isTrue(fa.showOfflineAlarms);
+    o.alarmNotificationsEnabled = !(fa.alarmNotificationsEnabled === false || String(fa.alarmNotificationsEnabled) === 'false');
+    o.isInternalSupportRule = isTrue(fa.isInternalSupportRule);
+  }
+  window.MyIOUtils.customerAttrs = window.MyIOUtils.customerAttrs || {};
+  for (const [key, value] of Object.entries(fa)) {
+    const k = key.toLowerCase();
+    if (window.MyIOUtils.customerAttrs[k] === undefined) window.MyIOUtils.customerAttrs[k] = value;
+  }
+}
+
 async function fetchCredentials(customerTbId) {
   // TB stores the JWT in localStorage('jwt_token'); ctx.http.getServerCredentials() is often empty
   // in the deployed widget runtime (it was missing the fallback here — the only call site that was).
@@ -2187,7 +2096,14 @@ async function fetchCredentials(customerTbId) {
       gcdrTenantId: get('gcdrTenantId') || '',
       // RFC-0047: X-API-Key for the GCDR reads (entities/resolve, devices, customers).
       gcdrApiKey: get('gcdrApiKey') || '',
+      // Non-secret feature flags the alarm / ticket wiring reads (parity with v-5.2.0 MAIN_VIEW,
+      // which takes them from the same SERVER_SCOPE). Only keys that are present are copied.
+      featureAttrs: {},
     };
+    for (const key of CUSTOMER_FEATURE_ATTR_KEYS) {
+      const v = get(key);
+      if (v !== undefined && v !== null) creds.featureAttrs[key] = v;
+    }
     LogHelper.log(
       '[SERVER_SCOPE] resolvido:',
       'gcdrApiKey', creds.gcdrApiKey ? '✅' : '❌',
@@ -2258,7 +2174,10 @@ async function _prefetchCustomerAlarms(gcdrCustomerId, gcdrTenantId, alarmsBaseU
       toastError('[v5.4.0] alarmsApiKey não configurado. Configure em Widget Settings → alarmsApiKey.');
       return;
     }
-    const url = `${alarmsBaseUrl}/alarms?state=OPEN,ACK,ESCALATED,SNOOZED&customerId=${encodeURIComponent(gcdrCustomerId)}&limit=100`;
+    // isInternalSupportRule (customer flag): internal-MYIO support alarms stay out of
+    // customer-facing counts unless the flag is on — same query v-5.2.0 MAIN_VIEW sends.
+    const internalRule = window.MyIOOrchestrator?.isInternalSupportRule === true;
+    const url = `${alarmsBaseUrl}/alarms?state=OPEN,ACK,ESCALATED,SNOOZED&customerId=${encodeURIComponent(gcdrCustomerId)}&limit=100&isInternalSupportRule=${internalRule}`;
     const response = await fetch(url, {
       headers: {
         'X-API-Key': ALARMS_API_KEY,
@@ -2274,9 +2193,9 @@ async function _prefetchCustomerAlarms(gcdrCustomerId, gcdrTenantId, alarmsBaseU
     const alarms = Array.isArray(json.data) ? json.data : (json.items ?? json.data?.items ?? []);
     if (window.MyIOOrchestrator) window.MyIOOrchestrator.customerAlarms = alarms;
     LogHelper.log('[MAIN] RFC-0180: customerAlarms pre-fetched:', alarms.length, 'alarms');
-    // RFC-0214: build the alarm orchestrator over the fresh data + push the header badge.
+    // RFC-0214: build the alarm orchestrator over the fresh data (dispatches myio:alarms-updated,
+    // whose listener pushes the header badge).
     buildAlarmServiceOrchestrator();
-    updateAlarmBadge();
   } catch (err) {
     LogHelper.warn('[MAIN] _prefetchCustomerAlarms error:', err);
     _headerInstance?.setAlarmBadge?.(0, { loading: false, configured: false });
@@ -2289,38 +2208,68 @@ async function _prefetchCustomerAlarms(gcdrCustomerId, gcdrTenantId, alarmsBaseU
 // window.*ServiceOrchestrator globals (parity with v-5.2.0's MAIN_VIEW) and pushes badges/filter.
 // ============================================================================
 
-// --- 🔔 Alarm: window.AlarmServiceOrchestrator (built inline — no lib equivalent; RFC-0183) ---
+// --- 🔔 Alarm: window.AlarmServiceOrchestrator (lib createAlarmServiceOrchestrator; RFC-0183) ---
+// Snapshot of the previous refresh (id → alarm) for the RFC-0192/0193 new/closed diff.
+// null = first load not done yet (the first build only seeds it — no toast).
+let _lastKnownAlarmMap = null;
+
 function buildAlarmServiceOrchestrator() {
-  const alarms = window.MyIOOrchestrator?.customerAlarms || [];
-  const deviceAlarmMap = new Map(); // gcdrDeviceId → alarm[]  (alarm.deviceId is the GCDR device id)
-  for (const a of alarms) {
-    const did = a.deviceId;
-    if (!did) continue;
-    if (!deviceAlarmMap.has(did)) deviceAlarmMap.set(did, []);
-    deviceAlarmMap.get(did).push(a);
+  const lib = window.MyIOLibrary;
+  if (!lib?.createAlarmServiceOrchestrator) {
+    LogHelper.error('[RFC-0183] MyIOLibrary.createAlarmServiceOrchestrator indisponível — atualize a biblioteca.');
+    return;
   }
-  window.AlarmServiceOrchestrator = {
-    alarms,
-    deviceAlarmMap,
-    getAlarmCountForDevice: (id) => deviceAlarmMap.get(id)?.length ?? 0,
-    getAlarmsForDevice: (id) => deviceAlarmMap.get(id) ?? [],
-    refresh: async () => {
+  const orch = lib.createAlarmServiceOrchestrator(window.MyIOOrchestrator?.customerAlarms || [], {
+    refresh: () => {
       const o = window.MyIOOrchestrator;
-      await _prefetchCustomerAlarms(o?.gcdrCustomerId, o?.gcdrTenantId, o?.alarmsApiBaseUrl || '');
+      return _prefetchCustomerAlarms(o?.gcdrCustomerId, o?.gcdrTenantId, o?.alarmsApiBaseUrl || '');
     },
-  };
+  });
+  window.AlarmServiceOrchestrator = orch;
   if (window.MyIOOrchestrator) window.MyIOOrchestrator.alarmsConfigured = true;
+
+  // RFC-0192/0193: announce alarms opened / closed since the previous refresh.
+  const diff = lib.diffAlarms(_lastKnownAlarmMap, orch.alarms);
+  _lastKnownAlarmMap = diff.currentMap;
+  notifyAlarmChanges(diff);
+
+  // Notify subscribers that alarm data is fresh (grid badges, alarm view, AlarmsTab).
+  // This is the ONLY place that dispatches it; the listener below only refreshes the badge,
+  // so there is no build → event → build loop.
+  window.dispatchEvent(
+    new CustomEvent('myio:alarms-updated', { detail: { alarms: orch.alarms, count: orch.alarms.length } })
+  );
 }
 
-// Offline/connectivity alarms are excluded from the badge unless showOfflineAlarms is on.
-function _isOfflineAlarm(a) {
-  const t = String(a?.title || '').toUpperCase();
-  return a?.alarmType === 'connectivity' || t.startsWith('DEVICE OFFLINE') || t.startsWith('DISPOSITIVO OFFLINE');
+// RFC-0192/0193: toast for alarms opened / closed between two refreshes (respects the
+// alarmNotificationsEnabled customer flag, default on — parity with v-5.2.0).
+function notifyAlarmChanges(diff) {
+  if (window.MyIOOrchestrator?.alarmNotificationsEnabled === false) return;
+  const toast = window.MyIOLibrary?.MyIOToast;
+  if (!toast) return;
+  const describe = (list, one, many) => {
+    const first = list[0] || {};
+    const title = first.title || first.alarmType || 'Alarme';
+    const device = first.deviceName ? ` — ${first.deviceName}` : '';
+    return list.length === 1 ? `${one}: ${title}${device}` : `${list.length} ${many} (${title}${device}…)`;
+  };
+  if (diff.added.length && toast.warning) {
+    toast.warning(describe(diff.added, 'Novo alarme', 'novos alarmes'));
+  }
+  if (diff.closed.length) {
+    (toast.success || toast.info || toast.warning)?.call(
+      toast,
+      describe(diff.closed, 'Alarme encerrado', 'alarmes encerrados')
+    );
+  }
 }
+
 function updateAlarmBadge() {
+  const lib = window.MyIOLibrary;
   const alarms = window.MyIOOrchestrator?.customerAlarms || [];
   const showOffline = window.MyIOOrchestrator?.showOfflineAlarms === true;
-  const count = showOffline ? alarms.length : alarms.filter((a) => !_isOfflineAlarm(a)).length;
+  // Offline/connectivity alarms are excluded from the badge unless showOfflineAlarms is on.
+  const count = lib?.countVisibleAlarms ? lib.countVisibleAlarms(alarms, { showOffline }) : alarms.length;
   _headerInstance?.setAlarmBadge?.(count, { loading: false, configured: true });
 }
 
@@ -2475,144 +2424,53 @@ function openTicketDetail() {
 }
 
 // ----------------------------------------------------------------------------
-// RFC-0214: hover tooltips for the header notif buttons.
-//  - 🔔 alarm / 🎫 ticket → a lightweight controller-built summary panel (count by status +
-//    the 10 most recent; ticket rows open the detail modal on click).
+// RFC-0214: hover panels for the header notif buttons — lib attachHeaderShoppingNotifTooltips
+// (src/components/header-shopping/notifTooltips.ts). The controller only supplies data sources:
+//  - 🔔 alarm      → the rich AlarmNotificationTooltip when the lib exports it, else a summary;
+//  - 🎫 ticket     → summary panel; a row click opens the ticket detail;
 //  - ✏️ annotation → the lib's HeaderAnnotationsPanel (hover open / delayed hide).
-// The rich draggable/pinnable v-5.2.0 tooltips are a future refinement.
 // ----------------------------------------------------------------------------
-let _hdrTip = null;
-let _hdrTipTimer = null;
-function _escapeHtmlHdr(s) {
-  return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-}
-function _ensureHdrTip() {
-  if (_hdrTip && document.body.contains(_hdrTip)) return _hdrTip;
-  _hdrTip = document.createElement('div');
-  _hdrTip.id = 'myio-header-hover-tip';
-  Object.assign(_hdrTip.style, {
-    position: 'fixed', zIndex: '100000', minWidth: '260px', maxWidth: '360px', maxHeight: '60vh',
-    overflow: 'auto', background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155',
-    borderRadius: '10px', boxShadow: '0 12px 40px rgba(0,0,0,.45)', padding: '12px 14px',
-    font: "12px 'Nunito', system-ui, -apple-system, sans-serif", display: 'none',
-  });
-  _hdrTip.addEventListener('mouseenter', () => {
-    if (_hdrTipTimer) clearTimeout(_hdrTipTimer);
-  });
-  _hdrTip.addEventListener('mouseleave', () => _hideHdrTip());
-  _hdrTip.addEventListener('click', (e) => {
-    const row = e.target.closest('[data-ticket-id]');
-    if (row) _openTicket((window.TicketServiceOrchestrator?.tickets || []).find((t) => String(t.id) === row.dataset.ticketId));
-  });
-  document.body.appendChild(_hdrTip);
-  return _hdrTip;
-}
-function _showHdrTip(anchorEl, html) {
-  const tip = _ensureHdrTip();
-  if (_hdrTipTimer) clearTimeout(_hdrTipTimer);
-  tip.innerHTML = html;
-  tip.style.display = 'block';
-  const r = anchorEl.getBoundingClientRect();
-  const tw = Math.min(360, window.innerWidth - 16);
-  let left = r.left;
-  if (left + tw > window.innerWidth - 8) left = window.innerWidth - tw - 8;
-  tip.style.left = Math.max(8, left) + 'px';
-  tip.style.top = r.bottom + 8 + 'px';
-}
-function _hideHdrTip() {
-  if (_hdrTipTimer) clearTimeout(_hdrTipTimer);
-  _hdrTipTimer = setTimeout(() => {
-    if (_hdrTip) _hdrTip.style.display = 'none';
-  }, 200);
-}
-function _chip(text) {
-  return `<span style="display:inline-block;padding:2px 8px;margin:0 4px 4px 0;border-radius:10px;background:#334155;font-weight:700">${_escapeHtmlHdr(text)}</span>`;
-}
-function _alarmTipHtml() {
-  const alarms = window.MyIOOrchestrator?.customerAlarms || [];
-  const showOffline = window.MyIOOrchestrator?.showOfflineAlarms === true;
-  const visible = alarms.filter((a) => showOffline || !_isOfflineAlarm(a));
-  const byState = {};
-  for (const a of visible) {
-    const s = a.state || 'OPEN';
-    byState[s] = (byState[s] || 0) + 1;
-  }
-  const chips = Object.entries(byState).map(([s, n]) => _chip(`${s}: ${n}`)).join('') ||
-    '<span style="opacity:.7">Sem alarmes ativos</span>';
-  const rows = visible.slice(0, 10).map((a) =>
-    `<div style="padding:6px 0;border-top:1px solid #334155">
-       <div style="font-weight:600">${_escapeHtmlHdr(a.title || a.alarmType || 'Alarme')}</div>
-       <div style="opacity:.7">${_escapeHtmlHdr(a.severity || '')} · ${_escapeHtmlHdr(a.state || '')}</div>
-     </div>`).join('');
-  return `<div style="font-weight:800;font-size:13px;margin-bottom:8px">🔔 Alarmes (${visible.length})</div>
-    <div style="margin-bottom:6px">${chips}</div>${rows}`;
-}
-function _ticketTipHtml() {
-  const tickets = window.TicketServiceOrchestrator?.tickets || [];
-  const labels = { 2: 'Aberto', 3: 'Pendente', 6: 'Aguardando' };
-  const byStatus = {};
-  for (const t of tickets) byStatus[t.status] = (byStatus[t.status] || 0) + 1;
-  const chips = Object.entries(byStatus).map(([s, n]) => _chip(`${labels[s] || 'Status ' + s}: ${n}`)).join('') ||
-    '<span style="opacity:.7">Sem chamados</span>';
-  const rows = tickets.slice(0, 10).map((t) =>
-    `<div data-ticket-id="${_escapeHtmlHdr(t.id)}" style="padding:6px 0;border-top:1px solid #334155;cursor:pointer">
-       <div style="font-weight:600">#${_escapeHtmlHdr(t.id)} — ${_escapeHtmlHdr(t.subject || '')}</div>
-     </div>`).join('');
-  return `<div style="font-weight:800;font-size:13px;margin-bottom:8px">🎫 Chamados (${tickets.length})</div>
-    <div style="margin-bottom:6px">${chips}</div>${rows}`;
-}
-function _attachHoverTip(btn, buildHtml) {
-  if (!btn) return;
-  btn.addEventListener('mouseenter', () => {
-    if (btn.classList.contains('is-loading')) return;
-    _showHdrTip(btn, buildHtml());
-  });
-  btn.addEventListener('mouseleave', () => _hideHdrTip());
-}
-function _wireAnnotationHover(btn) {
-  if (!btn) return;
-  const panel = () => window.MyIOLibrary?.getHeaderAnnotationsPanel?.();
-  btn.addEventListener('mouseenter', () => {
-    if (btn.classList.contains('is-loading')) return;
-    const p = panel();
-    if (p?.showFromHover) p.showFromHover(btn);
-    else if (p?.show) p.show(btn);
-  });
-  btn.addEventListener('mouseleave', () => {
-    const p = panel();
-    if (p?.startDelayedHide) p.startDelayedHide();
-    else if (p?.hide) p.hide();
-  });
-}
-// RFC-0214: rich alarm tooltip — the library AlarmNotificationTooltip component
-// (ported from v-5.2.0 HEADER). Reads window.MyIOOrchestrator (customerAlarms / alarmsConfigured /
-// gcdrDeviceNameMap …) by default — exactly what this controller populates. Falls back to the
-// lightweight _alarmTipHtml when the lib symbol isn't available.
-function _wireAlarmNotifTooltip(btn) {
-  if (!btn) return;
-  const Tip = window.MyIOLibrary?.AlarmNotificationTooltip;
-  if (!Tip) {
-    _attachHoverTip(btn, _alarmTipHtml);
-    return;
-  }
-  btn.addEventListener('mouseenter', () => {
-    if (btn.classList.contains('is-loading')) return;
-    if (Tip._hideTimer) {
-      clearTimeout(Tip._hideTimer);
-      Tip._hideTimer = null;
-    }
-    Tip.show(btn);
-  });
-  btn.addEventListener('mouseleave', () => {
-    if (!Tip._isMouseOver && !Tip._isPinned) Tip.hide();
-  });
-}
+let _headerNotifTooltips = null;
 function wireHeaderHoverTooltips() {
   const root = _headerInstance?.element;
-  if (!root) return;
-  _wireAlarmNotifTooltip(root.querySelector('#tbx-btn-alarm-notif'));
-  _attachHoverTip(root.querySelector('#tbx-btn-ticket-notif'), _ticketTipHtml);
-  _wireAnnotationHover(root.querySelector('#tbx-btn-annotation-notif'));
+  const lib = window.MyIOLibrary;
+  if (!root || !lib?.attachHeaderShoppingNotifTooltips) return;
+  _headerNotifTooltips?.destroy?.();
+  _headerNotifTooltips = lib.attachHeaderShoppingNotifTooltips({
+    root,
+    getAlarms: () => window.MyIOOrchestrator?.customerAlarms || [],
+    getShowOfflineAlarms: () => window.MyIOOrchestrator?.showOfflineAlarms === true,
+    getTickets: () => window.TicketServiceOrchestrator?.tickets || [],
+    onTicketOpen: (ticket) => _openTicket(ticket),
+    getAlarmTooltip: () => window.MyIOLibrary?.AlarmNotificationTooltip,
+    getAnnotationsPanel: () => window.MyIOLibrary?.getHeaderAnnotationsPanel?.(),
+  });
+}
+
+// ============================================================================
+// RFC-0199: window.MyIOAuthContext (GCDR RBAC) — lib bootstrapMyIOAuthContext.
+// TENANT_ADMIN / MyIO super admin → allowAll; everyone else → GCDR assignments.
+// Never throws and never blocks the dashboard; a missing context means "permissions unknown"
+// (consumers use optional chaining), not an error.
+// ============================================================================
+async function initAuthContext({ gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl }) {
+  const lib = window.MyIOLibrary;
+  if (!lib?.bootstrapMyIOAuthContext) {
+    LogHelper.warn('[RFC-0199] bootstrapMyIOAuthContext indisponível na biblioteca — MyIOAuthContext não criado.');
+    return;
+  }
+  const ctx = await lib.bootstrapMyIOAuthContext({
+    gcdrApiBaseUrl,
+    gcdrApiKey,
+    gcdrTenantId,
+    gcdrCustomerId,
+    tbBaseUrl: THINGSBOARD_URL,
+    jwtToken: self.ctx?.http?.getServerCredentials?.()?.token || localStorage.getItem('jwt_token') || '',
+    currentUserEmail: window.MyIOUtils?.currentUserEmail || '',
+    isSuperAdmin: window.MyIOUtils?.SuperAdmin === true,
+    logger: LogHelper,
+  });
+  if (ctx) window.MyIOAuthContext = ctx;
 }
 
 // ============================================================================
@@ -2730,8 +2588,6 @@ function createComponents() {
   }
 
   const settings = self.ctx?.settings || {};
-  // Reuse the customerTB_ID resolved in onInit (setting → TB context), not just the raw setting.
-  const customerTbId = window.MyIOUtils?.customerTB_ID || settings.customerTB_ID || '';
 
   // Create Menu with collapse handler
   const menuContainer = document.getElementById('menuContainer');
@@ -2804,9 +2660,11 @@ function createComponents() {
   if (footerContainer && lib.createFooterComponent) {
     _footerInstance = lib.createFooterComponent({
       container: footerContainer,
-      themeMode: _currentThemeMode,
-      customerTbId,
-      credentials: _credentials,
+      // The footer param is `theme` (FooterComponentParams); `themeMode` was silently ignored,
+      // leaving the dock on its own default regardless of the dashboard theme.
+      theme: _currentThemeMode,
+      // Tab changes clear the selection for every domain of the GCDR tree (no fixed list).
+      selectionDomains: (_classificationTree?.domains || []).map((d) => d.code),
       // RFC-0211-footer: ingestion token + API hosts the comparison modal needs (mirrors v-5.2.0 FOOTER)
       dataApiHost: DATA_API_HOST,
       chartsBaseUrl: CHARTS_BASE_URL,
@@ -3054,10 +2912,7 @@ window.addEventListener('myio:update-date', (e) => {
 });
 
 // RFC-0214: refresh header badges when the orchestrators emit updates.
-window.addEventListener('myio:alarms-updated', () => {
-  buildAlarmServiceOrchestrator();
-  updateAlarmBadge();
-});
+window.addEventListener('myio:alarms-updated', () => updateAlarmBadge());
 window.addEventListener('myio:annotations-ready', () => updateAnnotationBadge());
 window.addEventListener('myio:annotations-refreshed', () => updateAnnotationBadge());
 window.addEventListener('myio:annotation-changed', () => updateAnnotationBadge());
@@ -3348,6 +3203,7 @@ self.onInit = async function () {
     // RFC-0180: Fallback GCDR IDs from TB attrs when not set in widget settings
     if (!gcdrCustomerId) gcdrCustomerId = _credentials.gcdrCustomerId || '';
     if (!gcdrTenantId) gcdrTenantId = _credentials.gcdrTenantId || '';
+    applyCustomerFeatureAttrs(_credentials.featureAttrs);
   } else {
     LogHelper.error('[SERVER_SCOPE] fetchCredentials retornou null — atributos do customer NÃO carregados (ver logs acima).');
   }
@@ -3462,8 +3318,11 @@ self.onInit = async function () {
     LogHelper.error('[consumption] enrichment inicial falhou:', err)
   );
 
-  // Fetch user info and update menu
-  fetchAndUpdateUserInfo();
+  // Fetch user info and update menu; then build the RBAC context (RFC-0199) — it needs the
+  // resolved e-mail / SuperAdmin flag, which fetchAndUpdateUserInfo refines. Non-blocking.
+  fetchAndUpdateUserInfo().finally(() =>
+    initAuthContext({ gcdrCustomerId, gcdrTenantId, gcdrApiKey: _gcdrApiKey, gcdrApiBaseUrl })
+  );
 
   // Show the default domain (first from the tree). switchContentState also dispatches myio:dashboard-state
   // and lazily creates that domain's info view (avoids the 0x0 chart loop on hidden sections).
@@ -3495,6 +3354,8 @@ self.onDestroy = function () {
   LogHelper.log('onDestroy');
 
   // Destroy main components
+  _headerNotifTooltips?.destroy?.();
+  _headerNotifTooltips = null;
   _headerInstance?.destroy?.();
   _menuInstance?.destroy?.();
   _footerInstance?.destroy?.();

@@ -50,6 +50,13 @@ export interface DomainDescriptor {
   valueField?: string;
   /** CustomEvent name carrying this domain's summary (e.g. 'myio:energy-summary-ready'). */
   summaryEvent?: string;
+  /**
+   * How a dashboard obtains this domain's values from the Data Apps API:
+   *  - 'customer-totals' (default when omitted): one per-customer totals call for the domain;
+   *  - 'device-latest': one call per device, latest point of the series.
+   * Lets the controller pick the fetch strategy without comparing domain codes.
+   */
+  valueSource?: 'customer-totals' | 'device-latest';
 }
 
 /** Map of every core domain to its descriptor. */
