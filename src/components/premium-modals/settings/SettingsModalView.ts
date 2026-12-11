@@ -1,5 +1,13 @@
-import { ModalConfig, InterpolatedSlot, LabelChange, ChangeAuthor, IdentifierChange } from './types';
-import { confirmIdentifierChange, findSpaceSiblings, identifierChanged } from './spaceSiblings';
+import { ModalConfig, InterpolatedSlot, ChangeAuthor, IdentifierChange, SaveMeta } from './types';
+import { confirmIdentifierChange, findSpaceSiblings } from './spaceSiblings';
+import {
+  buildSaveConfirmation,
+  changedInputNames,
+  diffGeneralForm,
+  readGeneralValues,
+  type GeneralFieldChange,
+  type GeneralFormValues,
+} from './generalFormChanges';
 import { mapDeviceStatusToCardStatus } from '../../../utils/devices/deviceStatus';
 import { deviceIcons, DEFAULT_DEVICE_ICON } from '../../../utils/devices/deviceIcons';
 import { ModalHeader } from '../../../utils/ModalHeader';
@@ -46,13 +54,11 @@ export class SettingsModalView {
   private currentTab: 'general' | 'annotations' | 'alarms' | 'chamados' | 'exclusion-groups' | 'device-profile' | 'well-equipment' | 'retrolavagem' | 'incidents' | 'device-os' | 'device-incidents' = 'general';
   private currentUser: UserInfo | null = null;
   private permissions: PermissionSet | null = null;
-  // ED-1413: label as loaded (normalized by labelCase) — a save with a different
-  // label asks for confirmation and is registered in GCDR.
-  private loadedLabel = '';
-  // ED-1413: the same label exactly as stored in ThingsBoard — the change's "from".
+  // ED-1413 (aba Geral): the General form as loaded, normalized like getFormData — a
+  // save that changes any field asks for one confirmation and is registered in GCDR.
+  private loadedGeneral: GeneralFormValues = readGeneralValues({});
+  // ED-1413: the label exactly as stored in ThingsBoard — the label change's "from".
   private loadedLabelRaw = '';
-  // RFC-0243 A2: identifier (LUC) as loaded — a different one asks about the space siblings.
-  private loadedIdentifier = '';
   private saveConfirmPending = false;
   // RFC-0190: Exclude Groups Totals
   private excludeGroupsEnabled = false;
@@ -1246,17 +1252,17 @@ export class SettingsModalView {
             </div>
 
             <!-- Col 2, row 1: "Etiqueta" label -->
-            <div class="identity-field-label">Etiqueta</div>
+            <div class="identity-field-label" data-field-label="label">Etiqueta</div>
             <!-- Col 2, row 2: input etiqueta -->
             <input type="text" id="label" name="label" class="identity-input" required maxlength="255">
 
             <!-- Col 2, row 3: "Andar" label -->
-            <div class="identity-field-label">Andar / Localização</div>
+            <div class="identity-field-label" data-field-label="floor">Andar / Localização</div>
             <!-- Col 2, row 4: input andar -->
             <input type="text" id="floor" name="floor" class="identity-input" maxlength="50">
 
             <!-- Col 2, row 5: "Identificador" label -->
-            <div class="identity-field-label">Identificador / LUC / SUC</div>
+            <div class="identity-field-label" data-field-label="identifier">Identificador / LUC / SUC</div>
             <!-- Col 2, row 6: input identificador -->
             <input type="text" id="identifier" name="identifier" class="identity-input" maxlength="20" ${
               this.canEditIdentifier() ? '' : 'readonly'
@@ -3223,6 +3229,23 @@ export class SettingsModalView {
           line-height: 1;
         }
 
+        /* ED-1413: "campo alterado (ainda não salvo)" — subtle dot after the field label */
+        .field-changed-dot {
+          display: inline-block;
+          width: 7px;
+          height: 7px;
+          margin-left: 6px;
+          border-radius: 50%;
+          background: #f59f00;
+          box-shadow: 0 0 0 2px rgba(245, 159, 0, 0.18);
+          vertical-align: middle;
+          cursor: help;
+        }
+        .theme-dark .field-changed-dot {
+          background: #fcc419;
+          box-shadow: 0 0 0 2px rgba(252, 196, 25, 0.2);
+        }
+
         .identity-input {
           width: 100%;
           padding: 5px 10px;
@@ -4486,32 +4509,83 @@ export class SettingsModalView {
         input.value = key === 'label' ? this.labelCase(value) : String(value);
       }
     }
-    // ED-1413: baseline for label-change detection (same normalization as getFormData)
-    // and the label exactly as ThingsBoard has it (the "from" of the change).
-    this.loadedLabel = this.labelCase(data.label ?? '').trim();
+    // ED-1413: baseline of the General form (same normalization as getFormData; the
+    // power limits arrive flattened by render) and the label exactly as ThingsBoard has
+    // it (the "from" of a label change). Segment/activity come from the data: their
+    // selects are only filled later (initCommercialFields).
+    this.loadedGeneral = readGeneralValues(data, (v) => this.labelCase(v));
     this.loadedLabelRaw = String(data.label ?? '').trim();
-    // RFC-0243 A2: baseline of the identifier (LUC) — its siblings are found with this value
-    this.loadedIdentifier = String(data.identifier ?? '').trim();
   }
 
   /** ED-1413: the controller calls this once ThingsBoard saved the new label. */
   setLoadedLabel(label: string): void {
-    this.loadedLabel = this.labelCase(label ?? '').trim();
+    this.loadedGeneral = { ...this.loadedGeneral, label: this.labelCase(label ?? '').trim() };
     this.loadedLabelRaw = String(label ?? '').trim();
+    this.refreshChangeIndicators();
   }
 
   /**
-   * ED-1413: label changed vs. the loaded value? Centrals (host-owned save) are
-   * out of scope. Compared normalized (a case-only difference is not a change),
-   * but `from` is the label as stored in ThingsBoard. Clearing the label is not
-   * a change: getFormData drops an empty label and the controller only saves a
-   * non-empty one, so ThingsBoard keeps the old label too.
+   * ED-1413: the controller calls this with the changes that reached ThingsBoard — they
+   * become the loaded values (no indicator, no new confirmation on a retry).
    */
-  private detectLabelChange(formData: Record<string, any>): LabelChange | null {
-    if (this.config.isGateway) return null;
-    const to = typeof formData.label === 'string' ? formData.label : '';
-    if (!to || to === this.loadedLabel) return null;
-    return { from: this.loadedLabelRaw, to };
+  setLoadedGeneral(changes: GeneralFieldChange[]): void {
+    const next = { ...this.loadedGeneral } as Record<string, unknown>;
+    for (const change of changes) {
+      next[change.field] = change.to;
+      if (change.field === 'label') this.loadedLabelRaw = String(change.to ?? '').trim();
+    }
+    this.loadedGeneral = next as unknown as GeneralFormValues;
+    this.refreshChangeIndicators();
+  }
+
+  /**
+   * ED-1413: General-form fields that differ from the loaded values (form order). Centrals
+   * (host-owned save) are out of scope. An emptied field is not a change: getFormData
+   * drops it and ThingsBoard keeps the old value.
+   */
+  private detectGeneralChanges(formData: Record<string, any>): GeneralFieldChange[] {
+    if (this.config.isGateway) return [];
+    return diffGeneralForm(this.loadedGeneral, readGeneralValues(formData, (v) => this.labelCase(v)), {
+      labelFrom: this.loadedLabelRaw,
+    });
+  }
+
+  /**
+   * ED-1413: subtle "campo alterado" dot next to the label of each changed field (each
+   * power-limit row on its own). Gone when the value is back to the loaded one or saved.
+   */
+  private refreshChangeIndicators(): void {
+    if (!this.form) return;
+    const anchors = new Set<HTMLElement>();
+    if (!this.config.isGateway) {
+      const current = readGeneralValues(this.getFormData(), (v) => this.labelCase(v));
+      for (const name of changedInputNames(this.loadedGeneral, current)) {
+        const anchor = this.changeIndicatorAnchor(name);
+        if (anchor) anchors.add(anchor);
+      }
+    }
+    this.form.querySelectorAll<HTMLElement>('.field-changed-dot').forEach((dot) => {
+      if (!anchors.has(dot.parentElement as HTMLElement)) dot.remove();
+    });
+    anchors.forEach((anchor) => {
+      if (anchor.querySelector(':scope > .field-changed-dot')) return;
+      const dot = document.createElement('span');
+      dot.className = 'field-changed-dot';
+      dot.title = 'Campo alterado (ainda não salvo)';
+      dot.setAttribute('aria-label', 'Campo alterado (ainda não salvo)');
+      dot.setAttribute('role', 'img');
+      anchor.appendChild(dot);
+    });
+  }
+
+  /** The label element of a form field: data-field-label, <label for>, or the limit row's status cell. */
+  private changeIndicatorAnchor(name: string): HTMLElement | null {
+    const byData = this.form.querySelector<HTMLElement>(`[data-field-label="${name}"]`);
+    if (byData) return byData;
+    const byFor = this.form.querySelector<HTMLElement>(`label[for="${name}"]`);
+    if (byFor) return byFor;
+    const input = this.form.querySelector<HTMLElement>(`[name="${name}"]`);
+    return input?.closest('tr')?.querySelector<HTMLElement>('.status-label') ?? null;
   }
 
   /** ED-1413: who changed it — the customer GCDR API key carries no user. */
@@ -4523,18 +4597,18 @@ export class SettingsModalView {
   }
 
   /**
-   * Both save paths (form submit + "Salvar" button) land here. ED-1413: a
-   * changed label must be confirmed first — cancelling saves nothing and keeps
-   * the modal open with the edited value.
+   * Both save paths (form submit + "Salvar" button) land here. ED-1413: any changed
+   * General-form field must be confirmed first, in ONE dialog — with the space siblings
+   * of a changed identifier (RFC-0243 A2) the 3-option dialog also lists every change.
+   * Cancelling saves nothing and keeps the modal open with the edited values.
    */
   private async requestSave(): Promise<void> {
     if (this.saveConfirmPending) return;
     this.hideError();
     const formData = this.getFormData();
-    const labelChange = this.detectLabelChange(formData);
-    const identifierTo = this.detectIdentifierChange(formData);
+    const changes = this.detectGeneralChanges(formData);
 
-    if (!labelChange && identifierTo === null) {
+    if (changes.length === 0) {
       this.config.onSave(formData);
       return;
     }
@@ -4542,72 +4616,69 @@ export class SettingsModalView {
     this.saveConfirmPending = true;
     let identifierChange: IdentifierChange | undefined;
     try {
-      if (labelChange) {
-        const choice = await openConfirmDialog({
-          title: 'Trocar etiqueta',
-          message: `Trocar a etiqueta de "${labelChange.from || '(sem etiqueta)'}" para "${labelChange.to}"?\nEssa alteração fica registrada no histórico do dispositivo.`,
-          buttons: [
-            { label: 'Cancelar', variant: 'secondary', value: 'cancel' },
-            { label: 'Confirmar', variant: 'primary', value: 'confirm', autoFocus: true },
-          ],
-          theme: this.dialogTheme(),
-          // The Settings overlay sits at z-index 9999999; mounting inside it keeps
-          // the dialog above the modal (document.body would render it behind).
-          container: this.container,
-        });
-        if (choice !== 'confirm') return;
-      }
-
-      if (identifierTo !== null) {
-        // RFC-0243 §3.6: siblings resolved BEFORE the write, with the OLD identifier
-        const from = this.loadedIdentifier;
-        const siblings = from
+      const idChange = changes.find((c) => c.field === 'identifier');
+      // RFC-0243 §3.6: siblings resolved BEFORE the write, with the OLD identifier
+      const from = String(idChange?.from ?? '');
+      const siblings =
+        idChange && from
           ? await findSpaceSiblings({
               identifier: from,
               deviceId: this.config.deviceId || '',
               resolver: this.config.spaceSiblingsResolver,
             })
           : [];
+
+      if (idChange && siblings.length > 0) {
         const scope = await confirmIdentifierChange({
           from,
-          to: identifierTo,
+          to: String(idChange.to),
           siblings,
+          changes,
           container: this.container,
           theme: this.dialogTheme(),
         });
-        // Cancelar: nothing is written; the modal stays open and editable
         if (scope === 'cancel') return;
-        identifierChange = { from, to: identifierTo, scope, siblings: scope === 'all' ? siblings : [] };
+        identifierChange = { from, to: String(idChange.to), scope, siblings: scope === 'all' ? siblings : [] };
+      } else {
+        const { title, message } = buildSaveConfirmation(changes);
+        const choice = await openConfirmDialog({
+          title,
+          message,
+          buttons: [
+            { label: 'Cancelar', variant: 'secondary', value: 'cancel' },
+            { label: 'Confirmar', variant: 'primary', value: 'confirm', autoFocus: true },
+          ],
+          theme: this.dialogTheme(),
+          width: changes.length > 1 ? 520 : undefined,
+          // The Settings overlay sits at z-index 9999999; mounting inside it keeps
+          // the dialog above the modal (resolveOverlayZIndex).
+          container: this.container,
+        });
+        if (choice !== 'confirm') return;
+        if (idChange) identifierChange = { from, to: String(idChange.to), scope: 'one', siblings: [] };
       }
     } finally {
       this.saveConfirmPending = false;
     }
 
-    this.config.onSave(formData, {
-      ...(labelChange ? { labelChange } : {}),
+    const labelChange = changes.find((c) => c.field === 'label');
+    const meta: SaveMeta = {
+      generalChanges: changes,
+      ...(labelChange ? { labelChange: { from: String(labelChange.from ?? ''), to: String(labelChange.to) } } : {}),
       ...(identifierChange ? { identifierChange } : {}),
       changedBy: this.resolveChangeAuthor(),
-    });
+    };
+    this.config.onSave(formData, meta);
   }
 
   private dialogTheme(): 'light' | 'dark' {
     return this.modal.classList.contains('theme-dark') ? 'dark' : 'light';
   }
 
-  /**
-   * RFC-0243 A2: identifier (LUC) changed vs. the loaded value? Returns the new value,
-   * or null. Centrals are out of scope; clearing it is not a change (empty values are
-   * never written — `extractAttributes`).
-   */
-  private detectIdentifierChange(formData: Record<string, any>): string | null {
-    if (this.config.isGateway) return null;
-    const to = typeof formData.identifier === 'string' ? formData.identifier.trim() : '';
-    return identifierChanged(this.loadedIdentifier, to) ? to : null;
-  }
-
   /** RFC-0243 A2: the controller calls this once ThingsBoard saved the new identifier. */
   setLoadedIdentifier(identifier: string): void {
-    this.loadedIdentifier = String(identifier ?? '').trim();
+    this.loadedGeneral = { ...this.loadedGeneral, identifier: String(identifier ?? '').trim() };
+    this.refreshChangeIndicators();
   }
 
   private setupAccessibility(): void {
@@ -4775,6 +4846,11 @@ export class SettingsModalView {
       event.preventDefault();
       void this.requestSave();
     });
+
+    // ED-1413: "campo alterado" indicators follow every edit (typing, selects)
+    const refreshIndicators = () => this.refreshChangeIndicators();
+    this.form.addEventListener('input', refreshIndicators);
+    this.form.addEventListener('change', refreshIndicators);
 
     // RFC-0121: ModalHeader controller handles maximize/close/theme
     ModalHeader.createController({
