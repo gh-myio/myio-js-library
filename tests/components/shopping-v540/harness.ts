@@ -24,6 +24,7 @@ import { bootstrapMyIOAuthContext } from '../../../src/components/gcdr-auth';
 import { attachHeaderShoppingNotifTooltips } from '../../../src/components/header-shopping/notifTooltips';
 import { createShoppingAlarmsView } from '../../../src/components/shopping-alarms';
 import { isFeatureVisible, fetchUserFeatureVisibility } from '../../../src/utils/featureVisibility';
+import { MENU_THEME_STORAGE_KEY, readStoredMenuThemeMode } from '../../../src/components/menu-shopping/theme';
 
 export const CONTROLLER_PATH = 'src/thingsboard/main-dashboard-shopping/v-5.4.0/controller.js';
 export const CONTROLLER_SRC = readFileSync(resolve(process.cwd(), CONTROLLER_PATH), 'utf8');
@@ -113,6 +114,7 @@ const TRACKED_EVENTS = [
   'myio:dashboard-state',
   'myio:alarm-content-activated',
   'myio:global-alarm-filter',
+  'myio:theme-change',
 ];
 
 export function loadController(options: HarnessOptions = {}): Harness {
@@ -196,6 +198,8 @@ export function loadController(options: HarnessOptions = {}): Harness {
     createShoppingAlarmsView,
     isFeatureVisible,
     fetchUserFeatureVisibility,
+    MENU_THEME_STORAGE_KEY,
+    readStoredMenuThemeMode,
     AlarmService: instances.alarmService,
     createAlarmsNotificationsPanelComponent: vi.fn((params: any) => {
       const element = document.createElement('div');

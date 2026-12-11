@@ -189,6 +189,18 @@
         "default": false,
         "description": "Habilita o botão Relatório Geral no header. Por padrão desabilitado — ative apenas quando a integração de relatórios estiver configurada para o cliente."
       },
+      "enabledReportItems": {
+        "title": "Itens de Relatório Habilitados",
+        "type": "string",
+        "default": "",
+        "description": "RFC-0210 D (agnóstico): JSON com o mapa { \"<domainCode>_<columnKey>\": true, \"<domainCode>_todos\": true } do menu Relatórios. As chaves derivam da árvore GCDR /entities; chaves ausentes usam reportItemsDefault. Itens desabilitados aparecem com cadeado."
+      },
+      "reportItemsDefault": {
+        "title": "Report Items Default (when key absent)",
+        "type": "boolean",
+        "default": false,
+        "description": "RFC-0210 D: estado dos itens do menu Relatórios que não estão em enabledReportItems."
+      },
       "alarmsApiBaseUrl": {
         "title": "Alarms API Base URL",
         "type": "string",
@@ -296,6 +308,8 @@
     "excludeDevicesAtCountSubtotalCAG",
     "enableAnnotationsOnboarding",
     "enableReportButton",
+    { "key": "enabledReportItems", "type": "textarea" },
+    "reportItemsDefault",
     "alarmsApiBaseUrl",
     "alarmsApiKey",
     "freshdeskDomain",

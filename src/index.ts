@@ -788,6 +788,18 @@ export {
   resolveReportItemStates,
   DEFAULT_REPORTS_CATALOG,
   DEFAULT_ENABLED_REPORT_ITEMS,
+  // Shopping v-5.4.0 S6 / RFC-0210 phase D — catalog driven by the classification tree
+  buildTreeReportCatalog,
+  openTreeReportsHub,
+  TREE_REPORT_KIND,
+  TREE_REPORT_ALL_ID,
+} from './components/premium-modals/reports-hub';
+export type {
+  TreeReportCatalog,
+  TreeReportCatalogOptions,
+  TreeReportClassified,
+  TreeReportDomainInfo,
+  OpenTreeReportsHubParams,
 } from './components/premium-modals/reports-hub';
 export type {
   ReportDomain,
@@ -1925,6 +1937,28 @@ export type {
 } from './components/menu-shopping';
 
 export { MENU_SHOPPING_CSS_PREFIX, DEFAULT_MENU_SHOPPING_CONFIG } from './components/menu-shopping';
+
+// Shopping v-5.4.0 S6 — menu parity: deep links (ED-1400), logout, stored theme (RFC-0139)
+export {
+  parseMenuDeepLinkHash,
+  buildMenuDeepLinkHash,
+  setMenuDeepLinkHash,
+  clearMenuDeepLinkHash,
+  performMenuShoppingLogout,
+  readStoredMenuThemeMode,
+  storeMenuThemeMode,
+  MENU_THEME_STORAGE_KEY,
+} from './components/menu-shopping';
+export type {
+  MenuDeepLink,
+  MenuDeepLinkOptions,
+  MenuDeepLinkEnv,
+  MenuShoppingLogoutOptions,
+  MenuShoppingLogoutResult,
+  MenuShoppingEntry,
+  MenuShoppingFeatureResolver,
+  MenuShoppingDeepLinkOptions,
+} from './components/menu-shopping';
 
 // RFC-0145: TelemetryGridShopping Component (Shopping Dashboard device grid)
 export {

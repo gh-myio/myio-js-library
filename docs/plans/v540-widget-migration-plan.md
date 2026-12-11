@@ -292,6 +292,21 @@ by the raw list-endpoint payload; theme changes reach the panel through its real
 `isFeatureVisible(tree, path)`, `parseRestrictView(value)`,
 `fetchUserFeatureVisibility({ tbBaseUrl, jwtToken, userId?, fetchImpl?, logger? })`.
 
+**Reports from the tree** (S6) — `src/components/premium-modals/reports-hub/treeCatalog.ts`.
+
+```ts
+buildTreeReportCatalog(tree, classified, domainMap?, { enabledItems?, itemsDefault?, supportedDomains? }):
+  { catalog, catalogDomains, enabledItems, itemKeys, getGroups(code), getItemsList(code, itemId), getItemTitle(code, itemId) }
+openTreeReportsHub({ tree, classified, domainMap?, enabledItems?, itemsDefault?, getAllReportBase,
+  ensureReady?, getReportExtras?, initialDomain?, theme?, themeMode?, customerName?, document?,
+  toggle?, openAllReport?, onOpenReport?, onError? }): ReportsHubHandle
+```
+
+**Menu helpers** (S6) — `src/components/menu-shopping/`: `parseMenuDeepLinkHash` /
+`buildMenuDeepLinkHash` / `setMenuDeepLinkHash` / `clearMenuDeepLinkHash` (valid codes supplied by
+the caller), `performMenuShoppingLogout(options)`, `readStoredMenuThemeMode` /
+`storeMenuThemeMode` / `MENU_THEME_STORAGE_KEY`.
+
 All new symbols are exported from `src/index.ts`.
 
 ## 5. Slices
@@ -383,15 +398,25 @@ Vitest files, and a status update in § 6.
 | S3 | done | `bootstrapMyIOAuthContext` in `src/components/gcdr-auth/`; controller sets `window.MyIOAuthContext` after the user info resolves (non-blocking). Tests: `s3AuthContext.test.ts` (11). |
 | S4 | done | `attachHeaderShoppingNotifTooltips` in `src/components/header-shopping/notifTooltips.ts`; inline hover-tip code removed from the controller; panel destroyed in `onDestroy`. Tests: `s4HeaderNotifTooltips.test.ts` (10). |
 | S5 | done | `src/components/shopping-alarms/` (`createShoppingAlarmsView`, `enrichAlarmSources`, `buildAlarmStats`) + `src/utils/featureVisibility.ts`. Controller: view mounted lazily in `#alarmContentContainer` on the first activation of the alarm content state, destroyed in `onDestroy`; "Alarmes" menu tab when alarms are configured (base URL + resolved key + GCDR customer id) and `restrict_view` `menu.alarms` allows it; the user's `restrict_view` is read once in `onInit` (`MyIOUtils.featureVisibility` / `isFeatureVisible`, `myio:feature-visibility-ready`) — only the alarm tab, the panel's per-action gates and the rules-map `readOnly` use it so far (other tabs: S6); alarms key resolved once (`alarmsApiKey` setting → customer `gcdrApiKey`) for prefetch, bell, tab and view. Not ported: the widget's maintenance overlay (dead flag), its `labelWidget` / `defaultTab` / `maxAlarmsVisible` / interval settings (component options exist, the controller uses the defaults — no new widget settings), the standalone refresh button (the widget template has none). Not done here: header date filter for the alarm tab (`myio:alarm-filter-change` is consumed, its emitter is S7); deep links (S6). Tests: `s5AlarmsView.test.ts` (33). |
-| S6 | not started | |
+| S6 | partial | **Reports:** `buildTreeReportCatalog` / `openTreeReportsHub` in `premium-modals/reports-hub/treeCatalog.ts` — catalog derived from the tree (one item per column of each domain + `todos` with every column when the domain has more than one), same destination as v-5.2.0 (`openDashboardPopupAllReport`, `itemsList` = devices of that column, `id` = ingestionId); enablement per RFC-0210 D (`enabledReportItems` free-form JSON keyed `<domainCode>_<columnKey>` + `reportItemsDefault`, both added to `settingsSchema.json`; default = locked). Additive lib changes: `OpenReportsHubParams.catalogDomains`, `validateCatalog(…, allowedDomains)`, `toReportStoreItem`, `ALL_REPORT_DOMAINS`, `OpenAllReportParams.groupTitle`. **Menu (`menu-shopping`, all opt-in):** `showReportsButton` / `showGoalsButton` / `showThemeToggle`, `onReportsClick` / `onGoalsClick` / `onThemeToggle`, built-in `logout` (`performMenuShoppingLogout`: premium confirm → POST `/api/auth/logout` → clear session → `/login`), `isFeatureVisible` (RFC-0233: `['menu', <tab domain code \| featureKey>]`, `reports`, `goals`, `settings`; re-applied on `myio:feature-visibility-ready`; a hidden active tab hands over to the first visible one), `deepLink` (ED-1400: `#<domain code>` read at load and written on tab change, `<code>_content` alias, unknown hash removed, restricted tab → hash cleared + "Acesso não permitido" dialog), `themeStorageKey` (`myio:theme`), instance `setTabVisible` / `setEntryVisible` / `applyFeatureVisibility` / `getVisibleDomains` / `getThemeMode` / `getDeepLink`. The version checker was already inside the component (now covered by a test). **Controller:** passes those params, `openReportsHub()` hands tree + `STATE.classified` + report credentials to the lib, first content state = the menu's current domain, stored theme wins over `defaultThemeMode`, parked `toggleTheme` removed, `MyIOUtils.getDeepLink`. **Not done:** goals modal (v-5.2.0 `GoalsModal.open` depends on MAIN_VIEW's goals fetchers / goals data and a fixed domain list — only the `showGoalsButton` / `onGoalsClick` extension point exists, unused); deep-link `&settings&<tbId>` is parsed and kept but nothing opens the device settings modal from it (grid side, S8); `demand-panel` and alarm report items; temperature valid / ideal ranges for the report (`getReportExtras` hook exists, unused); the report modal's `exclude_groups_totals` rule only knows the legacy group names, so it does not apply to tree column keys; user info was already complete (no change); the admin-only gate of the ⚙️ button (v-5.2.0 `isUserAdmin`) is unchanged — only `restrict_view` `menu.settings` was added. Tests: `s6Menu.test.ts` (37). |
 | S7 | not started | |
 | S8 | not started | |
 | S9 | not started | |
 | S10 | not started | |
 | S11 | not started | |
 
-Work stopped at the S5 / S6 boundary. Controller: 3 512 → 3 494 lines (S5 added the alarm-view
-wiring, the `restrict_view` read point and the alarms-key resolution).
+Work stopped at the S6 / S7 boundary. Controller: 3 512 → 3 559 lines (S6 added the reports-hub
+hand-over and the menu params — logout, `restrict_view` resolver, deep link, theme toggle; no menu
+logic lives in it).
+
+S6 checks (2026-12-11, nothing committed by the slice): `npm run build:tsup` exit 0;
+`npx vitest run tests/components/shopping-v540` 7 files / 145 tests passed;
+`tests/components/reports-hub.test.ts` and the four `premium-modals/allReport*.test.ts` files pass
+(236 tests together with the slice files); `npx eslint …/v-5.4.0/controller.js` 0 errors,
+1 warning (`_e` unused, pre-existing). Not verified: nothing ran in a browser or against a live
+ThingsBoard — the logout request, the real report modal opened from a tree item (the tests stop at
+the call into `openDashboardPopupAllReport`), the menu's look with the new toggle / entry, and the
+TB settings form rendering of the two new schema fields were not exercised.
 
 S5 checks (2026-12-11, nothing committed by the slice): `npm run build:tsup` exit 0;
 `npx vitest run tests/components/shopping-v540` 6 files / 108 tests passed;
@@ -466,7 +491,12 @@ reading, not by a controller-level test.
    magnitude below the real bundle. Keep the script as a known-red check, or re-baseline it?
 5. **Reports catalog** — RFC-0210 phase D says the v-5.4.0 report catalog must be tree-driven and
    must not copy the 13 fixed `enabledReportItems` keys. `createDashboardReportsHubContext` is
-   built around those keys; S6 needs a decision on the agnostic catalog shape.
+   built around those keys; S6 needs a decision on the agnostic catalog shape. **Decided (S6):**
+   tree-driven — `buildTreeReportCatalog(tree, classified, domainMap, opts)`; item key
+   `<domainCode>_<columnKey>` (+ `<domainCode>_todos`), enablement from the free-form
+   `enabledReportItems` + `reportItemsDefault` (RFC-0210 D). Open: `reportItemsDefault` ships
+   `false` (every item locked until configured, the v-5.2.0 posture) — confirm, or flip the default.
+   Only domains the report modal can serve (`ALL_REPORT_DOMAINS`) get items.
 6. **`device-latest` endpoint path** — the per-device reading call now uses the domain code as the
    path segment (`/telemetry/devices/{ingestionId}/{domainCode}`) instead of a fixed word. This is
    identical for today's tree; confirm the Data Apps API keeps path segment = domain code.

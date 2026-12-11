@@ -1655,6 +1655,51 @@ function openSettingsHub() {
   LogHelper.log('RFC-0215: settings hub opened (lib openSettingsHubModal)');
 }
 
+// RFC-0181/0239 + RFC-0210 phase D: "Relatórios". The catalog is built by the lib from the
+// classification tree (one item per column of each domain + one with every column); a report
+// opens with the devices of its column only. The controller hands over the tree, the classified
+// devices and the report credentials — no item list here.
+let _reportsHubHandle = null;
+function openReportsHub() {
+  const lib = window.MyIOLibrary;
+  if (typeof lib?.openTreeReportsHub !== 'function') {
+    toastError('Relatórios indisponíveis nesta versão da biblioteca. Atualize a biblioteca MyIO.');
+    return;
+  }
+  const settings = self.ctx?.settings || {};
+  try {
+    _reportsHubHandle = lib.openTreeReportsHub({
+      tree: _classificationTree,
+      classified: window.STATE?.classified || {},
+      domainMap: DOMAIN,
+      // RFC-0210 D: free-form map { '<domainCode>_<columnKey>': bool } + default for absent keys.
+      enabledItems: settings.enabledReportItems,
+      itemsDefault: settings.reportItemsDefault === true,
+      initialDomain: _menuInstance?.getCurrentDomain?.() || null,
+      themeMode: _currentThemeMode,
+      customerName: resolveShoppingName(),
+      // Fresh ingestion token at selection (shares buildMyioIngestionAuth's cache).
+      ensureReady: () => buildIngestionToken({ silent: true }),
+      getAllReportBase: () => ({
+        customerId: _credentials?.ingestionId || '',
+        debug: 0,
+        api: {
+          clientId: _credentials?.clientId || '',
+          clientSecret: _credentials?.clientSecret || '',
+          dataApiBaseUrl: DATA_API_HOST || undefined,
+          ingestionToken: _ingestionToken || '',
+        },
+        ui: { theme: 'light' },
+      }),
+      onOpenReport: (e) => LogHelper.log(`[reports] ${e.domain}/${e.item} · ${e.itemsCount} device(s)`),
+      onError: (e) => LogHelper.warn(`[reports] ${e.domain}/${e.item} (${e.phase}): ${e.message}`),
+    });
+  } catch (err) {
+    LogHelper.error('[reports] hub failed to open:', err?.message || err);
+    toastError('Não foi possível abrir os relatórios agora.');
+  }
+}
+
 // --- RFC-0211-grid: card actions (dashboard/report/settings) + selection/drag-to-footer ---
 function _resolveCardDeviceId(device) {
   return device?.entityId || device?.tbId || device?.id || device?.ingestionId || null;
@@ -2612,6 +2657,9 @@ function createComponents() {
       // RFC-0047: menu tabs driven by the GCDR tree (ACTIVE domains only — the adapter already
       // dropped isActive:false roots). No hard-coded energy/water/temperature.
       configTemplate: {
+        // Parity v-5.2.0 MENU: "Relatórios" entry (RFC-0181/0239) and theme toggle (RFC-0139).
+        showReportsButton: typeof lib.openTreeReportsHub === 'function',
+        showThemeToggle: true,
         initialDomain: _classificationTree?.domains?.[0]?.code || '',
         tabs: (_classificationTree?.domains || [])
           .map((d) => ({
@@ -2624,10 +2672,33 @@ function createComponents() {
           // Alarm tab: only when alarms are configured and restrict_view (menu.alarms) allows it.
           .concat(
             alarmTabVisible()
-              ? [{ id: `tab-${ALARM_TAB}`, domain: ALARM_TAB, label: 'Alarmes', icon: '🔔', enabled: true }]
+              ? [
+                  {
+                    id: `tab-${ALARM_TAB}`,
+                    domain: ALARM_TAB,
+                    label: 'Alarmes',
+                    icon: '🔔',
+                    enabled: true,
+                    featureKey: 'alarms',
+                  },
+                ]
               : []
           ),
       },
+      // RFC-0233: the menu hides tabs / entries by restrict_view (['menu', <domain code>],
+      // ['menu','reports'|'settings']) and re-applies on myio:feature-visibility-ready.
+      isFeatureVisible: (path) => window.MyIOUtils.isFeatureVisible(path),
+      // ED-1400: tab trail in the URL hash (#<domain code>); the menu reads and writes it.
+      deepLink: true,
+      themeStorageKey: lib.MENU_THEME_STORAGE_KEY,
+      // Parity v-5.2.0 MENU handleLogout (confirm → TB logout → clear session → login page).
+      logout: {
+        tbBaseUrl: THINGSBOARD_URL,
+        getJwt: () => self.ctx?.http?.getServerCredentials?.()?.token || localStorage.getItem('jwt_token'),
+        onSessionCleared: () => window.MyIOOrchestrator?.invalidateCache?.('*'),
+        onError: () => toastError('Erro ao fazer logout. Você será redirecionado para a tela de login.'),
+      },
+      onReportsClick: openReportsHub,
       // RFC-0211-menu: real shopping name instead of the "Trocar Shopping" placeholder
       shoppingName: resolveShoppingName(),
       onTabChange: (domain) => {
@@ -2642,6 +2713,8 @@ function createComponents() {
         window.dispatchEvent(new CustomEvent('myio:shopping-selector-click'));
       },
     });
+    // ED-1400: deep link read at load (v-5.2.0 MyIOUtils.getDeepLink contract).
+    window.MyIOUtils.getDeepLink = () => _menuInstance?.getDeepLink?.() || null;
     LogHelper.log('Menu created with theme:', _currentThemeMode);
   }
 
@@ -2976,29 +3049,12 @@ function applyBackgroundToPage(themeMode, settings) {
   LogHelper.log('Background applied:', { themeMode, backgroundType, backgroundStyle });
 }
 
-/**
- * Toggle theme mode
- */
-// eslint-disable-next-line no-unused-vars -- parked: theme toggler kept for re-enable
-function toggleTheme(settings) {
-  _currentThemeMode = _currentThemeMode === 'light' ? 'dark' : 'light';
-  applyBackgroundToPage(_currentThemeMode, settings);
-
-  // Dispatch event for components to update
-  window.dispatchEvent(
-    new CustomEvent('myio:theme-change', {
-      detail: { mode: _currentThemeMode },
-    })
-  );
-
-  LogHelper.log('Theme toggled to:', _currentThemeMode);
-}
-
-// Listen for theme toggle from header
+// Theme toggle lives in the menu component (RFC-0139): it dispatches myio:theme-change { mode }.
 window.addEventListener('myio:theme-change', (e) => {
   const newMode = e.detail?.mode;
   if (newMode && newMode !== _currentThemeMode) {
     _currentThemeMode = newMode;
+    window.MyIOUtils.currentTheme = newMode;
     const settings = self.ctx?.settings || {};
     applyBackgroundToPage(_currentThemeMode, settings);
   }
@@ -3219,7 +3275,9 @@ self.onInit = async function () {
   CHARTS_BASE_URL = settings.chartsBaseUrl || 'https://graphs.apps.myio-bas.com';
 
   // Apply initial theme and background
-  _currentThemeMode = settings.defaultThemeMode || 'light';
+  // RFC-0139: the theme the user picked with the menu toggle (kept in the browser) wins over the default.
+  _currentThemeMode =
+    window.MyIOLibrary?.readStoredMenuThemeMode?.() || settings.defaultThemeMode || 'light';
   window.MyIOUtils.currentTheme = _currentThemeMode;
   LogHelper.log(
     'Initial theme mode from settings:',
@@ -3443,10 +3501,11 @@ self.onInit = async function () {
     initAuthContext({ gcdrCustomerId, gcdrTenantId, gcdrApiKey: _gcdrApiKey, gcdrApiBaseUrl })
   );
 
-  // Show the default domain (first from the tree). switchContentState also dispatches myio:dashboard-state
+  // Show the initial tab: the menu's (deep link #<domain>, else first tab restrict_view allows),
+  // falling back to the first tree domain. switchContentState also dispatches myio:dashboard-state
   // and lazily creates that domain's info view (avoids the 0x0 chart loop on hidden sections).
   setTimeout(() => {
-    const first = _classificationTree?.domains?.[0]?.code;
+    const first = _menuInstance?.getCurrentDomain?.() || _classificationTree?.domains?.[0]?.code;
     if (first) switchContentState(first);
   }, 200);
 
@@ -3475,6 +3534,12 @@ self.onDestroy = function () {
   // Destroy main components
   _headerNotifTooltips?.destroy?.();
   _headerNotifTooltips = null;
+  try {
+    _reportsHubHandle?.close?.();
+  } catch {
+    /* hub already gone */
+  }
+  _reportsHubHandle = null;
   _alarmsView?.destroy?.();
   _alarmsView = null;
   _headerInstance?.destroy?.();

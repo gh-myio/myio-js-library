@@ -9,6 +9,19 @@ export {
   validateCatalog,
 } from './catalog';
 export { ReportsHubUserError } from './handlers';
+export {
+  buildTreeReportCatalog,
+  openTreeReportsHub,
+  TREE_REPORT_KIND,
+  TREE_REPORT_ALL_ID,
+} from './treeCatalog';
+export type {
+  TreeReportCatalog,
+  TreeReportCatalogOptions,
+  TreeReportClassified,
+  TreeReportDomainInfo,
+  OpenTreeReportsHubParams,
+} from './treeCatalog';
 export type {
   ReportDomain,
   GroupReportDomain,

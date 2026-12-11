@@ -116,6 +116,37 @@ export const MENU_SHOPPING_STYLES = `
   font-size: 20px;
 }
 
+.${PREFIX}-theme-toggle {
+  margin-left: auto;
+  background: none;
+  border: 0;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 6px;
+  font-family: inherit;
+}
+
+.${PREFIX}-theme-toggle:hover {
+  background: var(--hover-bg);
+}
+
+/* Collapsed: the toggle drops under the hamburger (only when the toggle exists) */
+.${PREFIX}-container.collapsed .${PREFIX}-header:has(.${PREFIX}-theme-toggle) {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.${PREFIX}-container.collapsed .${PREFIX}-theme-toggle {
+  margin: 0 auto;
+}
+
+.${PREFIX}-tab[hidden],
+.${PREFIX}-footer-btn[hidden] {
+  display: none !important;
+}
+
 /* ===== User Info Section ===== */
 .${PREFIX}-user {
   position: relative;
