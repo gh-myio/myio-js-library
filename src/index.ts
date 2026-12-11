@@ -1226,6 +1226,38 @@ export type {
   SettingsHubAction,
   SettingsHubHandlers,
   SettingsHubModalHandle,
+  SettingsHubThemeSource,
+} from './components/settings-hub';
+
+// S11 (v-5.4.0 migration): SuperAdmin settings modals opened from the hub — customer
+// SERVER_SCOPE attributes, ThingsBoard context injected by the caller.
+export {
+  openIntegrationSetupModal,
+  openDefaultDashboardModal,
+  openClientConfigModal,
+  createSettingsHubDomainHandlers,
+  INTEGRATION_SETUP_ATTRIBUTE,
+  INTEGRATION_SETUP_UPDATED_EVENT,
+  DEFAULT_DASHBOARD_ATTRIBUTE,
+  CLIENT_CONFIG_READ_KEYS,
+  TEMPERATURE_SETTINGS_UPDATED_EVENT,
+} from './components/settings-hub';
+export type {
+  SettingsModalContext,
+  SettingsModalHandle,
+  SettingsModalLogger,
+  SettingsModalUser,
+  OpenIntegrationSetupModalOptions,
+  IntegrationSetupPayload,
+  IntegrationGatewayKind,
+  IntegrationGatewayItem,
+  OpenDefaultDashboardModalOptions,
+  DefaultDashboardConfig,
+  DefaultDashboardChangelogEntry,
+  OpenClientConfigModalOptions,
+  ClientConfigPayload,
+  ClientConfigSavedInfo,
+  SettingsHubDomainHandlerOptions,
 } from './components/settings-hub';
 
 // RFC-0241: "🎯 Metas e Tarifas" area picker (Gestão de Metas · Metas × Consumo · Tarifas)
