@@ -693,7 +693,13 @@ export type {
   FooterConfigTemplate,
   SelectedEntity as FooterSelectedEntity,
   UnitType as FooterUnitType,
+  FooterDeviceRecord,
+  FooterGroupDropPayload,
+  FooterGroupDropResult,
+  FooterDomainDescriptor,
+  DomainMeasureSetting,
 } from './components/footer';
+export { formatDomainMeasure, resolveMeasureSetting, FOOTER_GROUP_DROP_MIME } from './components/footer';
 export {
   DEFAULT_FOOTER_COLORS,
   DEFAULT_DARK_THEME as FOOTER_DEFAULT_DARK_THEME,

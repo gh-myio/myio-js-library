@@ -86,6 +86,38 @@ export interface DomainDescriptor {
    * columns are peers: plain shares of their sum, no residual, no validation.
    */
   breakdown?: DomainBreakdownRule;
+
+  // --- Selection dock binding (how the footer shows and compares devices of this domain) ---
+  /**
+   * How a unit choice of the customer's measurement settings
+   * (`measurementDisplaySettings[code].unit`) renders the base value (which is in `unit`).
+   */
+  displayUnits?: Record<string, DomainDisplayUnit>;
+  /** Unit choice and decimals when the customer has no measurement settings for the domain. */
+  displayDefault?: { unit: string; decimalPlaces: number };
+  /** Which comparison modal the selection dock opens for devices of this domain. */
+  comparison?: DomainComparisonRule;
+}
+
+/** One selectable display unit of a domain: shown value = base × `factor` + `offset`. */
+export interface DomainDisplayUnit {
+  symbol: string;
+  factor?: number;
+  offset?: number;
+  /** At / above this base value the unit `scaleTo` is used instead (unless the setting forces the unit). */
+  scaleAt?: number;
+  scaleTo?: string;
+}
+
+/**
+ * Comparison of several devices of a domain:
+ *  - 'consumption': the period series of each device through the charts SDK;
+ *  - 'readings': the hourly reading series of each device (sensor offset applied by the modal).
+ */
+export interface DomainComparisonRule {
+  modal: 'consumption' | 'readings';
+  /** Series name: `readingType` of the consumption modal / path segment of the readings endpoint (default: the domain code). */
+  readingType?: string;
 }
 
 /**

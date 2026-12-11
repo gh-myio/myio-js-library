@@ -33,4 +33,12 @@ export const Energy: EnergyType = {
     residualIcon: '❓',
     tolerance: 0.02,
   },
+  // RFC-0108 measurement settings: automatic = MWh from 1 000 kWh on.
+  displayUnits: {
+    auto: { symbol: 'kWh', scaleAt: 1000, scaleTo: 'mwh' },
+    kwh: { symbol: 'kWh' },
+    mwh: { symbol: 'MWh', factor: 0.001 },
+  },
+  displayDefault: { unit: 'auto', decimalPlaces: 3 },
+  comparison: { modal: 'consumption', readingType: 'energy' },
 };

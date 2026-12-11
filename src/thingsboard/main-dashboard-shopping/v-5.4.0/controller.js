@@ -2971,7 +2971,27 @@ function createComponents() {
       selectionDomains: (_classificationTree?.domains || []).map((d) => d.code),
       // RFC-0211-footer: ingestion token + API hosts the comparison modal needs (mirrors v-5.2.0 FOOTER)
       dataApiHost: DATA_API_HOST,
-      chartsBaseUrl: CHARTS_BASE_URL,
+      chartsBaseUrl: CHARTS_BASE_URL || undefined,
+      // v-5.2.0 FOOTER parity, all driven by the lib descriptors: measurement-aware values,
+      // sum vs mean, which comparison modal opens, group / bare-id drops, dock scroll arrows.
+      domainMap: DOMAIN,
+      getMeasurementSettings: () => window.MyIOOrchestrator?.measurementDisplaySettings || null,
+      resolveDevice: (id) => {
+        const key = String(id || '');
+        return (
+          (window.STATE?.itemsBase || []).find((it) => String(it.id) === key || String(it.ingestionId) === key) ||
+          null
+        );
+      },
+      scrollArrows: true,
+      tbBaseUrl: THINGSBOARD_URL || '',
+      getIngestionTokenAsync: () => getIngestionBearer(),
+      getIdealRange: (code) =>
+        window.MyIOLibrary.resolveDomainIdealRange?.(window.MyIOUtils?.customerAttrs, DOMAIN[code]) || null,
+      getCustomerName: () => resolveShoppingName() || '',
+      // The comparison uses the period the header picked (same one the grids show).
+      getDateRange: () =>
+        _currentPeriod ? { start: _currentPeriod.startISO, end: _currentPeriod.endISO } : null,
       // Lazy build on first comparison: if the eager warm-up was skipped (creds
       // arrived late / absent at init), kick off a real toast-on-failure build now.
       getIngestionToken: () => {
@@ -3531,9 +3551,9 @@ self.onInit = async function () {
     LogHelper.warn('[RFC-0233] restrict_view:', err)
   );
 
-  // RFC-0211-footer: Charts SDK base URL from settings (parity with v-5.2.0); default PRODUCTION.
-  // The footer comparison modal loads the EnergyChartSDK UMD/iframes from here.
-  CHARTS_BASE_URL = settings.chartsBaseUrl || 'https://graphs.apps.myio-bas.com';
+  // RFC-0211-footer: Charts SDK base URL from settings (parity with v-5.2.0). Empty → the lib
+  // footer falls back to its own default (no URL literal in this controller).
+  CHARTS_BASE_URL = settings.chartsBaseUrl || '';
 
   // Apply initial theme and background
   // RFC-0139: the theme the user picked with the menu toggle (kept in the browser) wins over the default.

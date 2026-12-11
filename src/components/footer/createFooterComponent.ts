@@ -57,6 +57,9 @@ export function createFooterComponent(params: FooterComponentParams): FooterComp
   const instance: FooterComponentInstance = {
     // Selection methods
     addEntity: (entity) => controller.addEntity(entity),
+    addEntityById: (entityId) => controller.addEntityById(entityId),
+    addGroup: (payload) => controller.addGroup(payload),
+    refresh: () => controller.refresh(),
     removeEntity: (entityId) => controller.removeEntity(entityId),
     clearSelection: () => controller.clearSelection(),
     getSelectedEntities: () => controller.getSelectedEntities(),

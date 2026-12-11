@@ -22,7 +22,7 @@ export class ChipRenderer {
   /**
    * Create a chip element for a selected entity
    */
-  createChip(entity: SelectedEntity): HTMLElement {
+  createChip(entity: SelectedEntity, valueText?: string): HTMLElement {
     const chip = document.createElement('div');
     chip.className = 'myio-footer-chip';
     chip.dataset.entityId = entity.id;
@@ -40,7 +40,8 @@ export class ChipRenderer {
     // Value
     const value = document.createElement('span');
     value.className = 'myio-footer-chip-value';
-    value.textContent = this.formatValue(entity.lastValue, entity.unit);
+    // `valueText`: already formatted by the caller (measurement settings); else number + raw unit.
+    value.textContent = valueText ?? this.formatValue(entity.lastValue, entity.unit);
 
     content.appendChild(name);
     content.appendChild(value);

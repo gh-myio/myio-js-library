@@ -31,6 +31,13 @@ export const Water: WaterType = {
     residualIcon: '❓',
     tolerance: 0.02,
   },
+  // RFC-0108 measurement settings.
+  displayUnits: {
+    m3: { symbol: 'm³' },
+    liters: { symbol: 'L', factor: 1000 },
+  },
+  displayDefault: { unit: 'm3', decimalPlaces: 3 },
+  comparison: { modal: 'consumption', readingType: 'water' },
   deviceKinds: {
     default: 'meter',
     rules: [

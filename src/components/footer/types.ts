@@ -3,6 +3,8 @@
  * Type definitions for the Footer Component
  */
 
+import type { FooterDomainDescriptor } from './valueFormat';
+
 /**
  * Theme mode for the Footer Component
  */
@@ -359,6 +361,53 @@ export interface FooterComponentParams {
   /** Enable debug logging (default: false) */
   debug?: boolean;
 
+  // ============== v-5.2.0 FOOTER parity (all optional) ==============
+
+  /**
+   * Domain descriptors keyed by the selection's unit type (the entity `icon`, i.e. the domain
+   * code). With a descriptor the dock formats values through the customer's measurement
+   * settings (`displayUnits`), averages instead of summing an instant domain (`measureKind`)
+   * and opens the comparison modal the descriptor names (`comparison`). Unit types without a
+   * descriptor keep the built-in behaviour.
+   */
+  domainMap?: Record<string, FooterDomainDescriptor> | null;
+
+  /** Customer `measurementDisplaySettings` (object or JSON text); read at every render. */
+  getMeasurementSettings?: () => unknown;
+
+  /**
+   * Looks a device up by id (bare-id / group drops whose device is not in the store yet, and
+   * the ingestion id + sensor offset the readings comparison needs).
+   */
+  resolveDevice?: (id: string) => FooterDeviceRecord | null | undefined;
+
+  /** ◀ ▶ buttons that scroll the chips while the dock overflows (default: off). */
+  scrollArrows?: boolean;
+
+  /** ThingsBoard JWT for the comparison modals (default: `localStorage.jwt_token`). */
+  getTbToken?: () => string | null | undefined;
+
+  /** ThingsBoard base URL of the readings fallback (default: same origin). */
+  tbBaseUrl?: string;
+
+  /** Awaited when `getIngestionToken` has nothing yet (lazy token build). */
+  getIngestionTokenAsync?: () => Promise<string | null | undefined>;
+
+  /** Ideal range of an instant domain, per unit type (readings comparison). */
+  getIdealRange?: (unitType: string) => { min?: number | null; max?: number | null } | null | undefined;
+
+  /** Customer name shown by the comparison modal. */
+  getCustomerName?: () => string | null | undefined;
+
+  /** Modal functions (default: `window.MyIOLibrary.*`). */
+  comparisonOpeners?: {
+    openDashboardPopupEnergy?: (params: Record<string, unknown>) => unknown;
+    openTemperatureComparisonModal?: (params: Record<string, unknown>) => unknown;
+  };
+
+  /** `fetch` used by the readings comparison (default: global fetch). */
+  fetchImpl?: typeof fetch;
+
   // ============== Callbacks ==============
 
   /** Called when compare button is clicked */
@@ -383,10 +432,59 @@ export interface FooterComponentParams {
   onError?: (error: Error) => void;
 }
 
+/** A dashboard device as `resolveDevice` returns it (ShoppingDeviceMeta-compatible). */
+export interface FooterDeviceRecord {
+  id?: string;
+  entityId?: string;
+  ingestionId?: string;
+  labelOrName?: string;
+  label?: string;
+  name?: string;
+  /** Domain code — becomes the entity's unit type. */
+  domain?: string;
+  value?: number | null;
+  customerName?: string;
+  temperatureOffset?: number;
+  offSetTemperature?: number;
+  [key: string]: unknown;
+}
+
+/** Payload of a group drop (`application/x-myio-group`, an info-panel category card). */
+export interface FooterGroupDropPayload {
+  type?: string;
+  group?: string;
+  label?: string;
+  /** Domain code of the group's devices. */
+  domain?: string;
+  deviceIds: string[];
+}
+
+export interface FooterGroupDropResult {
+  requested: number;
+  added: number;
+  limitReached: boolean;
+  /** The group's unit type differs from the current selection: nothing was added. */
+  mixed: boolean;
+}
+
+export const FOOTER_GROUP_DROP_MIME = 'application/x-myio-group';
+
 /**
  * Footer component instance returned by createFooterComponent
  */
 export interface FooterComponentInstance {
+  /**
+   * Adds a device by id: already registered in the store, or found through `resolveDevice`.
+   * @returns true if added
+   */
+  addEntityById: (entityId: string) => boolean;
+
+  /** Adds every device of a group, up to the selection limit; refuses a different unit type. */
+  addGroup: (payload: FooterGroupDropPayload) => FooterGroupDropResult;
+
+  /** Re-renders chips and totals (e.g. after the measurement settings changed). */
+  refresh: () => void;
+
   // ============== Selection Methods ==============
 
   /**
@@ -495,6 +593,9 @@ export type FooterEventType = 'compare-click' | 'clear-click' | 'chip-remove' | 
  * Event handler for FooterView events
  */
 export type FooterEventHandler = (data?: string | SelectedEntity) => void;
+
+/** What the view hands over on a drop: one device (id + optional entity JSON) or a group. */
+export type FooterDropData = { id: string; entityJson?: string } | { group: FooterGroupDropPayload };
 
 /**
  * Comparison modal data source

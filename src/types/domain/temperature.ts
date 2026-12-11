@@ -28,4 +28,12 @@ export const Temperature: TemperatureType = {
   validRange: { min: 15, max: 40 },
   idealRangeKeys: { min: 'minTemperature', max: 'maxTemperature' },
   deviceKinds: { default: 'thermostat', rules: [{ kind: 'thermostat', prefixes: ['TERMOSTATO'] }] },
+  // RFC-0108 measurement settings.
+  displayUnits: {
+    celsius: { symbol: '°C' },
+    fahrenheit: { symbol: '°F', factor: 1.8, offset: 32 },
+  },
+  displayDefault: { unit: 'celsius', decimalPlaces: 1 },
+  // Readings are compared as hourly series per sensor (Data Apps API + sensor offset).
+  comparison: { modal: 'readings', readingType: 'temperature' },
 };

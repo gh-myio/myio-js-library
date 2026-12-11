@@ -242,7 +242,10 @@ export interface TelemetryInfoShoppingParams {
   /** Column cards can be dragged onto the footer dock (`application/x-myio-group`). */
   enableGroupDrag?: boolean;
   /** Store the dragged devices are registered in (default: the dashboard MyIOSelectionStore). */
-  selectionStore?: { registerEntity?: (entity: Record<string, unknown>) => void } | null;
+  selectionStore?: {
+    registerEntity?: (entity: Record<string, unknown>) => void;
+    entities?: Map<string, unknown>;
+  } | null;
   /** Shows a banner while a header / grid alarm filter is active. */
   alarmFilterBanner?: boolean;
   /** Export functions of the tooltip footer (default: the grid CSV / XLS / PDF exporters). */

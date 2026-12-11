@@ -1213,15 +1213,16 @@ export class TelemetryInfoShoppingView {
       e.preventDefault(); // nothing to carry
       return;
     }
-    const win = window as unknown as {
-      MyIOLibrary?: { MyIOSelectionStore?: { registerEntity?: (x: Record<string, unknown>) => void } };
-      MyIOSelectionStore?: { registerEntity?: (x: Record<string, unknown>) => void };
-    };
-    const store = this.params.selectionStore ?? win.MyIOLibrary?.MyIOSelectionStore ?? win.MyIOSelectionStore;
+    type Store = { registerEntity?: (x: Record<string, unknown>) => void; entities?: Map<string, unknown> };
+    const win = window as unknown as { MyIOLibrary?: { MyIOSelectionStore?: Store }; MyIOSelectionStore?: Store };
+    const store: Store | null | undefined =
+      this.params.selectionStore ?? win.MyIOLibrary?.MyIOSelectionStore ?? win.MyIOSelectionStore;
     const deviceIds: string[] = [];
     for (const d of devices) {
       const id = String(d.id || d.entityId);
       deviceIds.push(id);
+      // A device card already registered itself: keep that entity (same unit type as a card selection).
+      if (store?.entities?.has?.(id)) continue;
       try {
         const label = infoDeviceLabel(d);
         store?.registerEntity?.({
