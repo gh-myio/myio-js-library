@@ -6,9 +6,14 @@ import {
   DEVICE_CHANGES_TTL_MS,
   DEVICE_CHANGE_MAX_AUTH_FAILURES,
   DEVICE_CHANGE_RETRY_DELAYS_MS,
+  GENERAL_CHANGE_FATAL_WARNING,
+  GENERAL_CHANGE_RETRY_WARNING,
+  IDENTIFIER_CHANGE_RETRY_WARNING,
   LABEL_CHANGE_FATAL_WARNING,
   LABEL_CHANGE_RETRY_WARNING,
+  buildDeviceChangesEntry,
   buildLabelChangeEntry,
+  deviceChangeMessages,
   flushPendingDeviceChanges,
   pruneDeviceChangesQueue,
   readDeviceChangesQueue,
@@ -279,5 +284,51 @@ describe('deviceChangesQueue — reenvio na próxima abertura (flush)', () => {
     localStorage.setItem(DEVICE_CHANGES_QUEUE_KEY, '{not json');
     const { deps } = setup([201]);
     await expect(flushPendingDeviceChanges(deps)).resolves.toEqual({ sent: 0, remaining: 0 });
+  });
+});
+
+// ED-1413 (aba Geral): um Salvar = uma entrada com todos os campos alterados
+describe('deviceChangesQueue — entrada consolidada da aba Geral', () => {
+  it('buildDeviceChangesEntry: todos os campos num corpo só, com batchId opcional', () => {
+    const e = buildDeviceChangesEntry({
+      gcdrDeviceId: 'gcdr-dev-1',
+      tbDeviceId: 'tb-dev-1',
+      changes: [
+        { field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' },
+        { field: 'floor', from: '', to: 'L4' },
+        { field: 'instantaneousLimits', from: null, to: { normal: { down: 0, up: 200 } } },
+      ],
+      changedBy: AUTHOR,
+      scope: 'cust-1',
+      batchId: 'batch-1',
+    });
+    expect(e.body).toEqual({
+      changeId: e.changeId,
+      source: 'tb-settings-modal',
+      changes: [
+        { field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' },
+        { field: 'floor', from: '', to: 'L4' },
+        { field: 'instantaneousLimits', from: null, to: { normal: { down: 0, up: 200 } } },
+      ],
+      changedBy: AUTHOR,
+      batchId: 'batch-1',
+    });
+    expect(e.scope).toBe('cust-1');
+  });
+
+  it('buildLabelChangeEntry continua igual (corpo só com a etiqueta, sem batchId)', () => {
+    const e = entry();
+    expect(e.body.changes).toEqual([{ field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' }]);
+    expect('batchId' in e.body).toBe(false);
+  });
+
+  it('mensagens: só etiqueta / só LUC mantêm as suas; o resto usa a genérica', () => {
+    expect(deviceChangeMessages(['label']).retry).toBe(LABEL_CHANGE_RETRY_WARNING);
+    expect(deviceChangeMessages(['identifier']).retry).toBe(IDENTIFIER_CHANGE_RETRY_WARNING);
+    expect(deviceChangeMessages(['floor'])).toEqual({
+      retry: GENERAL_CHANGE_RETRY_WARNING,
+      fatal: GENERAL_CHANGE_FATAL_WARNING,
+    });
+    expect(deviceChangeMessages(['label', 'floor']).retry).toBe(GENERAL_CHANGE_RETRY_WARNING);
   });
 });

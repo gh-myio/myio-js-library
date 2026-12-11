@@ -171,6 +171,65 @@ describe('AnnotationsTab — system type card (ED-1412)', () => {
     expect(change.querySelector('.annotation-card__change-to')?.textContent).toBe('{"a":1}');
   });
 
+  it('ED-1413 (aba Geral): meta.changes → uma linha por campo, com rótulo e de → para', async () => {
+    const { container } = await mountTab([
+      makeAnnotation({
+        id: 'sys-many',
+        type: 'system',
+        createdBy: SYSTEM_USER,
+        text: 'Cadastro alterado',
+        meta: {
+          fields: ['label', 'floor', 'instantaneousLimits'],
+          changes: [
+            { field: 'label', from: 'OUTBACK', to: 'NOVA LOJA' },
+            { field: 'floor', from: '', to: '<b>L4</b>' },
+            {
+              field: 'instantaneousLimits',
+              from: null,
+              to: {
+                standby: { down: null, up: null },
+                normal: { down: 0, up: 200 },
+                alert: { down: null, up: null },
+                failure: { down: null, up: null },
+              },
+            },
+          ],
+        },
+      }),
+    ]);
+    const rows = card(container, 'sys-many').querySelectorAll('.annotation-card__change-row');
+
+    expect(rows).toHaveLength(3);
+    expect(rows[0].querySelector('.annotation-card__change-field')?.textContent).toBe('Etiqueta:');
+    expect(rows[0].querySelector('.annotation-card__change-from')?.textContent).toBe('OUTBACK');
+    expect(rows[0].querySelector('.annotation-card__change-to')?.textContent).toBe('NOVA LOJA');
+    expect(rows[1].querySelector('.annotation-card__change-from')?.textContent).toBe('—');
+    expect(rows[1].querySelector('b')).toBeNull();
+    expect(rows[1].querySelector('.annotation-card__change-to')?.textContent).toBe('<b>L4</b>');
+    expect(rows[2].textContent).toContain('Limites de telemetria instantânea:');
+    expect(rows[2].textContent).toContain('Normal: (vazio) → 0–200 W');
+  });
+
+  it('ED-1413: só os limites (meta.field = instantaneousLimits) → faixas, não JSON', async () => {
+    const limits = (up: number | null) => ({
+      standby: { down: null, up: null },
+      normal: { down: 0, up },
+      alert: { down: null, up: null },
+      failure: { down: null, up: null },
+    });
+    const { container } = await mountTab([
+      makeAnnotation({
+        id: 'sys-lim',
+        type: 'system',
+        createdBy: SYSTEM_USER,
+        meta: { field: 'instantaneousLimits', from: limits(150), to: limits(200) },
+      }),
+    ]);
+    const change = card(container, 'sys-lim').querySelector('.annotation-card__change')!;
+    expect(change.textContent).toContain('Normal: 0–150 W → 0–200 W');
+    expect(change.textContent).not.toContain('{');
+  });
+
   it('shows the change and no archive button in the detail modal', async () => {
     const { container } = await mountTab([systemWithMeta]);
     card(container, 'sys-1').querySelector<HTMLElement>('[data-action="details"]')!.click();

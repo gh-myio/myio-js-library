@@ -18,6 +18,7 @@
 
 import { openConfirmDialog } from '../dialog';
 import type { ConfirmDialogParams } from '../dialog/types';
+import { formatChangeLines, SAVE_CONFIRM_MANY_HEADER, type GeneralFieldChange } from './generalFormChanges';
 
 /** One device of this dashboard that shares the identifier (MAIN `findDevicesByIdentifier`). */
 export interface SpaceSibling {
@@ -142,6 +143,11 @@ export async function confirmIdentifierChange(input: {
   from: string;
   to: string;
   siblings: SpaceSibling[];
+  /**
+   * Every General-form change of this save (the identifier included). With 2+, the same
+   * dialog also lists them — the user confirms the whole save once, never twice.
+   */
+  changes?: GeneralFieldChange[];
   container?: HTMLElement;
   theme?: 'light' | 'dark';
   /** Test seam; default `openConfirmDialog` (RFC-0205). */
@@ -151,7 +157,10 @@ export async function confirmIdentifierChange(input: {
   const open = input.openDialog ?? openConfirmDialog;
   const choice = await open({
     title: IDENTIFIER_DIALOG_TITLE,
-    message: buildIdentifierDialogMessage(input.from, input.to, input.siblings),
+    message:
+      (input.changes && input.changes.length > 1
+        ? `${SAVE_CONFIRM_MANY_HEADER}\n${formatChangeLines(input.changes)}\n\n`
+        : '') + buildIdentifierDialogMessage(input.from, input.to, input.siblings),
     buttons: [
       { label: IDENTIFIER_BTN_ONE, variant: 'secondary', value: IDENTIFIER_SCOPE_ONE },
       { label: IDENTIFIER_BTN_ALL, variant: 'primary', value: IDENTIFIER_SCOPE_ALL },

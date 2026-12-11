@@ -25,13 +25,15 @@ import {
   unionCommercialTargets,
 } from './commercialTwin';
 import {
-  buildLabelChangeEntry,
+  buildDeviceChangesEntry,
+  deviceChangeMessages,
   flushPendingDeviceChanges,
   recordDeviceChange,
   recordIdentifierChanges,
   type DeviceChangesDeps,
   type IdentifierChangeTarget,
 } from './device-changes/deviceChangesQueue';
+import { LIMIT_STATUSES, limitInputNames, type GeneralFieldChange } from './generalFormChanges';
 import {
   describeSiblingFailures,
   findSpaceSiblings,
@@ -229,32 +231,70 @@ export class SettingsController {
   }
 
   /**
-   * ED-1413: registers a confirmed label change in GCDR (G-2). Called only
-   * after ThingsBoard saved the label; never undoes TB and never blocks the
-   * modal — failures are retried by the queue with the same changeId.
+   * ED-1413 (aba Geral): the confirmed changes that reached ThingsBoard on the open device
+   * — partial saves included, like the label before. They become the view's loaded values
+   * and go to GCDR as ONE entry (one `system` annotation). Never throws.
    */
-  private recordLabelChange(meta: SaveMeta): void {
-    const change = meta.labelChange;
-    if (!change) return;
+  private afterGeneralWrite(meta: SaveMeta, result: PersistResult): void {
+    try {
+      const device = result.written?.find((w) => w.deviceId === this.params.deviceId);
+      const written = (meta.generalChanges || []).filter((c) => SettingsController.reachedTb(c, device));
+      if (written.length === 0) return;
+      this.view.setLoadedGeneral(written);
+      this.recordGeneralChanges(written, meta, result);
+    } catch (error) {
+      console.error('[SettingsModal] ED-1413: failed to record the General changes in GCDR:', error);
+    }
+  }
+
+  /** Did this change reach ThingsBoard on the open device? (label → entity; limits → their JSON) */
+  private static reachedTb(change: GeneralFieldChange, device: PersistedEntityWrites | undefined): boolean {
+    if (!device) return false;
+    if (change.field === 'label') return device.label !== undefined;
+    const attrs = device.attributes || {};
+    if (change.field === 'instantaneousLimits') {
+      return (
+        attrs.deviceMapInstaneousPower !== undefined ||
+        LIMIT_STATUSES.some((s) => {
+          const names = limitInputNames(s);
+          return attrs[names.down] !== undefined || attrs[names.up] !== undefined;
+        })
+      );
+    }
+    return attrs[change.field] !== undefined;
+  }
+
+  /**
+   * ED-1413: one G-2 entry with every written field of the open device. GCDR registration
+   * never undoes TB and never blocks the modal — failures are retried by the queue with
+   * the same changeId. No gcdrDeviceId → saved in ThingsBoard only (console warning).
+   */
+  private recordGeneralChanges(written: GeneralFieldChange[], meta: SaveMeta, result: PersistResult): void {
     const gcdrDeviceId = this.gcdrDeviceId || this.params.gcdrDeviceId;
+    const changes = written.map((c) => ({ field: c.field, from: c.from, to: c.to }));
     if (!gcdrDeviceId) {
       console.warn(
-        '[SettingsModal] ED-1413: device sem gcdrDeviceId — troca de etiqueta salva só no ThingsBoard (sem registro no GCDR)',
-        { deviceId: this.params.deviceId, from: change.from, to: change.to }
+        '[SettingsModal] ED-1413: device sem gcdrDeviceId — alterações salvas só no ThingsBoard (sem registro no GCDR)',
+        { deviceId: this.params.deviceId, changes }
       );
       return;
     }
     const deps = this.deviceChangesDeps();
-    const entry = buildLabelChangeEntry({
+    // RFC-0243 A2: "atualizar todos" — the open device's entry shares the siblings' batchId
+    const batchId =
+      meta.identifierChange?.scope === 'all' && written.some((c) => c.field === 'identifier')
+        ? result.identifierBatchId
+        : undefined;
+    const entry = buildDeviceChangesEntry({
       gcdrDeviceId,
       tbDeviceId: this.params.deviceId,
-      from: change.from,
-      to: change.to,
+      changes,
       changedBy: meta.changedBy,
       scope: deps.scope,
+      batchId,
     });
-    void recordDeviceChange(entry, deps).catch((error) =>
-      console.error('[SettingsModal] ED-1413: failed to record label change in GCDR:', error)
+    void recordDeviceChange(entry, deps, deviceChangeMessages(changes.map((c) => c.field))).catch((error) =>
+      console.error('[SettingsModal] ED-1413: failed to record the General changes in GCDR:', error)
     );
   }
 
@@ -433,15 +473,12 @@ export class SettingsController {
     try {
       const result = await this.saveSettings(formData, meta);
 
-      // ED-1413: the label reached ThingsBoard → register the confirmed change
-      // in GCDR (even if another part of the save failed) and stop treating it
-      // as pending in the view, so a retry of the rest doesn't re-ask/re-record.
-      if (meta?.labelChange && result.entity?.ok) {
-        this.view.setLoadedLabel(meta.labelChange.to);
-        this.recordLabelChange(meta);
-      }
+      // ED-1413: the confirmed General changes that reached ThingsBoard → one GCDR entry
+      // (even if another part of the save failed) and no longer pending in the view, so a
+      // retry of the rest doesn't re-ask/re-record.
+      if (meta?.generalChanges?.length) this.afterGeneralWrite(meta, result);
 
-      // RFC-0243 A2: same for the identifier — every device it reached gets its GCDR history
+      // RFC-0243 A2: "atualizar todos" — every sibling the identifier reached gets its GCDR history
       if (meta?.identifierChange) this.afterIdentifierWrite(meta, result);
 
       // RFC-0243: built from what was actually written, BEFORE choosing the
@@ -496,8 +533,9 @@ export class SettingsController {
 
   /**
    * RFC-0243 A2: the identifier write is confirmed per device. Refreshes the view's
-   * baseline and records the change in GCDR (ED-1413 queue): "apenas este" = the open
-   * device only; "todos" = every written device, same batchId. Never throws.
+   * baseline; with "todos" each written sibling gets its own GCDR entry (ED-1413 queue,
+   * same batchId). The open device's change travels in its General entry
+   * (`recordGeneralChanges`) — one annotation per save. Never throws.
    */
   private afterIdentifierWrite(meta: SaveMeta, result: PersistResult): void {
     const change = meta.identifierChange;
@@ -507,27 +545,20 @@ export class SettingsController {
       const deviceWritten = device?.attributes?.identifier !== undefined;
       if (!deviceWritten) return;
       this.view.setLoadedIdentifier(change.to);
+      if (change.scope !== 'all') return;
 
-      const targets: IdentifierChangeTarget[] = [
-        {
-          tbDeviceId: this.params.deviceId,
-          gcdrDeviceId: this.gcdrDeviceId || this.params.gcdrDeviceId,
-          from: change.from,
-          label: this.params.label,
-        },
-      ];
-      if (change.scope === 'all') {
-        const okIds = new Set((result.identifierSiblings || []).filter((s) => s.ok).map((s) => s.deviceId));
-        for (const sibling of change.siblings) {
-          if (!okIds.has(sibling.tbId)) continue;
-          targets.push({
-            tbDeviceId: sibling.tbId,
-            gcdrDeviceId: sibling.gcdrDeviceId,
-            from: String(sibling.identifier ?? change.from).trim(),
-            label: sibling.label || sibling.name,
-          });
-        }
+      const okIds = new Set((result.identifierSiblings || []).filter((s) => s.ok).map((s) => s.deviceId));
+      const targets: IdentifierChangeTarget[] = [];
+      for (const sibling of change.siblings) {
+        if (!okIds.has(sibling.tbId)) continue;
+        targets.push({
+          tbDeviceId: sibling.tbId,
+          gcdrDeviceId: sibling.gcdrDeviceId,
+          from: String(sibling.identifier ?? change.from).trim(),
+          label: sibling.label || sibling.name,
+        });
       }
+      if (targets.length === 0) return;
       recordIdentifierChanges(
         { targets, to: change.to, changedBy: meta.changedBy, batchId: result.identifierBatchId },
         this.deviceChangesDeps()
