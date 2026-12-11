@@ -30,7 +30,12 @@ export interface HeaderAlarmTooltipLike {
   _hideTimer?: ReturnType<typeof setTimeout> | null;
   _isMouseOver?: boolean;
   _isPinned?: boolean;
+  /** The library tooltip's `configure` (toggle / footer handlers). */
+  configure?(opts: Record<string, unknown>): void;
 }
+
+/** Customer flags the alarm panel's toggles change (ThingsBoard customer SERVER_SCOPE keys). */
+export type HeaderAlarmSettingKey = 'alarmNotificationsEnabled' | 'showOfflineAlarms' | 'isInternalSupportRule';
 
 /** Subset of the library `HeaderAnnotationsPanel` used here. */
 export interface HeaderAnnotationsPanelLike {
@@ -51,6 +56,15 @@ export interface HeaderShoppingNotifTooltipsParams {
   /** Rich alarm tooltip. Resolved lazily on every hover; falls back to the summary panel. */
   getAlarmTooltip?: () => HeaderAlarmTooltipLike | null | undefined;
   getAnnotationsPanel?: () => HeaderAnnotationsPanelLike | null | undefined;
+  /**
+   * Persist a toggle of the rich alarm panel. The panel itself only changes the in-memory flag
+   * and dispatches its event (`myio:offline-alarms-toggle`, `myio:internal-support-rule-changed`);
+   * nothing is written anywhere unless the caller implements this. When the rich tooltip is
+   * attached through here its own default ThingsBoard write is always replaced by this callback.
+   */
+  onPersistAlarmSetting?: (key: HeaderAlarmSettingKey, value: boolean) => void;
+  /** "Regras de Alarmes" button of the rich alarm panel. Default: the tooltip's own handler. */
+  onOpenAlarmMap?: () => void;
   /** Delay before the summary panel hides after the pointer leaves (ms). Default 200. */
   hideDelayMs?: number;
 }
@@ -218,12 +232,33 @@ export function attachHeaderShoppingNotifTooltips(
     });
   }
 
+  // Route the rich panel's toggles through the caller: in memory + event only, persistence
+  // injected. Done once per tooltip object (it is resolved lazily, so also on first hover).
+  const configured = new WeakSet<object>();
+  function configureRich(rich: HeaderAlarmTooltipLike | null | undefined): void {
+    if (!rich || typeof rich.configure !== 'function' || configured.has(rich)) return;
+    configured.add(rich);
+    const persist =
+      (key: HeaderAlarmSettingKey) =>
+      (ctx: { value?: boolean } | undefined): void =>
+        params.onPersistAlarmSetting?.(key, ctx?.value === true);
+    const opts: Record<string, unknown> = {
+      onToggleNotifications: persist('alarmNotificationsEnabled'),
+      onToggleOffline: persist('showOfflineAlarms'),
+      onToggleInternalRule: persist('isInternalSupportRule'),
+    };
+    if (params.onOpenAlarmMap) opts.onOpenAlarmMap = params.onOpenAlarmMap;
+    rich.configure(opts);
+  }
+  configureRich(params.getAlarmTooltip?.());
+
   // 🔔 alarms
   bind(
     '#tbx-btn-alarm-notif',
     (btn) => {
       const rich = params.getAlarmTooltip?.();
       if (rich) {
+        configureRich(rich);
         if (rich._hideTimer) {
           clearTimeout(rich._hideTimer);
           rich._hideTimer = null;

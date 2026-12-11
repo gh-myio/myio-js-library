@@ -62,6 +62,22 @@ export interface ShoppingDeviceMeta {
   /** Domain / column codes from the tree (empty for devices outside the taxonomy). */
   domain: string;
   column: string;
+  /** GCDR registry status (`device.status`) — what the header "Status Disp." filter selects on. */
+  gcdrStatus: GcdrDeviceStatus;
+}
+
+/** GCDR `device.status` reduced to what the header filter offers (DELETED counts as INACTIVE). */
+export type GcdrDeviceStatus = 'ACTIVE' | 'INACTIVE' | 'UNKNOWN';
+/** Values of `myio:device-status-filter` (v-5.2.0 contract). */
+export type DeviceStatusFilterValue = 'all' | GcdrDeviceStatus;
+export const DEVICE_STATUS_FILTER_VALUES: DeviceStatusFilterValue[] = ['all', 'ACTIVE', 'INACTIVE', 'UNKNOWN'];
+
+/** `ACTIVE` | `INACTIVE` (INACTIVE / DELETED) | `UNKNOWN` (record without a registry status). */
+export function resolveGcdrDeviceStatus(status: unknown): GcdrDeviceStatus {
+  const s = String(status ?? '').trim().toUpperCase();
+  if (s === 'ACTIVE') return 'ACTIVE';
+  if (s === 'INACTIVE' || s === 'DELETED') return 'INACTIVE';
+  return 'UNKNOWN';
 }
 
 export interface ClassifiedDevices {
@@ -105,6 +121,7 @@ export function gcdrDeviceToMeta(dev: GcdrDeviceRecord): ShoppingDeviceMeta {
     consumption: null,
     domain: '',
     column: '',
+    gcdrStatus: resolveGcdrDeviceStatus(dev.status),
   };
 }
 
@@ -251,4 +268,71 @@ export function buildGcdrDeviceNameMap(
     map.set(String(it.gcdrDeviceId), it.labelOrName || it.name || String(it.gcdrDeviceId));
   }
   return map;
+}
+
+// ── Header device filters (v-5.2.0 HEADER → MAIN_VIEW / TELEMETRY) ────────────
+
+/** Global filters the header drives. Every member is optional: an absent one is off. */
+export interface DashboardDeviceFilters {
+  /** `myio:device-status-filter` value. `all` (default) keeps everything. */
+  deviceStatus?: DeviceStatusFilterValue;
+  /** `myio:global-alarm-filter` on: keep only devices whose `gcdrDeviceId` is in the set. */
+  alarmDeviceIds?: { has(id: string): boolean } | null;
+  /** `myio:global-annotation-filter` on: keep only devices this predicate accepts. */
+  hasAnnotation?: ((item: ShoppingDeviceMeta) => boolean) | null;
+}
+
+/** Apply the header filters to a device list (same objects, same order). */
+export function filterDashboardDevices<T extends Partial<ShoppingDeviceMeta>>(
+  items: T[] | null | undefined,
+  filters: DashboardDeviceFilters | null | undefined
+): T[] {
+  let list = Array.isArray(items) ? items : [];
+  const f = filters || {};
+  if (f.deviceStatus && f.deviceStatus !== 'all') {
+    list = list.filter((it) => (it?.gcdrStatus || 'UNKNOWN') === f.deviceStatus);
+  }
+  if (f.alarmDeviceIds) {
+    const ids = f.alarmDeviceIds;
+    list = list.filter((it) => !!it?.gcdrDeviceId && ids.has(String(it.gcdrDeviceId)));
+  }
+  if (f.hasAnnotation) {
+    const has = f.hasAnnotation;
+    list = list.filter((it) => has(it as unknown as ShoppingDeviceMeta));
+  }
+  return list;
+}
+
+/** Payload of `myio:device-status-options` (v-5.2.0 contract) — what the header slider renders. */
+export interface DeviceStatusOptions {
+  available: boolean;
+  value: DeviceStatusFilterValue;
+  counts: Record<DeviceStatusFilterValue, number>;
+  hasUnknown: boolean;
+  /** Domain code the counts are scoped to; `null` = every domain. */
+  domain: string | null;
+  /** Human label of that domain for the option tooltips (empty when not scoped). */
+  domainLabel: string;
+}
+
+/** Count the (unfiltered) devices by registry status for the header slider. */
+export function buildDeviceStatusOptions(
+  items: Array<Partial<ShoppingDeviceMeta>> | null | undefined,
+  value: DeviceStatusFilterValue = 'all',
+  scope: { domain?: string | null; domainLabel?: string } = {}
+): DeviceStatusOptions {
+  const counts: DeviceStatusOptions['counts'] = { all: 0, ACTIVE: 0, INACTIVE: 0, UNKNOWN: 0 };
+  for (const it of items || []) {
+    if (!it) continue;
+    counts.all++;
+    counts[it.gcdrStatus || 'UNKNOWN']++;
+  }
+  return {
+    available: counts.all > 0,
+    value,
+    counts,
+    hasUnknown: counts.UNKNOWN > 0,
+    domain: scope.domain || null,
+    domainLabel: scope.domain ? scope.domainLabel || '' : '',
+  };
 }

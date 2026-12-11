@@ -105,6 +105,16 @@ let _dataProcessedOnce = false;
 let _currentPeriod = null;
 // RFC-0214: whether the alarm filter (show only devices with alarms) is currently active.
 let _alarmFilterActive = false;
+// Header global filters (v-5.2.0 HEADER): ✏️ only devices with annotations, "Status Disp." value.
+let _annotationFilterActive = false;
+let _deviceStatusFilter = 'all';
+// Content state currently shown (a tree domain code or ALARM_TAB) — scopes the status counts.
+let _activeTab = null;
+// Devices whose deviceProfile is outside the taxonomy (header indicator, MYIO users only).
+let _taxonomyIssues = null;
+// Effective tickets gate (tickets_enabled + tickets_only_to_myio + user e-mail); null = not evaluated.
+let _ticketsEnabled = null;
+let _ticketWizard = null;
 // Alarm view (lib createShoppingAlarmsView) — mounted lazily the first time its tab is shown.
 let _alarmsView = null;
 // The alarm tab is a content state of its own, not a tree domain: `${ALARM_TAB}_content` in the template.
@@ -135,6 +145,101 @@ function gcdrDeviceToMeta(dev) {
 }
 function classifyGcdrDevices(devices, tree) {
   return window.MyIOLibrary.classifyGcdrDevices(devices, tree);
+}
+
+// ── Header global filters → what the grids are fed with ─────────────────────────────────────
+// The header only announces a choice (myio:device-status-filter, myio:global-alarm-filter,
+// myio:global-annotation-filter); the filtering itself is the lib's filterDashboardDevices.
+// Every grid feed goes through feedGrid(), so the three filters always apply together.
+function headerDeviceFilters() {
+  const filters = { deviceStatus: _deviceStatusFilter };
+  if (_alarmFilterActive) {
+    filters.alarmDeviceIds = new Set(
+      visibleCustomerAlarms()
+        .map((a) => String(a.deviceId || ''))
+        .filter(Boolean)
+    );
+  }
+  if (_annotationFilterActive) {
+    const ano = window.AnnotationServiceOrchestrator;
+    filters.hasAnnotation = (it) =>
+      !!ano?.getByDevice?.(it.id)?.annotations?.some((a) => a.status !== 'archived');
+  }
+  return filters;
+}
+
+// Alarms that count on this dashboard: its own devices only, offline rule applied.
+function visibleCustomerAlarms() {
+  const lib = window.MyIOLibrary;
+  const o = window.MyIOOrchestrator;
+  const all = o?.customerAlarms || [];
+  const mine = o?.filterAlarmsToOrchestratedDevices?.(all) ?? all;
+  return lib.selectVisibleAlarms(mine, { showOffline: o?.showOfflineAlarms === true });
+}
+
+function feedGrid(code, columnKey, filters) {
+  const items = window.STATE?.classified?.[code]?.[columnKey] || [];
+  const visible = window.MyIOLibrary.filterDashboardDevices(items, filters || headerDeviceFilters());
+  _grids.get(`${code}::${columnKey}`)?.updateDevices?.(visible.map(toTelemetryDevice));
+}
+
+function feedAllGrids() {
+  const filters = headerDeviceFilters();
+  for (const d of _classificationTree?.domains || []) {
+    for (const c of d.columns) feedGrid(d.code, c.key, filters);
+  }
+}
+
+// "Status Disp." is global (parity v-5.2.0): totals (info + KPIs) follow it too. The alarm /
+// annotation filters only narrow the cards.
+function statusScoped(classified) {
+  if (_deviceStatusFilter === 'all') return classified || {};
+  const out = {};
+  for (const [code, columns] of Object.entries(classified || {})) {
+    out[code] = {};
+    for (const [key, items] of Object.entries(columns || {})) {
+      out[code][key] = window.MyIOLibrary.filterDashboardDevices(items, { deviceStatus: _deviceStatusFilter });
+    }
+  }
+  return out;
+}
+
+// Re-render one domain from window.STATE.classified: grids, breakdown and KPI summary.
+function renderDomain(d, filters) {
+  const scoped = statusScoped(window.STATE?.classified || {});
+  const all = [];
+  for (const c of d.columns) {
+    feedGrid(d.code, c.key, filters);
+    all.push(...(scoped[d.code]?.[c.key] || []));
+  }
+  updateOneInfo(d, scoped);
+  dispatchDomainSummary(d.code, all);
+}
+
+// Counts for the header slider, scoped to the open tab when it is a tree domain
+// (v-5.2.0 contract: myio:device-status-options + MyIOOrchestrator.deviceStatusFilterState).
+function publishDeviceStatusOptions() {
+  const lib = window.MyIOLibrary;
+  if (!lib?.buildDeviceStatusOptions) return;
+  const d = (_classificationTree?.domains || []).find((x) => x.code === _activeTab);
+  const items = d
+    ? lib.domainDevices(d, window.STATE?.classified || {})
+    : window.STATE?.itemsBase || [];
+  const detail = lib.buildDeviceStatusOptions(items, _deviceStatusFilter, {
+    domain: d?.code || null,
+    domainLabel: d ? d.label || DOMAIN[d.code]?.name || d.code : '',
+  });
+  if (window.MyIOOrchestrator) window.MyIOOrchestrator.deviceStatusFilterState = detail;
+  window.dispatchEvent(new CustomEvent('myio:device-status-options', { detail }));
+}
+
+// Taxonomy indicator (replaces the old toast): the header shows a chip only to MYIO users.
+// Called again once fetchAndUpdateUserInfo refined the SuperAdmin flag.
+function pushTaxonomyIssues() {
+  _headerInstance?.setTaxonomyIssues?.({
+    ...(_taxonomyIssues || { total: 0, unknownProfiles: {}, devices: [] }),
+    visible: window.MyIOUtils?.SuperAdmin === true,
+  });
 }
 
 // Publish the derived lookups v-5.2.0 MAIN_VIEW exposes, so library consumers written against
@@ -1827,28 +1932,37 @@ function processDataAndDispatchEvents() {
     const treeProfiles = Object.keys(_classificationTree?.profileIndex || {}).sort().join(', ');
     LogHelper.warn(`[classification] ${unknown.length}/${devices.length} devices não-mapeados. Profiles ausentes na árvore: ${dist}`);
     LogHelper.warn(`[classification] Profiles disponíveis na árvore GCDR: ${treeProfiles || '(nenhum)'}`);
-    toastWarn(
-      `[MAIN_VIEW v5.4.0] ${unknown.length} dispositivo(s) com deviceProfile fora da taxonomia GCDR: ${dist}. Cadastre esses profiles na árvore (/entities) para que apareçam nos cards.`
-    );
   }
+  // Fixed header indicator instead of a toast (which vanished): count + list, MYIO users only.
+  _taxonomyIssues = {
+    total: unknown.length,
+    unknownProfiles,
+    devices: unknown.map((u) => ({
+      name: u.name,
+      label: u.label,
+      identifier: u.identifier,
+      deviceProfile: u.deviceProfile,
+    })),
+  };
+  pushTaxonomyIssues();
 
   // Store global state + dispatch one summary per domain — structure from the GCDR tree.
   window.STATE = window.STATE || {};
   window.STATE.classified = classified;
   publishOrchestratedDevices(classified);
 
+  const filters = headerDeviceFilters();
+  const scoped = statusScoped(classified);
   for (const d of _classificationTree?.domains || []) {
     const code = d.code;
     const byColumn = classified[code] || {};
     const stateForDomain = {};
     const allDevices = [];
     for (const c of d.columns) {
-      const items = byColumn[c.key] || [];
-      stateForDomain[c.key] = { items };
-      allDevices.push(...items);
+      stateForDomain[c.key] = { items: byColumn[c.key] || [] };
+      allDevices.push(...(scoped[code]?.[c.key] || []));
       // Feed the grid directly (agnostic) — independent of the grid's fixed context→STATE map.
-      const grid = _grids.get(`${code}::${c.key}`);
-      grid?.updateDevices?.(items.map(toTelemetryDevice));
+      feedGrid(code, c.key, filters);
     }
     window.STATE[code] = stateForDomain;
 
@@ -1860,7 +1974,8 @@ function processDataAndDispatchEvents() {
   );
 
   // Update TelemetryInfo components with category data
-  updateTelemetryInfoComponents(classified);
+  updateTelemetryInfoComponents(scoped);
+  publishDeviceStatusOptions();
 
   LogHelper.log('Events dispatched');
   _dataProcessedOnce = true;
@@ -1935,7 +2050,7 @@ function ensureInfoInstance(code) {
       unit: DOMAIN[code]?.unit || '',
     })
   );
-  if (d) updateOneInfo(d, window.STATE?.classified || {});
+  if (d) updateOneInfo(d, statusScoped(window.STATE?.classified || {}));
 }
 
 // ============================================================================
@@ -2024,7 +2139,7 @@ async function enrichDomainValues(period) {
       const items = cls[d.code]?.[c.key] || [];
       if (!items.length) continue;
       items.forEach((it) => (it.dataLoading = loading));
-      _grids.get(`${d.code}::${c.key}`)?.updateDevices?.(items.map(toTelemetryDevice));
+      feedGrid(d.code, c.key);
     }
   };
   _classificationTree.domains.forEach((d) => setDomainLoading(d, true));
@@ -2041,11 +2156,14 @@ async function enrichDomainValues(period) {
   }
   const classified = window.STATE?.classified || {};
 
-  for (const d of _classificationTree.domains) {
+  // Domínios buscados em PARALELO: cada um resolve, aplica e renderiza de forma independente
+  // (o spinner de um domínio some assim que o valor DELE chega, sem esperar os demais). O guard
+  // de período obsoleto é reavaliado por domínio após o seu await.
+  const enrichOne = async (d) => {
     const code = d.code;
     const domainDevices = [];
     for (const c of d.columns) domainDevices.push(...(classified[code]?.[c.key] || []));
-    if (!domainDevices.length) continue;
+    if (!domainDevices.length) return;
 
     let resolver;
     try {
@@ -2054,10 +2172,10 @@ async function enrichDomainValues(period) {
       LogHelper.error(`[consumption] falha ao buscar valores de ${code}:`, err);
       toastError(`Falha ao carregar consumo de ${DOMAIN[code]?.name || code}.`);
       if (!stale()) setDomainLoading(d, false);
-      continue;
+      return;
     }
     if (stale()) {
-      LogHelper.warn(`[consumption] período mudou durante o fetch de ${code} — abortando run obsoleta.`);
+      LogHelper.warn(`[consumption] período mudou durante o fetch de ${code} — descartando run obsoleta.`);
       return;
     }
 
@@ -2066,16 +2184,19 @@ async function enrichDomainValues(period) {
     domainDevices.forEach((it) => (it.dataLoading = false));
 
     // Re-feed grids + breakdown + KPIs with the enriched values.
-    for (const c of d.columns) {
-      const items = classified[code]?.[c.key] || [];
-      _grids.get(`${code}::${c.key}`)?.updateDevices?.(items.map(toTelemetryDevice));
-    }
-    updateOneInfo(d, classified);
-    dispatchDomainSummary(code, domainDevices);
+    renderDomain(d);
     LogHelper.log(
       `[consumption] ${code}: ${applied}/${domainDevices.length} devices com valor (API retornou ${resolver.size} linhas)`
     );
-  }
+  };
+  await Promise.all(
+    _classificationTree.domains.map((d) =>
+      enrichOne(d).catch((err) => {
+        LogHelper.error(`[consumption] erro ao aplicar valores de ${d.code}:`, err);
+        if (!stale()) setDomainLoading(d, false);
+      })
+    )
+  );
 }
 
 // ============================================================================
@@ -2332,27 +2453,48 @@ function updateAlarmBadge() {
   _headerInstance?.setAlarmBadge?.(count, { loading: false, configured: true });
 }
 
-// Alarm filter toggle: re-feed each dynamic grid with only devices that have alarms (or restore all).
-function toggleAlarmFilter() {
-  if (!window.MyIOOrchestrator?.alarmsConfigured) return;
-  const alarms = window.MyIOOrchestrator?.customerAlarms || [];
-  if (!_alarmFilterActive && alarms.length === 0) return; // nothing to filter
-  _alarmFilterActive = !_alarmFilterActive;
-  _headerInstance?.setAlarmFilterActive?.(_alarmFilterActive);
-  const alarmIds = new Set(alarms.map((a) => a.deviceId).filter(Boolean));
-  const classified = window.STATE?.classified || {};
-  for (const d of _classificationTree?.domains || []) {
-    for (const c of d.columns) {
-      const items = classified[d.code]?.[c.key] || [];
-      const feed = _alarmFilterActive ? items.filter((x) => alarmIds.has(x.gcdrDeviceId)) : items;
-      _grids.get(`${d.code}::${c.key}`)?.updateDevices?.(feed.map(toTelemetryDevice));
-    }
+// The bell's click (global alarm filter) is owned by the header component (globalFilters):
+// it dispatches myio:global-alarm-filter, handled at module scope below (feedAllGrids).
+
+// Bell hover panel toggles (notifications / offline alarms / internal support rule): the panel
+// changes the in-memory flag and dispatches its event; this is the injected persistence — the
+// same ThingsBoard call the v-5.2.0 HEADER makes, and only ever from that explicit user action.
+const ALARM_SETTING_KEYS = ['alarmNotificationsEnabled', 'showOfflineAlarms', 'isInternalSupportRule'];
+async function persistAlarmSetting(key, value) {
+  if (!ALARM_SETTING_KEYS.includes(key)) return;
+  const jwt = self.ctx?.http?.getServerCredentials?.()?.token || localStorage.getItem('jwt_token');
+  const customerId = window.MyIOOrchestrator?.customerTB_ID;
+  if (!jwt || !customerId || !THINGSBOARD_URL) {
+    LogHelper.warn(`[alarms] ${key} não persistido (jwt / customerTB_ID / thingsboardUrl ausente).`);
+    return;
   }
-  window.dispatchEvent(
-    new CustomEvent('myio:global-alarm-filter', {
-      detail: { mode: _alarmFilterActive ? 'apenas_ativados' : 'ativado' },
-    })
-  );
+  try {
+    const resp = await fetch(
+      `${THINGSBOARD_URL}/api/plugins/telemetry/CUSTOMER/${customerId}/attributes/SERVER_SCOPE`,
+      {
+        method: 'POST',
+        headers: { 'X-Authorization': `Bearer ${jwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: value === true }),
+      }
+    );
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  } catch (err) {
+    LogHelper.warn(`[alarms] falha ao salvar ${key}:`, err);
+  }
+}
+
+// "Regras de Alarmes": the alarm bundle map modal (bell panel footer and alarm view button).
+function openAlarmRulesMap(themeMode) {
+  const lib = window.MyIOLibrary;
+  const o = window.MyIOOrchestrator || {};
+  if (!lib?.openAlarmBundleMapModal || !o.customerTB_ID) return;
+  lib.openAlarmBundleMapModal({
+    customerTB_ID: o.customerTB_ID,
+    gcdrTenantId: o.gcdrTenantId,
+    gcdrApiBaseUrl: o.gcdrApiBaseUrl,
+    themeMode: themeMode || _currentThemeMode,
+    readOnly: !window.MyIOUtils.isFeatureVisible(['header', 'alarms', 'features', 'mapEdit']),
+  });
 }
 
 // --- ✏️ Annotation: window.AnnotationServiceOrchestrator (lib; RFC-0203) ---
@@ -2394,15 +2536,34 @@ function updateAnnotationBadge() {
     loading: false,
   });
 }
-function openAnnotationsPanel() {
-  const panel = window.MyIOLibrary?.getHeaderAnnotationsPanel?.();
-  const btn = _headerInstance?.element?.querySelector?.('#tbx-btn-annotation-notif');
-  if (panel && btn && typeof panel.toggle === 'function') panel.toggle(btn);
-  else if (panel && btn && typeof panel.show === 'function') panel.show(btn);
-  else toastWarn('[RFC-0214] Painel de anotações indisponível.');
-}
+// The ✏️ click toggles the global annotation filter (header component, v-5.2.0 behaviour);
+// the annotations panel opens on hover (wireHeaderHoverTooltips).
 
 // --- 🎫 Ticket: window.TicketServiceOrchestrator (lib, gated; RFC-0198) ---
+// Effective gate (lib resolveTicketsGate): tickets_enabled (default OFF) + tickets_only_to_myio
+// (default ON) + user e-mail. Publishes MyIOUtils.ticketsEnabled / myio:tickets-gate-changed
+// (v-5.2.0 contract) and shows / hides the header button. Re-evaluated once the e-mail is known.
+function applyTicketsGate() {
+  const lib = window.MyIOLibrary;
+  const attrs = window.MyIOUtils?.customerAttrs || {};
+  const enabled =
+    !!window.MyIOUtils?.freshdeskApiKey &&
+    lib?.resolveTicketsGate?.({
+      ticketsEnabled: attrs.tickets_enabled,
+      ticketsOnlyToMyio: attrs.tickets_only_to_myio,
+      currentUserEmail: window.MyIOUtils?.currentUserEmail || '',
+    })?.enabled === true;
+  if (enabled !== _ticketsEnabled) {
+    _ticketsEnabled = enabled;
+    window.MyIOUtils.ticketsEnabled = enabled;
+    _headerInstance?.setNotifButtonVisible?.('ticket', enabled);
+    window.dispatchEvent(
+      new CustomEvent('myio:tickets-gate-changed', { detail: { ticketsEnabled: enabled } })
+    );
+  }
+  return enabled;
+}
+
 async function buildTicketOrchestrator(settings) {
   const lib = window.MyIOLibrary;
   const apiKey = settings.freshdeskApiKey || '';
@@ -2411,18 +2572,12 @@ async function buildTicketOrchestrator(settings) {
     window.MyIOUtils.freshdeskApiKey = apiKey;
     window.MyIOUtils.freshdeskDomain = domain;
   }
+  const gateOpen = applyTicketsGate();
   if (!lib?.buildTicketServiceOrchestrator || !lib?.FreshdeskClient || !apiKey) {
     _headerInstance?.setTicketBadge?.(0, { loading: false });
     return;
   }
-  // Gate: tickets_enabled customer attr (default OFF) + tickets_only_to_myio (default ON).
-  const attrs = window.MyIOUtils?.customerAttrs || {};
-  const rawEnabled = attrs.tickets_enabled === true || String(attrs.tickets_enabled) === 'true';
-  const onlyMyio =
-    attrs.tickets_only_to_myio === undefined ? true : String(attrs.tickets_only_to_myio) !== 'false';
-  const email = (window.MyIOUtils?.currentUserEmail || '').toLowerCase().trim();
-  const userAllowed = !onlyMyio || email.endsWith('@myio.com.br');
-  if (!(rawEnabled && userAllowed)) {
+  if (!gateOpen) {
     LogHelper.log('[RFC-0214] tickets desabilitados (tickets_enabled / tickets_only_to_myio).');
     _headerInstance?.setTicketBadge?.(0, { loading: false });
     return;
@@ -2478,8 +2633,36 @@ function _openTicket(ticket) {
     toastWarn('[RFC-0214] Falha ao abrir o chamado.');
   }
 }
-function openTicketDetail() {
-  _openTicket((window.TicketServiceOrchestrator?.tickets || [])[0]);
+// 🎫 click → new-ticket wizard (lib createNewTicketWizard, v-5.2.0 HEADER). The devices offered
+// are the dashboard's own (STATE.itemsBase); a ticket's detail opens from the hover list rows.
+function openNewTicket() {
+  const lib = window.MyIOLibrary;
+  if (window.MyIOUtils?.ticketsEnabled !== true) return;
+  if (!lib?.createNewTicketWizard) {
+    toastWarn('Abertura de chamado indisponível nesta versão da biblioteca.');
+    return;
+  }
+  try {
+    if (!_ticketWizard) {
+      _ticketWizard = lib.createNewTicketWizard({
+        freshdeskDomain: window.MyIOUtils?.freshdeskDomain || 'myiocom.freshdesk.com',
+        freshdeskApiKey: window.MyIOUtils?.freshdeskApiKey || '',
+        requesterEmail: window.MyIOUtils?.freshdeskRequesterEmail || '',
+        getDevices: () =>
+          (window.STATE?.itemsBase || []).map((d) => ({
+            identifier: d.identifier || '',
+            label: d.label || d.identifier || '',
+            domain: d.domain,
+            deviceProfile: d.deviceProfile || '',
+          })),
+      });
+    }
+    _headerNotifTooltips?.hide?.();
+    _ticketWizard.open();
+  } catch (err) {
+    LogHelper.error('[RFC-0198] createNewTicketWizard falhou:', err);
+    toastWarn('Falha ao abrir o novo chamado.');
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -2503,6 +2686,8 @@ function wireHeaderHoverTooltips() {
     onTicketOpen: (ticket) => _openTicket(ticket),
     getAlarmTooltip: () => window.MyIOLibrary?.AlarmNotificationTooltip,
     getAnnotationsPanel: () => window.MyIOLibrary?.getHeaderAnnotationsPanel?.(),
+    onPersistAlarmSetting: (key, value) => persistAlarmSetting(key, value),
+    onOpenAlarmMap: () => openAlarmRulesMap(),
   });
 }
 
@@ -2733,16 +2918,29 @@ function createComponents() {
         showAlarmButton: !!window.MyIOOrchestrator?.alarmsApiKey, // resolved key (setting → gcdrApiKey)
         showTicketButton: !!settings.freshdeskApiKey,
         showAnnotationButton: true,
+        showDeviceStatusFilter: true,
       },
-      onLoad: (period) => {
-        LogHelper.log('Load clicked, period:', period);
-        window.dispatchEvent(new CustomEvent('myio:update-date', { detail: { period } }));
+      // "Carregar" works for every domain of the GCDR tree (no fixed codes); on the alarm tab it
+      // becomes the alarm date filter (myio:alarm-filter-change, consumed by the alarm view).
+      loadableDomains: (_classificationTree?.domains || []).map((d) => d.code),
+      alarmTab: ALARM_TAB,
+      // Every domain is loaded at once here, so a tab change must not re-emit the period.
+      emitPeriodOnDomainChange: false,
+      // RFC-0233: restrict_view on the header buttons (['header','alarms'|'tickets'|'annotations']).
+      isFeatureVisible: (path) => window.MyIOUtils.isFeatureVisible(path),
+      // 🔔 / ✏️ clicks toggle the global filters in the header (v-5.2.0 HEADER rules); the
+      // module-level listeners below re-feed the grids.
+      globalFilters: {
+        isAlarmsConfigured: () => window.MyIOOrchestrator?.alarmsConfigured === true,
+        getVisibleAlarmCount: () => visibleCustomerAlarms().length,
+        getAnnotationCount: () => window.AnnotationServiceOrchestrator?.getTotalCount?.() ?? 0,
       },
-      // RFC-0214: button callbacks → orchestrators / grid filter.
-      onAlarmClick: () => toggleAlarmFilter(),
-      onTicketClick: () => openTicketDetail(),
-      onAnnotationClick: () => openAnnotationsPanel(),
+      // The header itself dispatches myio:update-date (handled at module scope) — nothing to add.
+      onLoad: (period) => LogHelper.log('Load clicked, period:', period),
+      onTicketClick: () => openNewTicket(),
     });
+    // The tickets gate may already be known (it is re-evaluated when the user e-mail resolves).
+    if (_ticketsEnabled !== null) _headerInstance.setNotifButtonVisible?.('ticket', _ticketsEnabled);
     LogHelper.log('Header created with theme:', _currentThemeMode);
   }
 
@@ -2875,14 +3073,7 @@ function ensureAlarmsView() {
       refreshOrchestrator: () => window.AlarmServiceOrchestrator?.refresh?.(),
       openAlarmDetails: (alarm, themeMode) => lib.openAlarmDetailsModal?.(alarm, themeMode),
       onOpenRulesMap: lib.openAlarmBundleMapModal
-        ? ({ themeMode }) =>
-            lib.openAlarmBundleMapModal({
-              customerTB_ID: orch().customerTB_ID,
-              gcdrTenantId: orch().gcdrTenantId,
-              gcdrApiBaseUrl: orch().gcdrApiBaseUrl,
-              themeMode,
-              readOnly: !window.MyIOUtils.isFeatureVisible(['header', 'alarms', 'features', 'mapEdit']),
-            })
+        ? ({ themeMode }) => openAlarmRulesMap(themeMode)
         : undefined,
       logger: LogHelper,
     });
@@ -2938,6 +3129,8 @@ function switchContentState(domain) {
   }
 
   LogHelper.log('Switched content state to:', targetState);
+  _activeTab = domain;
+  publishDeviceStatusOptions(); // slider counts follow the open tab
 
   // Dispatch state change event
   window.dispatchEvent(
@@ -3072,12 +3265,55 @@ window.addEventListener('myio:update-date', (e) => {
   );
 });
 
-// RFC-0214: refresh header badges when the orchestrators emit updates.
-window.addEventListener('myio:alarms-updated', () => updateAlarmBadge());
-window.addEventListener('myio:annotations-ready', () => updateAnnotationBadge());
-window.addEventListener('myio:annotations-refreshed', () => updateAnnotationBadge());
-window.addEventListener('myio:annotation-changed', () => updateAnnotationBadge());
+// RFC-0214: refresh header badges when the orchestrators emit updates (and the filtered cards,
+// when the matching header filter is on).
+window.addEventListener('myio:alarms-updated', () => {
+  updateAlarmBadge();
+  if (_alarmFilterActive) feedAllGrids();
+});
+const onAnnotationsChanged = () => {
+  updateAnnotationBadge();
+  if (_annotationFilterActive) feedAllGrids();
+};
+window.addEventListener('myio:annotations-ready', onAnnotationsChanged);
+window.addEventListener('myio:annotations-refreshed', onAnnotationsChanged);
+window.addEventListener('myio:annotation-changed', onAnnotationsChanged);
 window.addEventListener('myio:tickets-ready', () => updateTicketBadge());
+
+// ── Header filters (v-5.2.0 HEADER → MAIN_VIEW / TELEMETRY contracts) ───────────────────────
+// 🔔 click: only devices with a visible alarm.
+window.addEventListener('myio:global-alarm-filter', (e) => {
+  _alarmFilterActive = (e.detail?.mode || 'ativado') === 'apenas_ativados';
+  _headerInstance?.setAlarmFilterActive?.(_alarmFilterActive);
+  feedAllGrids();
+});
+// ✏️ click: only devices with a non-archived annotation. Echoed like the v-5.2.0 TELEMETRY does.
+window.addEventListener('myio:global-annotation-filter', (e) => {
+  const mode = e.detail?.mode || 'ativado';
+  _annotationFilterActive = mode === 'apenas_com_anotacao';
+  feedAllGrids();
+  window.dispatchEvent(new CustomEvent('myio:telemetry-annotation-filter-changed', { detail: { mode } }));
+});
+// "Status Disp." slider: cards and totals of every domain follow the registry status.
+window.addEventListener('myio:device-status-filter', (e) => {
+  const value = e.detail?.value;
+  const allowed = window.MyIOLibrary?.DEVICE_STATUS_FILTER_VALUES || [];
+  if (!allowed.includes(value) || value === _deviceStatusFilter) return;
+  _deviceStatusFilter = value;
+  const filters = headerDeviceFilters();
+  for (const d of _classificationTree?.domains || []) renderDomain(d, filters);
+  publishDeviceStatusOptions();
+});
+// Bell panel toggles. "Mostrar offline" changes what counts as a visible alarm; the internal
+// support rule changes what the Alarms API returns, so the alarms are fetched again.
+window.addEventListener('myio:offline-alarms-toggle', () => {
+  updateAlarmBadge();
+  if (_alarmFilterActive) feedAllGrids();
+});
+window.addEventListener('myio:internal-support-rule-changed', () => {
+  const o = window.MyIOOrchestrator;
+  if (o?.gcdrCustomerId) _prefetchCustomerAlarms(o.gcdrCustomerId, o.gcdrTenantId, o.alarmsApiBaseUrl || '');
+});
 
 // ============================================================================
 // Classification Tree (GCDR RFC-0047)
@@ -3497,9 +3733,17 @@ self.onInit = async function () {
 
   // Fetch user info and update menu; then build the RBAC context (RFC-0199) — it needs the
   // resolved e-mail / SuperAdmin flag, which fetchAndUpdateUserInfo refines. Non-blocking.
-  fetchAndUpdateUserInfo().finally(() =>
-    initAuthContext({ gcdrCustomerId, gcdrTenantId, gcdrApiKey: _gcdrApiKey, gcdrApiBaseUrl })
-  );
+  fetchAndUpdateUserInfo().finally(() => {
+    // The refined e-mail / SuperAdmin flag also decides the taxonomy indicator and the tickets gate.
+    pushTaxonomyIssues();
+    const ticketsWereEnabled = _ticketsEnabled === true;
+    if (applyTicketsGate() && !ticketsWereEnabled) {
+      buildTicketOrchestrator(settings).catch((err) =>
+        LogHelper.error('[RFC-0214] ticket orchestrator:', err)
+      );
+    }
+    return initAuthContext({ gcdrCustomerId, gcdrTenantId, gcdrApiKey: _gcdrApiKey, gcdrApiBaseUrl });
+  });
 
   // Show the initial tab: the menu's (deep link #<domain>, else first tab restrict_view allows),
   // falling back to the first tree domain. switchContentState also dispatches myio:dashboard-state
@@ -3551,6 +3795,13 @@ self.onDestroy = function () {
   for (const i of _infoInstances.values()) i?.destroy?.();
   _grids.clear();
   _infoInstances.clear();
+
+  try {
+    _ticketWizard?.close?.();
+  } catch {
+    /* wizard already gone */
+  }
+  _ticketWizard = null;
 
   // Reset references
   _headerInstance = null;

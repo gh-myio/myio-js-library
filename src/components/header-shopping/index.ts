@@ -20,7 +20,28 @@ export type {
   HeaderNotifTicket,
   HeaderAlarmTooltipLike,
   HeaderAnnotationsPanelLike,
+  HeaderAlarmSettingKey,
 } from './notifTooltips';
+
+// S7: taxonomy indicator list + tickets gate
+export {
+  openHeaderTaxonomyIssuesModal,
+  sortTaxonomyProfiles,
+  HEADER_TAXONOMY_MODAL_ID,
+} from './taxonomyIssues';
+export type { HeaderTaxonomyModalHandle } from './taxonomyIssues';
+export { resolveTicketsGate } from './ticketsGate';
+export type { TicketsGateInput, TicketsGateResult } from './ticketsGate';
+
+export { DEFAULT_HEADER_LOADABLE_DOMAINS } from './types';
+export type {
+  HeaderNotifButtonKind,
+  HeaderDeviceStatusValue,
+  HeaderDeviceStatusOptions,
+  HeaderTaxonomyDevice,
+  HeaderTaxonomyIssues,
+  HeaderGlobalFiltersConfig,
+} from './types';
 
 export type {
   DomainType as HeaderShoppingDomainType,

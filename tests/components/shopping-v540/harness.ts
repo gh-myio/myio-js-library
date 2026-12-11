@@ -25,6 +25,7 @@ import { attachHeaderShoppingNotifTooltips } from '../../../src/components/heade
 import { createShoppingAlarmsView } from '../../../src/components/shopping-alarms';
 import { isFeatureVisible, fetchUserFeatureVisibility } from '../../../src/utils/featureVisibility';
 import { MENU_THEME_STORAGE_KEY, readStoredMenuThemeMode } from '../../../src/components/menu-shopping/theme';
+import { resolveTicketsGate } from '../../../src/components/header-shopping/ticketsGate';
 
 export const CONTROLLER_PATH = 'src/thingsboard/main-dashboard-shopping/v-5.4.0/controller.js';
 export const CONTROLLER_SRC = readFileSync(resolve(process.cwd(), CONTROLLER_PATH), 'utf8');
@@ -52,6 +53,8 @@ export interface GcdrDeviceFixture {
   centralId?: string;
   ingestionId?: string;
   connectivityStatus?: string;
+  /** GCDR registry status (ACTIVE / INACTIVE / DELETED). */
+  status?: string;
   metadata?: { tbId?: string };
 }
 
@@ -200,6 +203,7 @@ export function loadController(options: HarnessOptions = {}): Harness {
     fetchUserFeatureVisibility,
     MENU_THEME_STORAGE_KEY,
     readStoredMenuThemeMode,
+    resolveTicketsGate,
     AlarmService: instances.alarmService,
     createAlarmsNotificationsPanelComponent: vi.fn((params: any) => {
       const element = document.createElement('div');
@@ -241,6 +245,10 @@ export function loadController(options: HarnessOptions = {}): Harness {
         setTicketBadge: vi.fn(),
         setAnnotationBadge: vi.fn(),
         setAlarmFilterActive: vi.fn(),
+        setAnnotationFilterActive: vi.fn(),
+        setNotifButtonVisible: vi.fn(),
+        setDeviceStatusOptions: vi.fn(),
+        setTaxonomyIssues: vi.fn(),
         destroy: vi.fn(),
       };
       return track('header', instances.header, params);

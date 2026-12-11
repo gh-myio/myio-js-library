@@ -1904,6 +1904,26 @@ export type {
   HeaderNotifTicket,
   HeaderAlarmTooltipLike,
   HeaderAnnotationsPanelLike,
+  HeaderAlarmSettingKey,
+} from './components/header-shopping';
+// S7 (v-5.4.0 header parity): taxonomy indicator list, tickets gate, loadable-domain default
+export {
+  openHeaderTaxonomyIssuesModal,
+  sortTaxonomyProfiles,
+  HEADER_TAXONOMY_MODAL_ID,
+  resolveTicketsGate,
+  DEFAULT_HEADER_LOADABLE_DOMAINS,
+} from './components/header-shopping';
+export type {
+  HeaderTaxonomyModalHandle,
+  TicketsGateInput,
+  TicketsGateResult,
+  HeaderNotifButtonKind,
+  HeaderDeviceStatusValue,
+  HeaderDeviceStatusOptions,
+  HeaderTaxonomyDevice,
+  HeaderTaxonomyIssues,
+  HeaderGlobalFiltersConfig,
 } from './components/header-shopping';
 
 export type {
@@ -2002,6 +2022,10 @@ export {
   domainDevices,
   buildItemsBase,
   buildGcdrDeviceNameMap,
+  resolveGcdrDeviceStatus,
+  filterDashboardDevices,
+  buildDeviceStatusOptions,
+  DEVICE_STATUS_FILTER_VALUES,
   createTotalsValueResolver,
   createLatestReadingResolver,
   fetchDomainTotalsResolver,
@@ -2010,6 +2034,10 @@ export {
   defaultMonthPeriod,
 } from './components/shopping-dashboard';
 export type {
+  GcdrDeviceStatus,
+  DeviceStatusFilterValue,
+  DashboardDeviceFilters,
+  DeviceStatusOptions,
   GcdrDeviceRecord,
   ShoppingDeviceMeta,
   ClassifiedDevices,

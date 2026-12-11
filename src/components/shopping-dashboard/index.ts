@@ -12,8 +12,16 @@ export {
   domainDevices,
   buildItemsBase,
   buildGcdrDeviceNameMap,
+  resolveGcdrDeviceStatus,
+  filterDashboardDevices,
+  buildDeviceStatusOptions,
+  DEVICE_STATUS_FILTER_VALUES,
 } from './engine';
 export type {
+  GcdrDeviceStatus,
+  DeviceStatusFilterValue,
+  DashboardDeviceFilters,
+  DeviceStatusOptions,
   GcdrDeviceRecord,
   ShoppingDeviceMeta,
   ClassifiedDevices,

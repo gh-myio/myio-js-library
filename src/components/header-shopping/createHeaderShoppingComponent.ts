@@ -24,7 +24,20 @@ import {
   AlarmBadgeState,
   TicketBadgeState,
   AnnotationBadgeState,
+  DEFAULT_HEADER_LOADABLE_DOMAINS,
+  HeaderDeviceStatusOptions,
+  HeaderDeviceStatusValue,
+  HeaderNotifButtonKind,
+  HeaderTaxonomyIssues,
 } from './types';
+import { openHeaderTaxonomyIssuesModal, type HeaderTaxonomyModalHandle } from './taxonomyIssues';
+
+/** restrict_view keys of the notification buttons (v-5.2.0 HEADER: `['header', <key>]`). */
+const NOTIF_FEATURE_KEYS: Array<[HeaderNotifButtonKind, string]> = [
+  ['alarm', 'alarms'],
+  ['annotation', 'annotations'],
+  ['ticket', 'tickets'],
+];
 
 // Type-safe window access helpers (avoiding global declaration conflicts)
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -73,6 +86,21 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
   const themeMode: ThemeMode = params.themeMode || 'light';
   const view = new HeaderShoppingView(params.configTemplate, themeMode);
   const element = view.render();
+
+  // Domain codes the date controls work for. Callers that pass nothing keep the two legacy codes.
+  let loadableDomains: string[] = Array.isArray(params.loadableDomains)
+    ? params.loadableDomains.filter(Boolean).map(String)
+    : DEFAULT_HEADER_LOADABLE_DOMAINS.slice();
+  const alarmTab: string | null = params.alarmTab || null;
+  view.setLoadableDomains(loadableDomains, alarmTab);
+  const isLoadable = (d: DomainType): boolean => !!d && loadableDomains.includes(d);
+  const isAlarmTab = (d: DomainType): boolean => !!d && !!alarmTab && d === alarmTab;
+
+  // Global filter toggles (opt-in, see params.globalFilters) + taxonomy indicator state
+  let alarmFilterActive = false;
+  let annotationFilterActive = false;
+  let taxonomyIssues: HeaderTaxonomyIssues | null = null;
+  let taxonomyModal: HeaderTaxonomyModalHandle | null = null;
 
   // ===========================================================================
   // Utility functions
@@ -127,6 +155,25 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
 
     window.dispatchEvent(new CustomEvent(eventName, { detail }));
     LogHelper.log(`Emitted ${eventName}`);
+  }
+
+  /** The picker's current range as ISO strings (default period when the picker is not ready). */
+  function currentRangeISO(): { startISO: string; endISO: string } {
+    const { start, end } = currentRange;
+    if (start && end && typeof start.toDate === 'function') {
+      return { startISO: toISO(start.toDate()), endISO: toISO(end.toDate()) };
+    }
+    const defaults = getDefaultPeriod();
+    return { startISO: toISO(defaults.start), endISO: toISO(defaults.end) };
+  }
+
+  /** RFC-0178 (v-5.2.0 contract): the alarm view re-fetches for `{ from, to }`. */
+  function emitAlarmFilterChange(): void {
+    const { startISO, endISO } = currentRangeISO();
+    const detail = { from: startISO, to: endISO };
+    LogHelper.log('Emitting myio:alarm-filter-change:', detail);
+    window.dispatchEvent(new CustomEvent('myio:alarm-filter-change', { detail }));
+    emit('alarm-filter-change', detail);
   }
 
   // ===========================================================================
@@ -271,34 +318,28 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
 
     // Validate domain
     if (!currentDomain) {
-      LogHelper.warn('No domain selected, attempting auto-select energy');
-      currentDomain = 'energy';
-      getWindow().__myioCurrentDomain = 'energy';
-      window.dispatchEvent(new CustomEvent('myio:dashboard-state', { detail: { tab: 'energy' } }));
+      // First loadable domain (callers without `loadableDomains` keep the legacy first code).
+      const auto = loadableDomains[0] || DEFAULT_HEADER_LOADABLE_DOMAINS[0];
+      LogHelper.warn(`No domain selected, attempting auto-select ${auto}`);
+      currentDomain = auto;
+      getWindow().__myioCurrentDomain = auto;
+      window.dispatchEvent(new CustomEvent('myio:dashboard-state', { detail: { tab: auto } }));
     }
 
-    if (currentDomain !== 'energy' && currentDomain !== 'water') {
+    // Alarm tab: "Carregar" is the alarm date filter, not a telemetry load.
+    if (isAlarmTab(currentDomain)) {
+      emitAlarmFilterChange();
+      return;
+    }
+
+    if (!isLoadable(currentDomain)) {
       LogHelper.warn(`Domain ${currentDomain} not supported`);
       MyIOToast?.warning(`Dominio "${currentDomain}" nao suporta carregamento de dados.`, 5000);
       return;
     }
 
-    // Build period from current range
-    const startDate = currentRange.start;
-    const endDate = currentRange.end;
-
-    let startISO: string;
-    let endISO: string;
-
-    if (startDate && endDate && typeof startDate.toDate === 'function') {
-      startISO = toISO(startDate.toDate());
-      endISO = toISO(endDate.toDate());
-    } else {
-      // Fallback to defaults
-      const defaults = getDefaultPeriod();
-      startISO = toISO(defaults.start);
-      endISO = toISO(defaults.end);
-    }
+    // Build period from current range (default period when the picker is not ready)
+    const { startISO, endISO } = currentRangeISO();
 
     const period: HeaderShoppingPeriod = {
       startISO,
@@ -374,10 +415,7 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
         const key = localStorage.key(i);
         if (!key) continue;
 
-        const energyPrefix = `myio:cache:${customerTbId}:energy:`;
-        const waterPrefix = `myio:cache:${customerTbId}:water:`;
-
-        if (key.startsWith(energyPrefix) || key.startsWith(waterPrefix)) {
+        if (loadableDomains.some((d) => key.startsWith(`myio:cache:${customerTbId}:${d}:`))) {
           keysToRemove.push(key);
         }
       }
@@ -390,8 +428,7 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
       // Invalidate orchestrator cache
       const orchestrator = getOrchestrator();
       if (orchestrator?.invalidateCache) {
-        orchestrator.invalidateCache('energy');
-        orchestrator.invalidateCache('water');
+        loadableDomains.forEach((d) => orchestrator.invalidateCache(d));
       }
 
       // Emit clear event
@@ -477,8 +514,40 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
   });
 
   // RFC-0214: operational buttons → delegate to controller callbacks + re-emit on the bus.
+  // Opt-in (params.globalFilters): the click also toggles the global filter, as the v-5.2.0
+  // HEADER does — turning ON needs something to filter to, turning OFF is always allowed.
+  function toggleGlobalAlarmFilter(): void {
+    const gf = params.globalFilters;
+    if (!gf) return;
+    if (!alarmFilterActive) {
+      if (gf.isAlarmsConfigured && !gf.isAlarmsConfigured()) return;
+      if ((gf.getVisibleAlarmCount?.() ?? 0) <= 0) {
+        LogHelper.log('alarm filter suppressed — no visible alarms');
+        return;
+      }
+    }
+    alarmFilterActive = !alarmFilterActive;
+    view.setAlarmFilterActive(alarmFilterActive);
+    const mode = alarmFilterActive ? 'apenas_ativados' : 'ativado';
+    window.dispatchEvent(new CustomEvent('myio:global-alarm-filter', { detail: { mode } }));
+  }
+
+  function toggleGlobalAnnotationFilter(): void {
+    const gf = params.globalFilters;
+    if (!gf || view.isNotifButtonLoading('annotation')) return;
+    if (!annotationFilterActive && (gf.getAnnotationCount?.() ?? 0) <= 0) {
+      LogHelper.log('annotation filter suppressed — no annotations in scope');
+      return;
+    }
+    annotationFilterActive = !annotationFilterActive;
+    view.setAnnotationFilterActive(annotationFilterActive);
+    const mode = annotationFilterActive ? 'apenas_com_anotacao' : 'ativado';
+    window.dispatchEvent(new CustomEvent('myio:global-annotation-filter', { detail: { mode } }));
+  }
+
   view.on('alarm-click', () => {
     LogHelper.log('Alarm clicked');
+    toggleGlobalAlarmFilter();
     emit('alarm-click');
     params.onAlarmClick?.();
   });
@@ -491,9 +560,56 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
 
   view.on('annotation-click', () => {
     LogHelper.log('Annotation clicked');
+    toggleGlobalAnnotationFilter();
     emit('annotation-click');
     params.onAnnotationClick?.();
   });
+
+  // Status Disp.: announce the choice; whoever feeds the cards filters and answers with
+  // `myio:device-status-options`.
+  function announceDeviceStatus(value: HeaderDeviceStatusValue): void {
+    window.dispatchEvent(new CustomEvent('myio:device-status-filter', { detail: { value } }));
+    emit('device-status-filter', value);
+    params.onDeviceStatusFilterChange?.(value);
+  }
+  view.on('device-status-change', (value) => announceDeviceStatus(value as HeaderDeviceStatusValue));
+
+  function setDeviceStatusOptions(options: HeaderDeviceStatusOptions | null | undefined): void {
+    const fallback = view.setDeviceStatusOptions(options);
+    if (fallback) announceDeviceStatus(fallback);
+  }
+
+  // Taxonomy indicator: the chip opens the list (profile × count + devices).
+  function setTaxonomyIssues(issues: HeaderTaxonomyIssues | null | undefined): void {
+    taxonomyIssues = issues || null;
+    view.setTaxonomyIssues(taxonomyIssues);
+    if (!taxonomyIssues?.visible || !(Number(taxonomyIssues.total) > 0)) taxonomyModal?.close();
+  }
+  view.on('taxonomy-click', () => {
+    if (!taxonomyIssues?.visible || !(Number(taxonomyIssues.total) > 0)) return;
+    taxonomyModal?.close();
+    taxonomyModal = openHeaderTaxonomyIssuesModal(taxonomyIssues, {
+      themeMode: view.getThemeMode(),
+      onClose: () => {
+        taxonomyModal = null;
+      },
+    });
+  });
+
+  // restrict_view (RFC-0233): only ever hides a button; gates set by the caller still apply.
+  function applyFeatureVisibility(): void {
+    const isVisible = params.isFeatureVisible;
+    if (!isVisible) return;
+    for (const [kind, key] of NOTIF_FEATURE_KEYS) {
+      let visible = true;
+      try {
+        visible = isVisible(['header', key]) !== false;
+      } catch {
+        visible = true; // fail-open, same as the resolver
+      }
+      view.setNotifButtonRestricted(kind, !visible);
+    }
+  }
 
   view.on('contract-click', () => {
     LogHelper.log('Contract status clicked');
@@ -539,8 +655,8 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
 
     view.updateControlsForDomain(tab);
 
-    // Emit period when domain changes to energy or water
-    if (tab === 'energy' || tab === 'water') {
+    // Emit period when the domain changes to a loadable one
+    if (isLoadable(tab) && params.emitPeriodOnDomainChange !== false) {
       setTimeout(() => {
         const startDate = currentRange.start;
         const endDate = currentRange.end;
@@ -573,12 +689,45 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
   }
 
   function handleDataReady(): void {
-    if (currentDomain === 'energy' || currentDomain === 'water') {
+    if (isLoadable(currentDomain) || isAlarmTab(currentDomain)) {
       view.updateControlsForDomain(currentDomain);
     }
   }
 
+  // RFC-0178: entering "Histórico Fechados" in the alarm panel filters by the header's period
+  // without a manual "Carregar".
+  function handleClosedAlarmsToggle(ev: Event): void {
+    if (!isAlarmTab(currentDomain)) return;
+    if (!(ev as CustomEvent).detail?.enabled) return;
+    emitAlarmFilterChange();
+  }
+
+  function handleDeviceStatusOptions(ev: Event): void {
+    setDeviceStatusOptions((ev as CustomEvent).detail);
+  }
+
+  // Reverse sync: a grid changed the filter itself → mirror it on the button.
+  function handleTelemetryAlarmFilter(ev: Event): void {
+    alarmFilterActive = ((ev as CustomEvent).detail?.mode || 'ativado') === 'apenas_ativados';
+    view.setAlarmFilterActive(alarmFilterActive);
+  }
+  function handleTelemetryAnnotationFilter(ev: Event): void {
+    annotationFilterActive = ((ev as CustomEvent).detail?.mode || 'ativado') === 'apenas_com_anotacao';
+    view.setAnnotationFilterActive(annotationFilterActive);
+  }
+
+  // Listeners only the opt-in features need (existing callers register none of them).
+  const optionalListeners: Array<[string, EventListener]> = [];
+  if (alarmTab) optionalListeners.push(['myio:closed-alarms-toggle', handleClosedAlarmsToggle]);
+  if (config.showDeviceStatusFilter) optionalListeners.push(['myio:device-status-options', handleDeviceStatusOptions]);
+  if (params.isFeatureVisible) optionalListeners.push(['myio:feature-visibility-ready', applyFeatureVisibility]);
+  if (params.globalFilters) {
+    optionalListeners.push(['myio:telemetry-alarm-filter-changed', handleTelemetryAlarmFilter]);
+    optionalListeners.push(['myio:telemetry-annotation-filter-changed', handleTelemetryAnnotationFilter]);
+  }
+
   function setupEventListeners(): void {
+    optionalListeners.forEach(([type, h]) => window.addEventListener(type, h));
     window.addEventListener('myio:dashboard-state', handleDashboardState);
     window.addEventListener('myio:contract:loaded', handleContractLoaded);
     window.addEventListener('myio:energy-summary-ready', handleDataReady);
@@ -589,6 +738,7 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
   }
 
   function removeEventListeners(): void {
+    optionalListeners.forEach(([type, h]) => window.removeEventListener(type, h));
     window.removeEventListener('myio:dashboard-state', handleDashboardState);
     window.removeEventListener('myio:contract:loaded', handleContractLoaded);
     window.removeEventListener('myio:energy-summary-ready', handleDataReady);
@@ -696,11 +846,25 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
     view.setAnnotationBadge(total, state);
   }
   function setAlarmFilterActive(active: boolean): void {
+    alarmFilterActive = !!active;
     view.setAlarmFilterActive(active);
+  }
+  function setAnnotationFilterActive(active: boolean): void {
+    annotationFilterActive = !!active;
+    view.setAnnotationFilterActive(active);
+  }
+  function setLoadableDomains(codes: string[]): void {
+    loadableDomains = Array.isArray(codes) ? codes.filter(Boolean).map(String) : [];
+    view.setLoadableDomains(loadableDomains);
+    if (currentDomain) view.updateControlsForDomain(currentDomain);
+  }
+  function setNotifButtonVisible(kind: HeaderNotifButtonKind, visible: boolean): void {
+    view.setNotifButtonVisible(kind, visible);
   }
 
   function destroy(): void {
     LogHelper.log('Destroying component');
+    taxonomyModal?.close();
     removeEventListeners();
     eventHandlers.clear();
     view.destroy();
@@ -725,8 +889,14 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
   }
 
   // Check if domain already set
-  if (currentDomain && (currentDomain === 'energy' || currentDomain === 'water')) {
+  if (isLoadable(currentDomain) || isAlarmTab(currentDomain)) {
     view.updateControlsForDomain(currentDomain);
+  }
+
+  // Opt-in features: restrict_view and a "Status Disp." state published before this mounted.
+  applyFeatureVisibility();
+  if (config.showDeviceStatusFilter) {
+    setDeviceStatusOptions(getOrchestrator()?.deviceStatusFilterState);
   }
 
   LogHelper.log('Component mounted');
@@ -748,6 +918,12 @@ export function createHeaderShoppingComponent(params: HeaderShoppingParams): Hea
     setTicketBadge,
     setAnnotationBadge,
     setAlarmFilterActive,
+    setAnnotationFilterActive,
+    setLoadableDomains,
+    setNotifButtonVisible,
+    applyFeatureVisibility,
+    setDeviceStatusOptions,
+    setTaxonomyIssues,
     destroy,
     element,
     on,
