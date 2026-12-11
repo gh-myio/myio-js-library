@@ -83,6 +83,13 @@ Object.assign(window.MyIOUtils, {
     window.dispatchEvent(new CustomEvent('myio:theme-changed', { detail: { theme } }));
   },
   getTheme: () => window.MyIOUtils.currentTheme || 'light',
+  // RFC-0233: per-user restrict_view tree (USER SERVER_SCOPE), loaded in onInit by
+  // loadFeatureVisibility(). null = nothing restricted. Single read point for every consumer.
+  featureVisibility: null,
+  isFeatureVisible: (path) =>
+    window.MyIOLibrary?.isFeatureVisible
+      ? window.MyIOLibrary.isFeatureVisible(window.MyIOUtils.featureVisibility, path)
+      : true,
 });
 
 // ============================================================================
@@ -98,6 +105,10 @@ let _dataProcessedOnce = false;
 let _currentPeriod = null;
 // RFC-0214: whether the alarm filter (show only devices with alarms) is currently active.
 let _alarmFilterActive = false;
+// Alarm view (lib createShoppingAlarmsView) — mounted lazily the first time its tab is shown.
+let _alarmsView = null;
+// The alarm tab is a content state of its own, not a tree domain: `${ALARM_TAB}_content` in the template.
+const ALARM_TAB = 'alarm';
 
 // Classification tree (domains → columns → deviceProfiles) from the GCDR entities
 // endpoint (RFC-0047). The dashboard derives EVERYTHING from this — no hard-coded domain.
@@ -2169,9 +2180,12 @@ async function fetchGcdrCustomerCredentials(gcdrApiBaseUrl, gcdrCustomerId) {
  */
 async function _prefetchCustomerAlarms(gcdrCustomerId, gcdrTenantId, alarmsBaseUrl) {
   try {
+    // Resolved key (widget setting alarmsApiKey → customer gcdrApiKey), see onInit.
     const ALARMS_API_KEY = window.MyIOOrchestrator?.alarmsApiKey || '';
     if (!ALARMS_API_KEY) {
-      toastError('[v5.4.0] alarmsApiKey não configurado. Configure em Widget Settings → alarmsApiKey.');
+      toastError(
+        '[v5.4.0] Chave da API de alarmes ausente: configure Widget Settings → alarmsApiKey ou o atributo gcdrApiKey do customer.'
+      );
       return;
     }
     // isInternalSupportRule (customer flag): internal-MYIO support alarms stay out of
@@ -2599,13 +2613,20 @@ function createComponents() {
       // dropped isActive:false roots). No hard-coded energy/water/temperature.
       configTemplate: {
         initialDomain: _classificationTree?.domains?.[0]?.code || '',
-        tabs: (_classificationTree?.domains || []).map((d) => ({
-          id: `tab-${d.code}`,
-          domain: d.code,
-          label: d.label || DOMAIN[d.code]?.name || d.code,
-          icon: DOMAIN[d.code]?.icon || '•',
-          enabled: true,
-        })),
+        tabs: (_classificationTree?.domains || [])
+          .map((d) => ({
+            id: `tab-${d.code}`,
+            domain: d.code,
+            label: d.label || DOMAIN[d.code]?.name || d.code,
+            icon: DOMAIN[d.code]?.icon || '•',
+            enabled: true,
+          }))
+          // Alarm tab: only when alarms are configured and restrict_view (menu.alarms) allows it.
+          .concat(
+            alarmTabVisible()
+              ? [{ id: `tab-${ALARM_TAB}`, domain: ALARM_TAB, label: 'Alarmes', icon: '🔔', enabled: true }]
+              : []
+          ),
       },
       // RFC-0211-menu: real shopping name instead of the "Trocar Shopping" placeholder
       shoppingName: resolveShoppingName(),
@@ -2636,7 +2657,7 @@ function createComponents() {
         timezone: 'America/Sao_Paulo',
         showReportButton: window.MyIOUtils?.enableReportButton ?? false,
         // RFC-0214: operational buttons — alarm/ticket gated by config; annotation default-on.
-        showAlarmButton: !!settings.alarmsApiKey,
+        showAlarmButton: !!window.MyIOOrchestrator?.alarmsApiKey, // resolved key (setting → gcdrApiKey)
         showTicketButton: !!settings.freshdeskApiKey,
         showAnnotationButton: true,
       },
@@ -2741,6 +2762,84 @@ function createDomainSectionsAndGrids(lib) {
 }
 
 // ============================================================================
+// Alarm view (v-5.2.0 ALARM widget → lib createShoppingAlarmsView)
+// ============================================================================
+function alarmsConfigured() {
+  const o = window.MyIOOrchestrator;
+  return !!(o?.alarmsApiBaseUrl && o?.alarmsApiKey && o?.gcdrCustomerId);
+}
+
+// Parity v-5.2.0 MENU (RFC-0233): the alarm tab is hidden by restrict_view `menu.alarms`.
+function alarmTabVisible() {
+  return alarmsConfigured() && window.MyIOUtils.isFeatureVisible(['menu', 'alarms']);
+}
+
+function ensureAlarmsView() {
+  if (_alarmsView) return _alarmsView;
+  const lib = window.MyIOLibrary;
+  const container = document.getElementById('alarmContentContainer');
+  if (!container || !alarmsConfigured()) return null;
+  if (!lib?.createShoppingAlarmsView) {
+    LogHelper.error('[alarms] MyIOLibrary.createShoppingAlarmsView indisponível — atualize a biblioteca.');
+    return null;
+  }
+  const orch = () => window.MyIOOrchestrator || {};
+  try {
+    _alarmsView = lib.createShoppingAlarmsView({
+      container,
+      themeMode: _currentThemeMode,
+      alarmService: lib.AlarmService,
+      createPanel: lib.createAlarmsNotificationsPanelComponent,
+      alarmsApiBaseUrl: orch().alarmsApiBaseUrl,
+      alarmsApiKey: orch().alarmsApiKey,
+      gcdrApiBaseUrl: orch().gcdrApiBaseUrl,
+      getCustomerId: () => orch().gcdrCustomerId || '',
+      getPeriod: () => _currentPeriod,
+      getUserEmail: () => window.MyIOUtils?.currentUserEmail || '',
+      getDeviceNameMaps: () => [orch().gcdrDeviceNameMap],
+      getKnownAlarms: () => window.AlarmServiceOrchestrator?.alarms || [],
+      filterAlarms: (alarms) => orch().filterAlarmsToOrchestratedDevices?.(alarms) ?? alarms,
+      refreshOrchestrator: () => window.AlarmServiceOrchestrator?.refresh?.(),
+      openAlarmDetails: (alarm, themeMode) => lib.openAlarmDetailsModal?.(alarm, themeMode),
+      onOpenRulesMap: lib.openAlarmBundleMapModal
+        ? ({ themeMode }) =>
+            lib.openAlarmBundleMapModal({
+              customerTB_ID: orch().customerTB_ID,
+              gcdrTenantId: orch().gcdrTenantId,
+              gcdrApiBaseUrl: orch().gcdrApiBaseUrl,
+              themeMode,
+              readOnly: !window.MyIOUtils.isFeatureVisible(['header', 'alarms', 'features', 'mapEdit']),
+            })
+        : undefined,
+      logger: LogHelper,
+    });
+  } catch (err) {
+    LogHelper.error('[alarms] falha ao montar a tela de alarmes:', err);
+    toastError('Não foi possível abrir a tela de alarmes.');
+  }
+  return _alarmsView;
+}
+
+// RFC-0233: read the user's restrict_view once (fail-open) and announce it. Consumers read
+// window.MyIOUtils.isFeatureVisible(path); S5 only applies it to the alarm tab / alarm actions.
+async function loadFeatureVisibility() {
+  const lib = window.MyIOLibrary;
+  if (!lib?.fetchUserFeatureVisibility) return;
+  const cu = self.ctx?.currentUser || {};
+  window.MyIOUtils.featureVisibility = await lib.fetchUserFeatureVisibility({
+    tbBaseUrl: THINGSBOARD_URL,
+    jwtToken: self.ctx?.http?.getServerCredentials?.()?.token || localStorage.getItem('jwt_token') || '',
+    userId: cu.userId || cu.id?.id || '',
+    logger: LogHelper,
+  });
+  window.dispatchEvent(
+    new CustomEvent('myio:feature-visibility-ready', {
+      detail: { featureVisibility: window.MyIOUtils.featureVisibility, ts: Date.now() },
+    })
+  );
+}
+
+// ============================================================================
 // Content State Switching
 // ============================================================================
 function switchContentState(domain) {
@@ -2756,7 +2855,13 @@ function switchContentState(domain) {
   const targetEl = document.querySelector(`[data-content-state="${targetState}"]`);
   if (targetEl) {
     targetEl.style.display = 'grid';
-    ensureInfoInstance(domain); // create the info view now that its container has dimensions
+    if (domain === ALARM_TAB) {
+      // Already-mounted view refreshes on this event; the first activation mounts (and loads) it.
+      window.dispatchEvent(new CustomEvent('myio:alarm-content-activated'));
+      ensureAlarmsView();
+    } else {
+      ensureInfoInstance(domain); // create the info view now that its container has dimensions
+    }
   }
 
   LogHelper.log('Switched content state to:', targetState);
@@ -3104,6 +3209,11 @@ self.onInit = async function () {
     );
   }
 
+  // RFC-0233: restrict_view (USER SERVER_SCOPE) — starts now, awaited before the menu is built.
+  const featureVisibilityReady = loadFeatureVisibility().catch((err) =>
+    LogHelper.warn('[RFC-0233] restrict_view:', err)
+  );
+
   // RFC-0211-footer: Charts SDK base URL from settings (parity with v-5.2.0); default PRODUCTION.
   // The footer comparison modal loads the EnergyChartSDK UMD/iframes from here.
   CHARTS_BASE_URL = settings.chartsBaseUrl || 'https://graphs.apps.myio-bas.com';
@@ -3137,12 +3247,8 @@ self.onInit = async function () {
       '[MAIN_VIEW v5.4.0] alarmsApiBaseUrl não configurado nas settings do widget. Configure em Widget Settings → alarmsApiBaseUrl.'
     );
   }
+  // Widget setting; when empty the customer's gcdrApiKey is used (resolved after SERVER_SCOPE, below).
   const alarmsApiKey = settings.alarmsApiKey || '';
-  if (!alarmsApiKey) {
-    toastError(
-      '[MAIN_VIEW v5.4.0] alarmsApiKey não configurado nas settings do widget. Configure em Widget Settings → alarmsApiKey.'
-    );
-  }
 
   // RFC-0180: GCDR IDs — primary from widget settings, fallback from TB attrs below
   let gcdrCustomerId = settings.gcdrCustomerId || '';
@@ -3223,6 +3329,17 @@ self.onInit = async function () {
     );
   }
 
+  // Alarms API key — the ONE resolution point: widget setting alarmsApiKey, else the customer's
+  // gcdrApiKey (what v-5.2.0 uses). The prefetch, the header bell, the alarm tab and the alarm
+  // view all read MyIOOrchestrator.alarmsApiKey.
+  const resolvedAlarmsApiKey = alarmsApiKey || _gcdrApiKey;
+  if (window.MyIOOrchestrator) window.MyIOOrchestrator.alarmsApiKey = resolvedAlarmsApiKey;
+  if (!resolvedAlarmsApiKey) {
+    toastError(
+      '[MAIN_VIEW v5.4.0] Chave da API de alarmes ausente: configure Widget Settings → alarmsApiKey ou o atributo gcdrApiKey do customer.'
+    );
+  }
+
   // Ingestion clientId/clientSecret: SERVER_SCOPE is the working source; GCDR customer metadata
   // (RFC-0211) is only an override. We hit GCDR /customers ONLY when SERVER_SCOPE didn't already
   // provide them — the dashboard's customer API key (gcdr_cust_*) is entities-read/resolve-only
@@ -3288,7 +3405,9 @@ self.onInit = async function () {
   // Load the device list from the GCDR /devices endpoint — the device source (not ThingsBoard).
   _gcdrDevices = await fetchDevices(gcdrApiBaseUrl, gcdrCustomerId);
 
-  // Create components (sections + grids are generated from the tree)
+  // Create components (sections + grids are generated from the tree). The menu tabs depend on
+  // restrict_view, so wait for it (already in flight; resolves to "nothing restricted" on failure).
+  await featureVisibilityReady;
   createComponents();
 
   // RFC-0214: build the annotation + ticket orchestrators (async; push their badges when ready).
@@ -3356,6 +3475,8 @@ self.onDestroy = function () {
   // Destroy main components
   _headerNotifTooltips?.destroy?.();
   _headerNotifTooltips = null;
+  _alarmsView?.destroy?.();
+  _alarmsView = null;
   _headerInstance?.destroy?.();
   _menuInstance?.destroy?.();
   _footerInstance?.destroy?.();

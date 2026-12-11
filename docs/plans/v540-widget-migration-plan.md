@@ -263,14 +263,34 @@ attachHeaderShoppingNotifTooltips({ root, getAlarms, getShowOfflineAlarms, getTi
 **`src/components/shopping-alarms/`** (S5) — the ALARM widget as a component.
 
 ```ts
-createShoppingAlarmsView({ container, themeMode, alarmService, createPanel, getCustomerId,
-  getPeriod?, getUserEmail?, getDeviceNameMaps?, filterAlarms?, refreshOrchestrator?,
-  openAlarmDetails?, onOpenRulesMap?, refreshIntervalSeconds?, maxAlarms?, showCustomerName?,
-  defaultTab?, logger? }): { refresh(): Promise<void>; setThemeMode(m); setClosedMode(b);
-  setDateFilter(from, to); applyAlarms(raw, summary?); getPanel(); destroy() }
+createShoppingAlarmsView({ container, themeMode, alarmService?, createPanel?, getCustomerId,
+  getPeriod?, getUserEmail?, getDeviceNameMaps?, getKnownAlarms?, filterAlarms?,
+  refreshOrchestrator?, openAlarmDetails?, onOpenRulesMap?, alarmsApiBaseUrl?, alarmsApiKey?,
+  gcdrApiBaseUrl?, cacheIntervalSeconds?, refreshIntervalSeconds?, maxAlarms?, showCustomerName?,
+  defaultTab?, autoLoad?, bindWindowEvents?, eventTarget?, logger? }):
+  { ready: Promise<void>; refresh(): Promise<void>; setThemeMode(m); getThemeMode();
+    setClosedMode(b); isClosedMode(); setDateFilter(from, to); applyAlarms(raw, summary?);
+    runBatchAction(action, ids, opts?); getPanel(); destroy() }
 enrichAlarmSources(alarms, maps): Alarm[]
-buildAlarmStats(alarms, apiSummary?): AlarmStats
+buildAlarmStats(alarms, apiSummary?, now?): AlarmStats
 ```
+
+As built (differences from the first draft of this API, all still injectable):
+`alarmService` / `createPanel` default to the library's own `AlarmService` and
+`createAlarmsNotificationsPanelComponent`; `getKnownAlarms` supplies the last name lookup
+(`deviceId → deviceName` of the orchestrator's alarms); `alarmsApiBaseUrl` / `alarmsApiKey` /
+`gcdrApiBaseUrl` / `cacheIntervalSeconds` make the view call `alarmService.configure(...)` on mount;
+the view subscribes to the seven dashboard events itself (`bindWindowEvents`, default on, plus
+`myio:theme-change`, the event name v-5.4.0 uses) so the controller needs no extra listeners;
+`ready` resolves after the first load. Behaviour that deliberately differs from the v-5.2.0 widget:
+a batch action re-fetches the list (and through it the orchestrator) instead of only refreshing the
+orchestrator, and the `myio:alarms-updated` echo of the view's own orchestrator refresh is ignored,
+so the panel keeps the mapped list (resolved rule titles, API summary) instead of being overwritten
+by the raw list-endpoint payload; theme changes reach the panel through its real `setThemeMode`.
+
+**`src/utils/featureVisibility.ts`** (S5) — RFC-0233 `restrict_view` resolver, fail-open:
+`isFeatureVisible(tree, path)`, `parseRestrictView(value)`,
+`fetchUserFeatureVisibility({ tbBaseUrl, jwtToken, userId?, fetchImpl?, logger? })`.
 
 All new symbols are exported from `src/index.ts`.
 
@@ -362,7 +382,7 @@ Vitest files, and a status update in § 6.
 | S2 | done | `src/components/shopping-dashboard/` (engine + values); `DomainDescriptor.valueSource`; controller publishes `STATE.itemsBase`, `MyIOOrchestrator.gcdrDeviceNameMap`, `filterAlarmsToOrchestratedDevices`, dispatches `myio:orchestrated-devices-updated`; `TEMPERATURE_DOMAIN_CODES` and the `'kWh'` fallback removed (no domain / unit literal left in the controller). Tests: `s2DataEngine.test.ts` (25). |
 | S3 | done | `bootstrapMyIOAuthContext` in `src/components/gcdr-auth/`; controller sets `window.MyIOAuthContext` after the user info resolves (non-blocking). Tests: `s3AuthContext.test.ts` (11). |
 | S4 | done | `attachHeaderShoppingNotifTooltips` in `src/components/header-shopping/notifTooltips.ts`; inline hover-tip code removed from the controller; panel destroyed in `onDestroy`. Tests: `s4HeaderNotifTooltips.test.ts` (10). |
-| S5 | not started | |
+| S5 | done | `src/components/shopping-alarms/` (`createShoppingAlarmsView`, `enrichAlarmSources`, `buildAlarmStats`) + `src/utils/featureVisibility.ts`. Controller: view mounted lazily in `#alarmContentContainer` on the first activation of the alarm content state, destroyed in `onDestroy`; "Alarmes" menu tab when alarms are configured (base URL + resolved key + GCDR customer id) and `restrict_view` `menu.alarms` allows it; the user's `restrict_view` is read once in `onInit` (`MyIOUtils.featureVisibility` / `isFeatureVisible`, `myio:feature-visibility-ready`) — only the alarm tab, the panel's per-action gates and the rules-map `readOnly` use it so far (other tabs: S6); alarms key resolved once (`alarmsApiKey` setting → customer `gcdrApiKey`) for prefetch, bell, tab and view. Not ported: the widget's maintenance overlay (dead flag), its `labelWidget` / `defaultTab` / `maxAlarmsVisible` / interval settings (component options exist, the controller uses the defaults — no new widget settings), the standalone refresh button (the widget template has none). Not done here: header date filter for the alarm tab (`myio:alarm-filter-change` is consumed, its emitter is S7); deep links (S6). Tests: `s5AlarmsView.test.ts` (33). |
 | S6 | not started | |
 | S7 | not started | |
 | S8 | not started | |
@@ -370,7 +390,14 @@ Vitest files, and a status update in § 6.
 | S10 | not started | |
 | S11 | not started | |
 
-Work stopped at the S4 / S5 boundary. Controller: 3 512 → 3 357 lines.
+Work stopped at the S5 / S6 boundary. Controller: 3 512 → 3 494 lines (S5 added the alarm-view
+wiring, the `restrict_view` read point and the alarms-key resolution).
+
+S5 checks (2026-12-11, nothing committed by the slice): `npm run build:tsup` exit 0;
+`npx vitest run tests/components/shopping-v540` 6 files / 108 tests passed;
+`npx eslint …/v-5.4.0/controller.js` 0 errors, 1 warning (`_e` unused, pre-existing). The alarm
+view was exercised with a fake `AlarmService` and a fake panel only — never against the real
+Alarms API, and the real panel inside `#alarmContentContainer` was not looked at in a browser.
 
 ### Verification log
 
@@ -423,12 +450,18 @@ reading, not by a controller-level test.
 ## 9. Open questions (owner decision)
 
 1. **Alarms API key** — v-5.2.0 authenticates the alarms API with the customer's `gcdrApiKey`;
-   v-5.4.0 uses a widget setting `alarmsApiKey`. This plan keeps the v-5.4.0 behaviour. Confirm.
+   v-5.4.0 uses a widget setting `alarmsApiKey`. **Decided (S5):** the setting is kept and falls
+   back to the customer's `gcdrApiKey` when empty; resolved once in `onInit` into
+   `MyIOOrchestrator.alarmsApiKey`. Note: `settingsSchema.json` still ships a non-empty default
+   for `alarmsApiKey`, so the fallback only applies when the field is cleared — the default
+   deserves a review (left untouched here).
 2. **`isInternalSupportRule`** — S1 now reads the customer attribute and sends it on the alarm
    prefetch (as v-5.2.0 does). The header toggle that flips it is still S7. Confirm that reading
    it early is wanted.
 3. **Alarm tab in the menu** — shown whenever alarms are configured, or gated by `restrict_view`
-   as in v-5.2.0 (lands with S6)?
+   as in v-5.2.0 (lands with S6)? **Decided (S5):** both — configured AND not hidden by
+   `restrict_view` `menu.alarms` (v-5.2.0 parity). The tab list is built once, after
+   `restrict_view` resolved; the remaining `restrict_view` keys are S6.
 4. **`size-check` limits** — the limits in `scripts/size-check.js` (50/60/25 KB) are two orders of
    magnitude below the real bundle. Keep the script as a known-red check, or re-baseline it?
 5. **Reports catalog** — RFC-0210 phase D says the v-5.4.0 report catalog must be tree-driven and

@@ -199,7 +199,7 @@
         "title": "Alarms API Key",
         "type": "string",
         "default": "gcdr_cust_tb_integration_key_2026",
-        "description": "RFC-0178: API key for the Alarms Backend REST API (X-API-Key header)."
+        "description": "RFC-0178: API key for the Alarms Backend REST API (X-API-Key header). Quando vazio, usa o gcdrApiKey do customer (SERVER_SCOPE)."
       },
       "freshdeskDomain": {
         "title": "FreshDesk Domain",

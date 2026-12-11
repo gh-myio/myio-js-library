@@ -2754,6 +2754,25 @@ export type {
 } from './components/premium-modals/integrations';
 export { DEFAULT_INTEGRATION_TABS } from './components/premium-modals/integrations';
 
+// Shopping alarms view (v-5.4.0) — the v-5.2.0 ALARM widget as a component: data layer
+// (fetch, source enrichment, device filter, stats, batch actions) around the alarms panel.
+export { createShoppingAlarmsView, enrichAlarmSources, buildAlarmStats } from './components/shopping-alarms';
+export type {
+  ShoppingAlarmsViewParams,
+  ShoppingAlarmsViewInstance,
+  ShoppingAlarmsService,
+  ShoppingAlarmsPanel,
+  ShoppingAlarmsThemeMode,
+  ShoppingAlarmsBatchAction,
+  ShoppingAlarmsLogger,
+  AlarmSourceNameLookup,
+  AlarmApiSummary,
+} from './components/shopping-alarms';
+
+// RFC-0233: per-user feature visibility (`restrict_view`, USER SERVER_SCOPE) — fail-open resolver.
+export { isFeatureVisible, parseRestrictView, fetchUserFeatureVisibility } from './utils/featureVisibility';
+export type { FeatureVisibilityTree, FetchUserFeatureVisibilityParams } from './utils/featureVisibility';
+
 // RFC-0175: Alarm Service (Alarms Backend integration — MTBF, MTTR, Availability)
 export { AlarmService } from './services/alarm';
 // RFC-0183: AlarmServiceOrchestrator — device-keyed alarm maps + offline rule + new/closed diff

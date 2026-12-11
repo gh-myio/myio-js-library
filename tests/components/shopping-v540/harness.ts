@@ -22,6 +22,8 @@ import * as AlarmOrch from '../../../src/services/alarm/AlarmServiceOrchestrator
 import * as ShoppingEngine from '../../../src/components/shopping-dashboard';
 import { bootstrapMyIOAuthContext } from '../../../src/components/gcdr-auth';
 import { attachHeaderShoppingNotifTooltips } from '../../../src/components/header-shopping/notifTooltips';
+import { createShoppingAlarmsView } from '../../../src/components/shopping-alarms';
+import { isFeatureVisible, fetchUserFeatureVisibility } from '../../../src/utils/featureVisibility';
 
 export const CONTROLLER_PATH = 'src/thingsboard/main-dashboard-shopping/v-5.4.0/controller.js';
 export const CONTROLLER_SRC = readFileSync(resolve(process.cwd(), CONTROLLER_PATH), 'utf8');
@@ -65,6 +67,8 @@ export interface HarnessOptions {
   alarms?: Array<Record<string, unknown>>;
   /** Customer SERVER_SCOPE attributes (key → value). */
   serverScope?: Record<string, unknown>;
+  /** Logged-in USER SERVER_SCOPE attributes (key → value), e.g. `restrict_view`. */
+  userScope?: Record<string, unknown>;
   /** Extra / overriding MyIOLibrary members. */
   lib?: Record<string, unknown>;
   /** TB `/api/auth/user` payload. */
@@ -86,6 +90,10 @@ export interface Harness {
     header: any;
     menu: any;
     footer: any;
+    /** Fake alarms panel (created only when the alarm view mounts). */
+    alarmPanel: any;
+    /** Fake AlarmService handed to the alarm view. */
+    alarmService: any;
     grids: Map<string, any>;
     infos: Map<string, any>;
     created: Record<string, any[]>;
@@ -123,6 +131,9 @@ export function loadController(options: HarnessOptions = {}): Harness {
   // ── fetch router ──────────────────────────────────────────────────────────
   const fetchMock = vi.fn(async (input: unknown, _init?: unknown) => {
     const url = String(input);
+    if (url.includes('/telemetry/USER/')) {
+      return json(Object.entries(options.userScope || {}).map(([key, value]) => ({ key, value })));
+    }
     if (url.includes('/values/attributes/SERVER_SCOPE')) {
       return json(Object.entries(serverScope).map(([key, value]) => ({ key, value })));
     }
@@ -156,6 +167,17 @@ export function loadController(options: HarnessOptions = {}): Harness {
     header: null,
     menu: null,
     footer: null,
+    alarmPanel: null,
+    alarmService: {
+      configure: vi.fn(),
+      clearCache: vi.fn(),
+      getAlarms: vi.fn(async () => ({ data: [], summary: null })),
+      getAlarmTrend: vi.fn(async () => []),
+      batchAcknowledge: vi.fn(async () => ({ successCount: 1, failureCount: 0 })),
+      batchSilence: vi.fn(async () => ({ successCount: 1, failureCount: 0 })),
+      batchEscalate: vi.fn(async () => ({ successCount: 1, failureCount: 0 })),
+      batchClose: vi.fn(async () => ({ successCount: 1, failureCount: 0 })),
+    },
     grids: new Map(),
     infos: new Map(),
     created,
@@ -171,6 +193,27 @@ export function loadController(options: HarnessOptions = {}): Harness {
     ...ShoppingEngine,
     bootstrapMyIOAuthContext,
     attachHeaderShoppingNotifTooltips,
+    createShoppingAlarmsView,
+    isFeatureVisible,
+    fetchUserFeatureVisibility,
+    AlarmService: instances.alarmService,
+    createAlarmsNotificationsPanelComponent: vi.fn((params: any) => {
+      const element = document.createElement('div');
+      params.container.appendChild(element);
+      instances.alarmPanel = {
+        params,
+        element,
+        alarms: [] as any[],
+        updateAlarms: vi.fn((a: any[]) => (instances.alarmPanel.alarms = a)),
+        updateStats: vi.fn(),
+        updateTrendData: vi.fn(),
+        getAlarms: vi.fn(() => instances.alarmPanel.alarms),
+        setLoading: vi.fn(),
+        setThemeMode: vi.fn(),
+        destroy: vi.fn(() => element.remove()),
+      };
+      return track('alarmPanel', instances.alarmPanel, params);
+    }),
     buildMyioIngestionAuth: vi.fn(() => ({ getToken: async () => 'ingestion-token' })),
     createMenuShoppingComponent: vi.fn((params: any) => {
       instances.menu = {
