@@ -69,7 +69,6 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
 
   const overlay = document.createElement('div');
   overlay.className = `myio-dialog-overlay${theme === 'dark' ? ' myio-dialog-overlay--dark' : ''}`;
-  overlay.style.zIndex = String(BASE_Z_INDEX + openCount);
 
   const buttonsHtml = params.buttons
     .map((btn, i) => {
@@ -96,8 +95,14 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
 
   const previousFocus = document.activeElement as HTMLElement | null;
   const target = params.container ?? document.body;
-  // Above everything already in the container (e.g. the Settings modal at 9999999).
-  overlay.style.zIndex = String(resolveOverlayZIndex(target, BASE_Z_INDEX + openCount));
+  // An explicit base z-index (ED-1413: the Settings modal mounts its dialogs on <body>
+  // between its overlay and MyIOToast) is honored as is; otherwise stay above everything
+  // already in the container (e.g. the Settings modal at 9999999).
+  overlay.style.zIndex = String(
+    params.zIndex != null
+      ? params.zIndex + openCount
+      : resolveOverlayZIndex(target, BASE_Z_INDEX + openCount)
+  );
   target.appendChild(overlay);
 
   // All lookups scoped to the overlay root — never document.getElementById
@@ -199,6 +204,7 @@ export function openMessageDialog(params: MessageDialogParams): Promise<void> {
     ],
     theme: params.theme,
     container: params.container,
+    zIndex: params.zIndex,
     modifier: severity !== 'info' ? `myio-dialog--${severity}` : undefined,
     icon: meta.icon,
     autoCloseMs: params.autoCloseMs,

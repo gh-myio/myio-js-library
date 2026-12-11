@@ -89,6 +89,8 @@ export interface DeviceProfileTabConfig {
   dashboardCustomerId?: string;
   /** RFC-0243: mount target of `openMessageDialog` (the Settings overlay; default document.body). */
   dialogContainer?: HTMLElement;
+  /** ED-1413: base z-index of this tab's dialogs (the Settings modal passes one above its overlay). */
+  dialogZIndex?: number;
   /**
    * RFC-0243 A2: devices of this dashboard sharing the identifier (space siblings).
    * Default: `window.MyIOOrchestrator.findDevicesByIdentifier`; none → no siblings dialog.
@@ -494,6 +496,7 @@ export class DeviceProfileTab {
       to: value,
       siblings,
       container: this.config.dialogContainer,
+      zIndex: this.config.dialogZIndex,
     });
     if (scope === 'cancel') return false;
 
@@ -731,6 +734,7 @@ export class DeviceProfileTab {
         { label: `Mover para ${DOMAIN_LABELS[to] || to}`, variant: 'primary', value: 'confirm' },
       ],
       container: this.config.dialogContainer,
+      zIndex: this.config.dialogZIndex,
     });
     return choice === 'confirm';
   }
@@ -753,6 +757,7 @@ export class DeviceProfileTab {
         { label: 'Alterar owner', variant: 'danger', value: 'confirm' },
       ],
       container: this.config.dialogContainer,
+      zIndex: this.config.dialogZIndex,
     });
     return choice === 'confirm';
   }
@@ -1008,6 +1013,7 @@ export class DeviceProfileTab {
       message,
       severity: 'error',
       container: this.config.dialogContainer,
+      zIndex: this.config.dialogZIndex,
     });
   }
 

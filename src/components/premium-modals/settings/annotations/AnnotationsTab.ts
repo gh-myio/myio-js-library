@@ -1580,6 +1580,21 @@ const ANNOTATIONS_STYLES = `
   background: linear-gradient(135deg, #fff 0%, #f4f6f8 100%);
 }
 
+/* ED-1413: GCDR "Sistema" annotations could not be loaded (e.g. key without annotations:read) */
+.annotations-gcdr-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(96, 125, 139, 0.45);
+  border-left: 4px solid #607D8B;
+  border-radius: 6px;
+  background: rgba(96, 125, 139, 0.08);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .annotation-card__type-icon {
   margin-right: 2px;
 }
@@ -3185,6 +3200,8 @@ export class AnnotationsTab {
   // ED-1413: GCDR access for read-only `system` annotations + ids that must not be persisted in TB
   private gcdrSystem?: AnnotationsTabConfig['gcdrSystem'];
   private gcdrReadOnlyIds: Set<string> = new Set();
+  // ED-1413: why the GCDR `system` annotations could not be listed (shown in the tab)
+  private gcdrSystemError: { status: number; code?: string } | null = null;
   // RFC-0243: context of myio:device-settings-changed
   private eventDomain?: AnnotationsTabConfig['domain'];
   private dashboardCustomerId?: string;
@@ -3801,19 +3818,21 @@ export class AnnotationsTab {
   // DATA METHODS
   // ============================================
 
-  /**
-   * ED-1413: appends the device's GCDR `system` annotations (read-only) to the
-   * TB list. Their ids go to `gcdrReadOnlyIds` so `saveAnnotations` never
-   * writes them into `log_annotations`. Failures keep the TB list as is.
-   * Resolves `true` when something was added (caller re-renders).
-   */
   /** `system` (ED-1412) ou vinda do GCDR (não é gravada no TB) → sem ações de escrita. */
   private isReadOnlyAnnotation(annotation: Annotation): boolean {
     return isSystemAnnotation(annotation) || this.gcdrReadOnlyIds.has(annotation.id);
   }
 
+  /**
+   * ED-1413: appends the device's GCDR annotations (any type, read-only) to the
+   * TB list. Their ids go to `gcdrReadOnlyIds` so `saveAnnotations` never
+   * writes them into `log_annotations`. Failures keep the TB list as is and
+   * show a notice in the tab (`gcdrSystemError`) instead of failing silently.
+   * Resolves `true` when the tab must re-render (something added or a notice).
+   */
   private async mergeGcdrSystemAnnotations(): Promise<boolean> {
     this.gcdrReadOnlyIds = new Set();
+    this.gcdrSystemError = null;
     const cfg = this.gcdrSystem;
     if (!cfg?.gcdrDeviceId || !cfg.domainPath || !cfg.apiKey) return false;
 
@@ -3860,9 +3879,36 @@ export class AnnotationsTab {
       this.annotations = [...this.annotations, ...gcdr];
       return true;
     } catch (error) {
-      console.warn('[AnnotationsTab] ED-1413: failed to load GCDR annotations:', error);
-      return false;
+      // GcdrAnnotationsError carries the HTTP status (0 = network); 403 = the customer
+      // API key lacks `annotations:read` (GCDR ED-1430) — the G-2 write only needs devices:write.
+      const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
+      this.gcdrSystemError = {
+        status: typeof status === 'number' ? status : 0,
+        ...(typeof code === 'string' ? { code } : {}),
+      };
+      console.warn('[AnnotationsTab] ED-1413: failed to load GCDR annotations:', {
+        gcdrDeviceId: cfg.gcdrDeviceId,
+        ...this.gcdrSystemError,
+        error,
+      });
+      return true;
     }
+  }
+
+  /** ED-1413: notice shown when the device's GCDR annotations could not be listed. */
+  private renderGcdrSystemNotice(): string {
+    const err = this.gcdrSystemError;
+    if (!err) return '';
+    const text =
+      err.status === 401 || err.status === 403
+        ? 'Anotações do GCDR indisponíveis: a chave GCDR deste cliente não tem permissão de leitura de anotações (annotations:read).'
+        : 'Não foi possível carregar as anotações do GCDR.';
+    return `
+      <div class="annotations-gcdr-notice" role="status" data-gcdr-status="${err.status}">
+        <span aria-hidden="true">${ANNOTATION_TYPE_ICONS.system}</span>
+        <span>${text}</span>
+      </div>
+    `;
   }
 
   private async loadTbAnnotations(): Promise<void> {
@@ -4695,6 +4741,7 @@ export class AnnotationsTab {
     this.container.innerHTML = `
       <div class="annotations-tab">
         ${this.renderHeader()}
+        ${this.renderGcdrSystemNotice()}
         ${this.renderGrid()}
         ${this.renderPagination()}
       </div>

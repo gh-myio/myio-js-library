@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // central-settings estende SettingsModalView: importar antes evita o ciclo de import no jsdom
 import '../../../src/components/premium-modals/central-settings';
-import { SettingsModalView } from '../../../src/components/premium-modals/settings/SettingsModalView';
+import {
+  SETTINGS_DIALOG_Z_INDEX,
+  SettingsModalView,
+} from '../../../src/components/premium-modals/settings/SettingsModalView';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -46,7 +49,7 @@ afterEach(() => {
 });
 
 describe('SettingsModalView — confirmação da troca de etiqueta (ED-1413)', () => {
-  it('etiqueta alterada → abre a confirmação de→para dentro do overlay da modal, sem salvar ainda', async () => {
+  it('etiqueta alterada → abre a confirmação de→para acima da modal, sem salvar ainda', async () => {
     const { saveBtn, overlay, onSave, typeLabel } = make();
     typeLabel('nova loja');
     saveBtn.click();
@@ -54,8 +57,12 @@ describe('SettingsModalView — confirmação da troca de etiqueta (ED-1413)', (
 
     const d = dialog();
     expect(d).not.toBeNull();
-    // montado dentro do overlay da Settings (z-index 9999999), senão ficaria atrás dela
-    expect(overlay.contains(d)).toBe(true);
+    // No <body>, acima do overlay da Settings (9999999): montado dentro dele, no TB o diálogo
+    // ficou sob uma camada escura ("abre ao fundo").
+    expect(d!.parentElement).toBe(document.body);
+    expect(overlay.contains(d)).toBe(false);
+    expect(Number(d!.style.zIndex)).toBeGreaterThanOrEqual(SETTINGS_DIALOG_Z_INDEX);
+    expect(Number(d!.style.zIndex)).toBeGreaterThan(Number(getComputedStyle(overlay).zIndex) || 9999999);
     const message = d!.querySelector('.myio-dialog__message')!.textContent!;
     // "de" = etiqueta como está no ThingsBoard (não normalizada); "para" = o que será gravado
     expect(message).toContain('Trocar a etiqueta de "outback" para "NOVA LOJA"?');
