@@ -4420,7 +4420,7 @@ function _defaultStandardProfile() {
  * - widget normal (kind 'standard'): + select de Tipo; asset DevicesSemAsset<Customer>
  * Com mais de uma central no customer, o modal pede a central.
  */
-function _openManualDeviceModal(kind = 'manual') {
+function _openManualDeviceModal(kind = 'manual', opts = {}) {
   const open = window.MyIOUtils?.openManualDeviceModal || window.MyIOLibrary?.openManualDeviceModal;
   if (typeof open !== 'function') {
     console.error('[TELEMETRY] openManualDeviceModal unavailable — update the MyIO library bundle');
@@ -4437,6 +4437,8 @@ function _openManualDeviceModal(kind = 'manual') {
     domain: WIDGET_DOMAIN === 'water' ? 'water' : 'energy',
     kind,
     ...(kind === 'standard' ? { defaultDeviceProfile: _defaultStandardProfile() } : {}),
+    // RFC-0244: o fluxo anterior aceita central offline — o formulário avisa
+    ...(kind === 'standard' && opts.legacyNotice ? { legacyNotice: true } : {}),
     customerId,
     token: () => getTbToken(),
     provisioner,
@@ -4486,14 +4488,76 @@ function _openTelemetryImportModal() {
   });
 }
 
+// ── RFC-0244: roteamento do "+" (matriz de rollout) ──────────────────────────
+// aviso do fluxo anterior (o cadastro simples ACEITA central offline)
+const ADD_DEVICE_LEGACY_NOTICE =
+  'Cadastro simples (fluxo anterior): se a central estiver inacessível, o dispositivo é criado no GCDR, Ingestion e ThingsBoard e a central fica pendente.';
+const ADD_DEVICE_UPDATE_TOAST = 'Atualize o MAIN_VIEW/biblioteca para o novo cadastro';
+
+/**
+ * RFC-0244 — matriz de rollout do "+" (função pura):
+ *   widget "…MANUAL"                         → 'manual'   (kind 'manual', inalterado)
+ *   widget normal + Shift                    → 'gateway'  (Pre-Setup do gateway, inalterado)
+ *   energia / Lojas, clique simples (piloto) → 'wizard'
+ *   demais colunas normais e água            → 'legacy'   (modal standard RFC-0240 + aviso)
+ */
+function _addDeviceRoute({ isManualWidget, shiftKey, domain, group }) {
+  if (isManualWidget) return 'manual';
+  if (shiftKey) return 'gateway';
+  if (domain === 'energy' && group === 'lojas') return 'wizard';
+  return 'legacy';
+}
+
+/**
+ * RFC-0244 — wizard do "+" da coluna Lojas (energia). Só usuários MYIO.
+ * MAIN antigo (sem `addDeviceProvisioner`) ou biblioteca antiga (sem `openAddDeviceWizard`):
+ * cai no modal standard anterior, com o toast de atualização e o aviso do fluxo anterior.
+ * Devolve true quando o wizard abriu.
+ */
+function _openAddDeviceWizard() {
+  const toast = window.MyIOUtils?.MyIOToast;
+  if (window.MyIOUtils?.SuperAdmin !== true) {
+    toast?.error?.('Cadastro disponível apenas para usuários MYIO.', 5000);
+    return false;
+  }
+  const open = window.MyIOUtils?.openAddDeviceWizard || window.MyIOLibrary?.openAddDeviceWizard;
+  const provisioner = window.MyIOOrchestrator?.addDeviceProvisioner;
+  if (typeof open !== 'function' || !provisioner) {
+    toast?.info?.(ADD_DEVICE_UPDATE_TOAST, 6000);
+    // biblioteca antiga não conhece `legacyNotice`: o aviso vai por toast
+    if (typeof open !== 'function') toast?.warning?.(ADD_DEVICE_LEGACY_NOTICE, 9000);
+    _openManualDeviceModal('standard', { legacyNotice: true });
+    return false;
+  }
+  open({
+    provisioner,
+    userId: self.ctx?.currentUser?.userId || window.MyIOUtils?.currentUserEmail || 'anon',
+    userEmail: window.MyIOUtils?.currentUserEmail || '',
+    // o alias do ThingsBoard só enxerga o device novo após recarregar o dashboard
+    onReload: () => window.location.reload(),
+  });
+  return true;
+}
+// ── fim RFC-0244 ─────────────────────────────────────────────────────────────
+
 function _openPresetupModal(ev) {
-  if (_isManualWidget()) {
+  const route = _addDeviceRoute({
+    isManualWidget: _isManualWidget(),
+    shiftKey: ev?.shiftKey === true,
+    domain: WIDGET_DOMAIN,
+    group: mapLabelWidgetToStateGroup(self.ctx?.settings?.labelWidget || ''),
+  });
+  if (route === 'manual') {
     _openManualDeviceModal('manual');
     return;
   }
-  // Widget normal: mesmo fluxo simples do manual. Shift+clique mantém o Pre-Setup do gateway.
-  if (!ev?.shiftKey) {
-    _openManualDeviceModal('standard');
+  if (route === 'wizard') {
+    _openAddDeviceWizard();
+    return;
+  }
+  // Demais widgets normais: fluxo simples anterior (com o aviso). Shift+clique mantém o Pre-Setup do gateway.
+  if (route === 'legacy') {
+    _openManualDeviceModal('standard', { legacyNotice: true });
     return;
   }
   const lib = window.MyIOUtils;
