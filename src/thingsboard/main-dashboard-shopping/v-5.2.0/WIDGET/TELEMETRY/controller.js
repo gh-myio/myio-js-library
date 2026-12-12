@@ -44,6 +44,71 @@ async function getTbToken() {
 }
 
 // ===== INFOTOOLTIP FROM LIBRARY (RFC-0105) =====
+// ===== Ícones (i): abrem só no CLIQUE (não mais no hover) =====
+// Clique abre; clique de novo no mesmo ícone fecha; clique fora do ícone e do tooltip fecha.
+const CLICK_TOOLTIP_ROOTS =
+  '.myio-info-tooltip, .energy-summary-tooltip, .water-summary-tooltip, .myio-temp-sensor-tooltip';
+let _clickTooltipState = null; // { el, close, onDoc }
+
+function _isClickTooltipVisible() {
+  try {
+    return Array.from(document.querySelectorAll(CLICK_TOOLTIP_ROOTS)).some((n) => {
+      if (/pinned/i.test(n.className || '')) return false; // cópia fixada pelo usuário não conta
+      const r = n.getBoundingClientRect();
+      const cs = window.getComputedStyle(n);
+      return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
+    });
+  } catch (_e) {
+    return false;
+  }
+}
+
+function _closeClickTooltip() {
+  const s = _clickTooltipState;
+  if (!s) return;
+  _clickTooltipState = null;
+  document.removeEventListener('mousedown', s.onDoc, true);
+  try {
+    s.close();
+  } catch (_e) {
+    /* tooltip já fechado */
+  }
+}
+
+function _toggleClickTooltip(el, open, close) {
+  // Mesmo ícone e o tooltip ainda na tela → fecha. (Se o tooltip já se fechou sozinho, reabre.)
+  if (_clickTooltipState && _clickTooltipState.el === el && _isClickTooltipVisible()) {
+    _closeClickTooltip();
+    return;
+  }
+  _closeClickTooltip();
+  open();
+  const onDoc = (e) => {
+    const t = e.target;
+    if (el.contains(t)) return;
+    if (t && t.closest && t.closest(CLICK_TOOLTIP_ROOTS)) return;
+    _closeClickTooltip();
+  };
+  _clickTooltipState = { el, close, onDoc };
+  document.addEventListener('mousedown', onDoc, true);
+}
+
+// Liga um ícone (i) ao clique. Devolve a função de limpeza.
+function _attachClickTooltip(el, open, close) {
+  if (!el) return () => {};
+  el.style.cursor = 'pointer';
+  const onClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    _toggleClickTooltip(el, () => open(e), close);
+  };
+  el.addEventListener('click', onClick);
+  return () => {
+    el.removeEventListener('click', onClick);
+    if (_clickTooltipState && _clickTooltipState.el === el) _closeClickTooltip();
+  };
+}
+
 /**
  * Get InfoTooltip from the library
  * @returns {object|null} InfoTooltip component or null if not available
@@ -5210,10 +5275,19 @@ function _attachColumnSummary($m) {
     return;
   }
   if ($headerInfo.length && !_colSummaryCleanupHeader) {
-    _colSummaryCleanupHeader = CST.attach($headerInfo[0], _buildColumnSummaryData);
+    // (i) abre só no clique (antes: CST.attach, no hover)
+    _colSummaryCleanupHeader = _attachClickTooltip(
+      $headerInfo[0],
+      () => CST.show($headerInfo[0], _buildColumnSummaryData()),
+      () => CST.hide()
+    );
   }
   if ($modalInfo && $modalInfo.length && !_colSummaryCleanupModal) {
-    _colSummaryCleanupModal = CST.attach($modalInfo[0], _buildColumnSummaryData);
+    _colSummaryCleanupModal = _attachClickTooltip(
+      $modalInfo[0],
+      () => CST.show($modalInfo[0], _buildColumnSummaryData()),
+      () => CST.hide()
+    );
   }
 }
 
@@ -6013,21 +6087,22 @@ function bindModal() {
     ev.preventDefault();
   });
 
-  // Alarm-filter info icon (i) — premium InfoTooltip on hover
-  $m.on('mouseenter', '#alarmFilterInfo', function (ev) {
+  // Alarm-filter info icon (i) — premium InfoTooltip, só no clique
+  $m.on('click', '#alarmFilterInfo', function (ev) {
+    ev.preventDefault();
     ev.stopPropagation();
     const T = getInfoTooltip();
-    if (T) {
-      T.show(this, {
-        icon: 'ℹ️',
-        title: 'Filtro de Alarmes',
-        content: _alarmFilterInfoContent(),
-      });
-    }
-  });
-  $m.on('mouseleave', '#alarmFilterInfo', function () {
-    const T = getInfoTooltip();
-    if (T) T.startDelayedHide();
+    if (!T) return;
+    _toggleClickTooltip(
+      this,
+      () =>
+        T.show(this, {
+          icon: 'ℹ️',
+          title: 'Filtro de Alarmes',
+          content: _alarmFilterInfoContent(),
+        }),
+      () => T.hide()
+    );
   });
 
   // Ordenação select — re-sorts the device checklist live
@@ -7057,20 +7132,25 @@ self.onInit = async function () {
       // Use TempSensorSummaryTooltip from myio-js-library (premium tooltip with drag, pin, maximize, close)
       if (MyIO?.TempSensorSummaryTooltip) {
         // Attach using the library component
-        _tempTooltipCleanup = MyIO.TempSensorSummaryTooltip.attach(
+        // (i) abre só no clique (antes: TempSensorSummaryTooltip.attach, no hover)
+        _tempTooltipCleanup = _attachClickTooltip(
           tempInfoTrigger[0],
-          buildTempSensorSummaryData
+          () => MyIO.TempSensorSummaryTooltip.show(tempInfoTrigger[0], buildTempSensorSummaryData()),
+          () => MyIO.TempSensorSummaryTooltip.hide()
         );
         LogHelper.log(
           '[TELEMETRY] Temperature info icon initialized with TempSensorSummaryTooltip (library)'
         );
       } else {
         // Fallback to legacy tooltip if library not available
-        tempInfoTrigger.on('mouseenter', function (e) {
-          showTempInfoTooltip(this);
-        });
-        tempInfoTrigger.on('mouseleave', function () {
-          hideTempInfoTooltip();
+        tempInfoTrigger.on('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          _toggleClickTooltip(
+            this,
+            () => showTempInfoTooltip(this),
+            () => hideTempInfoTooltip()
+          );
         });
         LogHelper.warn('[TELEMETRY] TempSensorSummaryTooltip not found in library, using legacy tooltip');
       }

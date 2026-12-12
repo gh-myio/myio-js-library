@@ -295,6 +295,14 @@
           }
         }
       },
+      "chartAutoRotateSeconds": {
+        "title": "Informações (TELEMETRY_INFO) — alternância pizza/barras (segundos)",
+        "type": "number",
+        "default": 8,
+        "minimum": 2,
+        "maximum": 120,
+        "description": "Tempo, em segundos, entre as trocas automáticas de visão (pizza ↔ barras) do gráfico de distribuição no TELEMETRY_INFO, enquanto o usuário não fixa uma visão. Exposto via window.MyIOUtils.chartAutoRotateSeconds. Ausente ou inválido: 8."
+      },
       "goalsDefaultPeriodDays": {
         "title": "Metas — Período padrão (dias, view 1d)",
         "type": "number",
@@ -373,6 +381,7 @@
     "enabledReportItems.alarms_por_dispositivo",
     "enabledReportItems.alarms_dispositivo_x_alarme",
     "enabledReportItems.alarms_por_tipo",
+    "chartAutoRotateSeconds",
     "goalsDefaultPeriodDays",
     "goalsThrottle.perReqMs",
     "goalsThrottle.batchSize",

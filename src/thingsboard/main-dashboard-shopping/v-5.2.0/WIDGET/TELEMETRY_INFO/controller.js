@@ -578,7 +578,8 @@ const STATE = {
 let pieChartInstance = null;
 
 // Tipo do gráfico de distribuição: 'pie' ou 'bar'.
-// Sem preferência salva, a visão alterna sozinha a cada 8 s (barrinha de contagem no cabeçalho).
+// Sem preferência salva, a visão alterna sozinha a cada N s (barrinha de contagem no cabeçalho);
+// N vem do MAIN_VIEW (setting chartAutoRotateSeconds, padrão 8).
 // Clicar numa visão fixa essa preferência (localStorage) e esconde a barrinha; clicar de novo
 // na visão já fixada desfaz a preferência e a alternância volta.
 const CHART_TYPE_STORAGE_KEY = 'myio:telemetry-info:chartType';
@@ -647,8 +648,16 @@ function _syncChartTypeToggle() {
         pinned && on ? `${label} (fixado — clique para voltar a alternar)` : `${label} (clique para fixar)`
       );
     });
-  // Barrinha de contagem: visível só enquanto a visão alterna sozinha
-  $$('#chartTypeCountdown').attr('data-running', pinned ? 'false' : 'true');
+  // Barrinha de contagem: visível só enquanto a visão alterna sozinha.
+  // O tempo vem do MAIN_VIEW (setting chartAutoRotateSeconds → window.MyIOUtils); lido a cada
+  // sincronização porque este widget pode iniciar antes do MAIN publicar o valor. Enquanto não
+  // houver valor, vale o padrão do CSS.
+  const $countdown = $$('#chartTypeCountdown').attr('data-running', pinned ? 'false' : 'true');
+  const secs = Number(window.MyIOUtils?.chartAutoRotateSeconds);
+  if ($countdown[0] && Number.isFinite(secs) && secs > 0) {
+    $countdown[0].style.setProperty('--ctt-countdown-duration', `${secs}s`);
+    $countdown.attr('title', `Alternando entre pizza e barras a cada ${secs} s`);
+  }
 }
 
 function _renderDistributionChart() {
@@ -682,7 +691,7 @@ function _onChartTypeClick(type) {
   if (changed) _renderDistributionChart();
 }
 
-// Fim de um ciclo de 8 s da barrinha: troca a visão (só quando não há preferência fixada).
+// Fim de um ciclo da barrinha: troca a visão (só quando não há preferência fixada).
 function _onChartCountdownCycle() {
   if (_chartPref) return;
   _chartType = _chartType === 'bar' ? 'pie' : 'bar';
@@ -3049,6 +3058,71 @@ function hideValidationWarning() {
 
 // ===================== INFO TOOLTIP (RFC-0105: Using Library Component) =====================
 
+// ===== Ícones (i): abrem só no CLIQUE (não mais no hover) =====
+// Clique abre; clique de novo no mesmo ícone fecha; clique fora do ícone e do tooltip fecha.
+const CLICK_TOOLTIP_ROOTS =
+  '.myio-info-tooltip, .energy-summary-tooltip, .water-summary-tooltip, .myio-temp-sensor-tooltip';
+let _clickTooltipState = null; // { el, close, onDoc }
+
+function _isClickTooltipVisible() {
+  try {
+    return Array.from(document.querySelectorAll(CLICK_TOOLTIP_ROOTS)).some((n) => {
+      if (/pinned/i.test(n.className || '')) return false; // cópia fixada pelo usuário não conta
+      const r = n.getBoundingClientRect();
+      const cs = window.getComputedStyle(n);
+      return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
+    });
+  } catch (_e) {
+    return false;
+  }
+}
+
+function _closeClickTooltip() {
+  const s = _clickTooltipState;
+  if (!s) return;
+  _clickTooltipState = null;
+  document.removeEventListener('mousedown', s.onDoc, true);
+  try {
+    s.close();
+  } catch (_e) {
+    /* tooltip já fechado */
+  }
+}
+
+function _toggleClickTooltip(el, open, close) {
+  // Mesmo ícone e o tooltip ainda na tela → fecha. (Se o tooltip já se fechou sozinho, reabre.)
+  if (_clickTooltipState && _clickTooltipState.el === el && _isClickTooltipVisible()) {
+    _closeClickTooltip();
+    return;
+  }
+  _closeClickTooltip();
+  open();
+  const onDoc = (e) => {
+    const t = e.target;
+    if (el.contains(t)) return;
+    if (t && t.closest && t.closest(CLICK_TOOLTIP_ROOTS)) return;
+    _closeClickTooltip();
+  };
+  _clickTooltipState = { el, close, onDoc };
+  document.addEventListener('mousedown', onDoc, true);
+}
+
+// Liga um ícone (i) ao clique. Devolve a função de limpeza.
+function _attachClickTooltip(el, open, close) {
+  if (!el) return () => {};
+  el.style.cursor = 'pointer';
+  const onClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    _toggleClickTooltip(el, () => open(e), close);
+  };
+  el.addEventListener('click', onClick);
+  return () => {
+    el.removeEventListener('click', onClick);
+    if (_clickTooltipState && _clickTooltipState.el === el) _closeClickTooltip();
+  };
+}
+
 /**
  * Get InfoTooltip from library
  * @returns {object|null} InfoTooltip component or null if not available
@@ -4704,12 +4778,18 @@ function setupInfoTooltips() {
     $areaComumTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showAreaComumTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showAreaComumTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Área Comum trigger bound');
   }
@@ -4720,12 +4800,18 @@ function setupInfoTooltips() {
     $climatizacaoTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showClimatizacaoTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showClimatizacaoTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Climatização trigger bound');
   }
@@ -4736,12 +4822,18 @@ function setupInfoTooltips() {
     $outrosTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showOutrosTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showOutrosTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Outros Equipamentos trigger bound');
   }
@@ -4752,12 +4844,18 @@ function setupInfoTooltips() {
     $banheirosTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showBanheirosTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showBanheirosTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Banheiros trigger bound');
   }
@@ -4770,13 +4868,19 @@ function setupInfoTooltips() {
     $totalCardTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        if (getWidgetDomain() === 'water') showPontosNaoMapeadosTooltip(this);
-        else showTotalConsumidoresTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            if (getWidgetDomain() === 'water') showPontosNaoMapeadosTooltip(this);
+            else showTotalConsumidoresTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] total-card trigger bound (routed by domain)');
   }
@@ -4787,9 +4891,17 @@ function setupInfoTooltips() {
     if (!$t.length) return;
     $t.addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () { showFn(this); })
-      .on('mouseleave.infoTooltip', function () { InfoTooltip.startDelayedHide(); });
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => showFn(this),
+          () => InfoTooltip.hide()
+        );
+      });
     LogHelper.log('[Tooltip] ' + name + ' trigger bound');
   };
   _bindTrigger('.entrada-card .info-tooltip',    showEntradaTooltip,         'Entrada');
@@ -5053,8 +5165,15 @@ function setupSummaryTooltip() {
   // ED-1389: modo R$ → valores do resumo em R$/"-" (lido a cada abertura do tooltip)
   const getSummaryData = () => _applyMoneyToSummary(buildSummaryData(), domain);
 
-  // Attach tooltip
-  summaryTooltipCleanup = SummaryTooltip.attach($trigger[0], getSummaryData);
+  // (i) do título: abre só no clique (antes: SummaryTooltip.attach, no hover)
+  summaryTooltipCleanup = _attachClickTooltip(
+    $trigger[0],
+    (e) => {
+      const summary = getSummaryData();
+      if (summary && summary.totalDevices > 0) SummaryTooltip.show($trigger[0], summary, e);
+    },
+    () => SummaryTooltip.hide()
+  );
 
   LogHelper.log(`[RFC-0105] ${tooltipType} Summary Tooltip attached successfully`);
 }
@@ -5549,7 +5668,7 @@ self.onInit = async function () {
     e.stopPropagation();
     _onChartTypeClick(this.getAttribute('data-chart-type'));
   });
-  // A própria animação CSS de 8 s marca o tempo: cada volta dispara a troca de visão.
+  // A própria animação CSS da barrinha marca o tempo: cada volta dispara a troca de visão.
   // (pausa junto com a animação: mouse sobre o card do gráfico ou aba em segundo plano)
   const containerEl = $container[0];
   if (containerEl && !containerEl.__myioChartCountdownBound) {

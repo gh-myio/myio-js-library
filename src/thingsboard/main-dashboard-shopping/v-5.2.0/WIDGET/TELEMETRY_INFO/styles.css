@@ -991,7 +991,7 @@ body.modal-open-telemetry-info {
   margin: 0;
 }
 
-/* Barrinha de contagem (8 s) entre o título e o seletor: some quando a visão está fixada */
+/* Barrinha de contagem entre o título e o seletor: some quando a visão está fixada */
 .ctt-countdown {
   flex: 1 1 auto;
   min-width: 16px;
@@ -1009,7 +1009,8 @@ body.modal-open-telemetry-info {
   background: linear-gradient(90deg, rgba(62, 26, 125, 0.15), rgba(62, 26, 125, 0.45));
   transform-origin: left center;
   transform: scaleX(0);
-  animation: ctt-countdown-run 8s linear infinite;
+  /* duração definida pelo controller a partir do setting do MAIN_VIEW; padrão 8 s */
+  animation: ctt-countdown-run var(--ctt-countdown-duration, 8s) linear infinite;
 }
 .ctt-countdown[data-running='false'] {
   opacity: 0;

@@ -3234,6 +3234,7 @@ let widgetSettings = {
   excludeDevicesAtCountSubtotalCAG: [], // Entity IDs to exclude from CAG subtotal calculation
   enableAnnotationsOnboarding: false, // RFC-0144: Enable/disable annotations onboarding in settings modal
   enableReportButton: false, // Enable/disable Report button in HEADER (default: disabled)
+  chartAutoRotateSeconds: 8, // TELEMETRY_INFO: segundos entre trocas automáticas pizza ↔ barras
   goalsJsonUrls: { energy: '', water: '', temperature: '' }, // URLs do JSON de metas por domínio
 };
 
@@ -4416,6 +4417,15 @@ Object.assign(window.MyIOUtils, {
     widgetSettings.enableReportButton = self.ctx.settings?.enableReportButton ?? false;
     window.MyIOUtils.enableReportButton = widgetSettings.enableReportButton;
     LogHelper.log('[Orchestrator] enableReportButton:', widgetSettings.enableReportButton);
+
+    // TELEMETRY_INFO: tempo da alternância automática pizza ↔ barras (segundos).
+    // Setting ausente ou inválido ⇒ 8 s. Exposto via window.MyIOUtils para o TELEMETRY_INFO.
+    {
+      const raw = Number(self.ctx.settings?.chartAutoRotateSeconds);
+      widgetSettings.chartAutoRotateSeconds = Number.isFinite(raw) && raw >= 2 && raw <= 120 ? raw : 8;
+      window.MyIOUtils.chartAutoRotateSeconds = widgetSettings.chartAutoRotateSeconds;
+      LogHelper.log('[Orchestrator] chartAutoRotateSeconds:', widgetSettings.chartAutoRotateSeconds);
+    }
 
     // RFC-0182/0239: enabledReportItems goes to the MENU as the raw setting — the Reports Hub
     // (lib) resolves the defaults (only energy_lojas on) and ignores non-boolean values.
