@@ -1498,12 +1498,15 @@ function renderChartLegend() {
   // ED-1388: itens filtrados pela taxonomia. Esta legenda não mostra "Outros" (como antes).
   const items = _energyChartSlices({ includeOutros: false, includeAreaComum: !hideAreaComum });
 
+  // Legenda em 2 colunas: só nome + percentual; o consumo aparece no hover (title).
   items.forEach((item) => {
+    const consumo = _sliceDisplay(item.key, item.value, formatEnergy).compact;
+    const perc = `${item.perc.toFixed(2).replace('.', ',')}%`;
     const html = `
-      <div class="legend-item">
+      <div class="legend-item" title="${item.label}: ${consumo} (${perc})">
         <div class="legend-color" style="background: ${item.color};"></div>
-        <span class="legend-label">${item.label}:</span>
-        <span class="legend-value">${_sliceDisplay(item.key, item.value, formatEnergy).compact} (${item.perc.toFixed(2).replace('.', ',')}%)</span>
+        <span class="legend-label">${item.label}</span>
+        <span class="legend-value">${perc}</span>
       </div>
     `;
     $legend.append(html);
@@ -2804,14 +2807,15 @@ function renderWaterPieChart() {
   const $legend = $$('#chartLegend');
   if ($legend.length > 0) {
     $legend.empty();
+    // Legenda em 2 colunas: só nome + percentual; o consumo aparece no hover (title).
     validData.forEach((item) => {
+      const consumo = _sliceDisplay(item.key, item.value, (v) => formatValue(v, 'water')).compact;
+      const perc = `${item.perc.toFixed(2).replace('.', ',')}%`;
       $legend.append(`
-        <div class="legend-item">
+        <div class="legend-item" title="${item.label}: ${consumo} (${perc})">
           <span class="legend-color" style="background-color: ${item.color};"></span>
           <span class="legend-label">${item.label}</span>
-          <span class="legend-value">${
-            _sliceDisplay(item.key, item.value, (v) => formatValue(v, 'water')).compact
-          } (${item.perc.toFixed(2).replace('.', ',')}%)</span>
+          <span class="legend-value">${perc}</span>
         </div>
       `);
     });

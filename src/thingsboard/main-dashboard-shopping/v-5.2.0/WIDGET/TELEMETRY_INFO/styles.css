@@ -178,10 +178,11 @@
 }
 
 .stat-perc {
-  color: var(--myio-accent, #00c896);
-  font-weight: 500;
+  /* Percentual discreto, abaixo do consumo, em cor legível (não mais o verde claro) */
+  color: var(--myio-text-secondary, #666666);
+  font-weight: 600;
   font-size: 11px;
-  text-align: right;
+  text-align: left;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -239,7 +240,7 @@
 
 .chart-container {
   position: relative;
-  height: 300px;
+  height: 250px; /* era 300px: os cards ganharam a linha do percentual */
   margin-bottom: 16px;
   display: flex;
   align-items: center;
@@ -365,7 +366,7 @@
   }
 
   .chart-container {
-    height: 250px;
+    height: 200px; /* era 250px: os cards ganharam a linha do percentual */
   }
 
   .chart-legend {
@@ -851,7 +852,7 @@ body.modal-open-telemetry-info {
   ):not(.escadas-card):not(.outros-card) {
   padding: 6px 10px !important;
   min-height: auto !important;
-  max-height: 50px !important;
+  max-height: 62px !important;
   overflow: hidden !important;
   display: flex !important;
   flex-direction: column !important;
@@ -868,7 +869,7 @@ body.modal-open-telemetry-info {
 .info-card.outros-card {
   padding: 6px 10px !important;
   min-height: auto !important;
-  max-height: 50px !important;
+  max-height: 62px !important;
   overflow: hidden !important;
   flex-direction: column !important;
   justify-content: center !important;
@@ -894,19 +895,21 @@ body.modal-open-telemetry-info {
   margin: 0 !important;
   padding: 0 !important;
   flex-shrink: 0 !important;
-  height: 20px !important;
-  line-height: 20px !important;
+  height: auto !important;
+  line-height: 18px !important;
 }
 
+/* Consumo em cima, percentual logo abaixo */
 .info-card:not(.chart-card) .stat-row.main-stat {
   display: flex !important;
-  flex-direction: row !important;
-  align-items: center !important;
-  justify-content: space-between !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
-  height: 20px !important;
-  line-height: 20px !important;
+  height: auto !important;
+  line-height: 18px !important;
 }
 
 /* Hide all other elements */
@@ -953,11 +956,13 @@ body.modal-open-telemetry-info {
 .info-card:not(.chart-card) .stat-value {
   font-size: 13px !important;
   font-weight: 600 !important;
-  line-height: 20px !important;
+  line-height: 18px !important;
+  flex: 0 0 auto !important;
 }
 .info-card:not(.chart-card) .stat-perc {
   font-size: 10px !important;
-  line-height: 20px !important;
+  line-height: 12px !important;
+  margin: 0 !important;
 }
 
 /* Empty states */
@@ -972,7 +977,34 @@ body.modal-open-telemetry-info {
   font-size: 9px !important;
 }
 
-/* Chart legend - main widget */
+/* Chart legend - main widget: 2 colunas, só nome + percentual (consumo no hover) */
+#chartLegend.chart-legend {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px 12px !important;
+  justify-content: stretch !important;
+  align-items: center !important;
+}
+#chartLegend .legend-item {
+  min-width: 0;
+  cursor: default;
+}
+#chartLegend .legend-color {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+#chartLegend .legend-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#chartLegend .legend-value {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
 .legend-item {
   font-size: 9px !important;
 }
