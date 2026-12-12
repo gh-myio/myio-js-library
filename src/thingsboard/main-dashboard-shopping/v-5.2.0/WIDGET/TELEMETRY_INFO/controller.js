@@ -577,15 +577,20 @@ const STATE = {
 // Chart instance
 let pieChartInstance = null;
 
-// Tipo do gráfico de distribuição: 'pie' (padrão) ou 'bar'. Escolha do usuário, guardada no navegador.
+// Tipo do gráfico de distribuição: 'pie' ou 'bar'.
+// Sem preferência salva, a visão alterna sozinha a cada 8 s (barrinha de contagem no cabeçalho).
+// Clicar numa visão fixa essa preferência (localStorage) e esconde a barrinha; clicar de novo
+// na visão já fixada desfaz a preferência e a alternância volta.
 const CHART_TYPE_STORAGE_KEY = 'myio:telemetry-info:chartType';
-let _chartType = (() => {
+let _chartPref = (() => {
   try {
-    return window.localStorage.getItem(CHART_TYPE_STORAGE_KEY) === 'bar' ? 'bar' : 'pie';
+    const v = window.localStorage.getItem(CHART_TYPE_STORAGE_KEY);
+    return v === 'pie' || v === 'bar' ? v : null;
   } catch (_e) {
-    return 'pie';
+    return null;
   }
 })();
+let _chartType = _chartPref || 'pie';
 
 // Valor da fatia/barra no tooltip: número na pizza, { x, y } nas barras horizontais.
 function _parsedValue(context) {
@@ -626,28 +631,72 @@ function _applyChartType(cfg) {
 }
 
 function _syncChartTypeToggle() {
+  const pinned = !!_chartPref;
   $$('#chartTypeToggle')
     .attr('data-active', _chartType)
+    .attr('data-pinned', pinned ? 'true' : 'false')
     .find('[data-chart-type]')
     .each(function () {
-      const on = this.getAttribute('data-chart-type') === _chartType;
+      const type = this.getAttribute('data-chart-type');
+      const on = type === _chartType;
+      const label = type === 'bar' ? 'Barras' : 'Pizza';
       this.classList.toggle('is-active', on);
-      this.setAttribute('aria-pressed', on ? 'true' : 'false');
+      this.setAttribute('aria-pressed', pinned && on ? 'true' : 'false');
+      this.setAttribute(
+        'title',
+        pinned && on ? `${label} (fixado — clique para voltar a alternar)` : `${label} (clique para fixar)`
+      );
     });
+  // Barrinha de contagem: visível só enquanto a visão alterna sozinha
+  $$('#chartTypeCountdown').attr('data-running', pinned ? 'false' : 'true');
 }
 
-function _setChartType(type) {
+function _renderDistributionChart() {
+  if (getWidgetDomain() === 'water') renderWaterPieChart();
+  else renderPieChart();
+}
+
+// Clique no seletor: fixa a visão; clicar na visão já fixada desfaz a preferência.
+function _onChartTypeClick(type) {
   const next = type === 'bar' ? 'bar' : 'pie';
-  if (next === _chartType) return;
-  _chartType = next;
+  if (_chartPref === next) {
+    _chartPref = null;
+    try {
+      window.localStorage.removeItem(CHART_TYPE_STORAGE_KEY);
+    } catch (_e) {
+      /* sem storage */
+    }
+    _restartChartCountdown();
+    _syncChartTypeToggle();
+    return;
+  }
+  _chartPref = next;
   try {
     window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, next);
   } catch (_e) {
     /* sem storage: vale só nesta sessão */
   }
+  const changed = _chartType !== next;
+  _chartType = next;
   _syncChartTypeToggle();
-  if (getWidgetDomain() === 'water') renderWaterPieChart();
-  else renderPieChart();
+  if (changed) _renderDistributionChart();
+}
+
+// Fim de um ciclo de 8 s da barrinha: troca a visão (só quando não há preferência fixada).
+function _onChartCountdownCycle() {
+  if (_chartPref) return;
+  _chartType = _chartType === 'bar' ? 'pie' : 'bar';
+  _syncChartTypeToggle();
+  _renderDistributionChart();
+}
+
+// Reinicia a animação da barrinha do zero (ao desfazer a preferência).
+function _restartChartCountdown() {
+  const fill = $$('#chartTypeCountdown .ctt-countdown-fill')[0];
+  if (!fill) return;
+  fill.style.animation = 'none';
+  void fill.offsetWidth;
+  fill.style.animation = '';
 }
 
 // RFC-0002: STATE for water domain (5 contexts with banheiros extracted from areaComum)
@@ -5498,8 +5547,17 @@ self.onInit = async function () {
   $container.on('click', '#chartTypeToggle [data-chart-type]', function (e) {
     e.preventDefault();
     e.stopPropagation();
-    _setChartType(this.getAttribute('data-chart-type'));
+    _onChartTypeClick(this.getAttribute('data-chart-type'));
   });
+  // A própria animação CSS de 8 s marca o tempo: cada volta dispara a troca de visão.
+  // (pausa junto com a animação: mouse sobre o card do gráfico ou aba em segundo plano)
+  const containerEl = $container[0];
+  if (containerEl && !containerEl.__myioChartCountdownBound) {
+    containerEl.__myioChartCountdownBound = true;
+    containerEl.addEventListener('animationiteration', function (e) {
+      if (e.target?.classList?.contains('ctt-countdown-fill')) _onChartCountdownCycle();
+    });
+  }
   _syncChartTypeToggle();
 
   // Zoom no hover dos cards: a origem do zoom segue a posição do card para não sair do widget

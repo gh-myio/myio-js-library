@@ -986,9 +986,53 @@ body.modal-open-telemetry-info {
   gap: 8px;
 }
 .chart-card .card-header .card-title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
+}
+
+/* Barrinha de contagem (8 s) entre o título e o seletor: some quando a visão está fixada */
+.ctt-countdown {
+  flex: 1 1 auto;
+  min-width: 16px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(62, 26, 125, 0.08);
+  overflow: hidden;
+  transition: opacity 0.25s ease;
+}
+.ctt-countdown .ctt-countdown-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(62, 26, 125, 0.15), rgba(62, 26, 125, 0.45));
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: ctt-countdown-run 8s linear infinite;
+}
+.ctt-countdown[data-running='false'] {
+  opacity: 0;
+}
+.ctt-countdown[data-running='false'] .ctt-countdown-fill {
+  animation: none;
+}
+/* Mouse sobre o card do gráfico: a contagem (e a troca) espera */
+.chart-card:hover .ctt-countdown .ctt-countdown-fill {
+  animation-play-state: paused;
+}
+@keyframes ctt-countdown-run {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctt-countdown {
+    display: none;
+  }
 }
 .chart-type-toggle {
   position: relative;
@@ -1035,8 +1079,20 @@ body.modal-open-telemetry-info {
 .chart-type-toggle .ctt-btn:hover {
   color: #5b3ea6;
 }
+/* Alternando sozinho: visão atual marcada de leve. Fixado pelo usuário: marcado forte. */
 .chart-type-toggle .ctt-btn.is-active {
-  color: #3e1a7d;
+  color: #6f5a9c;
+}
+.chart-type-toggle[data-pinned='true'] {
+  background: rgba(62, 26, 125, 0.12);
+  border-color: rgba(62, 26, 125, 0.28);
+}
+.chart-type-toggle[data-pinned='true'] .ctt-thumb {
+  background: #3e1a7d;
+  box-shadow: 0 1px 4px rgba(62, 26, 125, 0.4);
+}
+.chart-type-toggle[data-pinned='true'] .ctt-btn.is-active {
+  color: #ffffff;
 }
 .chart-type-toggle .ctt-btn:focus-visible {
   outline: 2px solid rgba(62, 26, 125, 0.45);
