@@ -52,7 +52,29 @@ export interface CreateManualDeviceParams {
   deviceProfile?: string;
   /** Device normal: asset de destino já resolvido (ex.: DevicesSemAsset<Customer>). Exige `name`. */
   asset?: { id: string; name: string };
+  /**
+   * RFC-0244: `additionalInfo` enviado NO POST de criação (marcador atômico com o device —
+   * ex.: `{ provisioningBatchId, provisioningItemKey }`).
+   */
+  additionalInfo?: Record<string, unknown>;
+  /** RFC-0244: chamado logo após o POST do device voltar, antes de dono/relação/atributos (diário do wizard). */
+  onDeviceCreated?: (deviceId: string) => void;
+  /**
+   * RFC-0244: `false` desliga o DELETE interno quando uma etapa posterior falha (o wizard decide a
+   * compensação e a registra). Default `true` — comportamento legado.
+   */
+  compensateOnError?: boolean;
 }
+
+/** RFC-0244: resultado da compensação (DELETE do device) — nunca mais engolido. */
+export interface ManualDeviceCompensation {
+  attempted: boolean;
+  ok: boolean;
+  error?: string;
+}
+
+/** Etapa do pós-criação em que o device está: dono → relação → atributos → concluído. */
+export type ManualDeviceCompletionStep = 'owner' | 'relation' | 'attrs' | 'done';
 
 /** Profiles oferecidos no "+" dos widgets normais (device real, com central). */
 export const STANDARD_DEVICE_PROFILES: Record<ManualDeviceDomain, string[]> = {
@@ -130,6 +152,12 @@ export interface CreateManualDeviceResult {
 
 /** Erro com mensagem amigável (exibida ao usuário) + detalhe técnico. */
 export class ManualDeviceError extends Error {
+  /** RFC-0244: id do device já criado quando a falha foi numa etapa posterior ao POST */
+  deviceId?: string;
+  /** RFC-0244: etapa do pós-criação que falhou (retomar com `completeManualDevice({ from })`) */
+  failedStep?: ManualDeviceCompletionStep;
+  /** RFC-0244: o que aconteceu com o DELETE de compensação */
+  compensation?: ManualDeviceCompensation;
   constructor(message: string, public readonly detail?: string) {
     super(message);
     this.name = 'ManualDeviceError';
@@ -280,7 +308,6 @@ export async function createManualDevice(params: CreateManualDeviceParams): Prom
   if (!params.customerId) throw new ManualDeviceError('Cliente não identificado.');
 
   const api = await buildTbApi(params);
-  const cid = encodeURIComponent(params.customerId);
 
   // 1. asset *_DEVICES_MANUAIS do customer (ou o asset já resolvido do device normal)
   const { asset, sigla } = params.asset
@@ -311,6 +338,7 @@ export async function createManualDevice(params: CreateManualDeviceParams): Prom
         label,
         ...(deviceProfileId ? { deviceProfileId } : { type: profile }),
         customerId: { id: params.customerId, entityType: 'CUSTOMER' },
+        ...(params.additionalInfo ? { additionalInfo: params.additionalInfo } : {}),
       });
       break;
     } catch (err) {
@@ -326,33 +354,140 @@ export async function createManualDevice(params: CreateManualDeviceParams): Prom
   const deviceId: string | undefined = created?.id?.id;
   if (!deviceId) throw new ManualDeviceError('O dispositivo não foi criado.', 'POST /api/device sem id na resposta');
 
+  // RFC-0244: o chamador registra o id antes das etapas seguintes (janela POST → atributos)
   try {
-    // 5. dono = customer (quando o POST não atribuiu)
-    if (created?.customerId?.id !== params.customerId) {
+    params.onDeviceCreated?.(deviceId);
+  } catch {
+    /* o callback não interrompe a criação */
+  }
+
+  let step: ManualDeviceCompletionStep = 'owner';
+  try {
+    await finishManualDevice(
+      api,
+      {
+        deviceId,
+        customerId: params.customerId,
+        assetId: asset.id.id,
+        attributes: { ...(params.extraAttributes || {}), deviceProfile: profile, identifier },
+        // 5. dono = customer (quando o POST não atribuiu)
+        ownerAlreadySet: created?.customerId?.id === params.customerId,
+      },
+      'owner',
+      (s) => {
+        step = s;
+      }
+    );
+  } catch (err) {
+    const compensation: ManualDeviceCompensation = { attempted: false, ok: false };
+    if (params.compensateOnError !== false) {
+      // não deixa device órfão (sem asset/atributos) — e o resultado do DELETE é reportado
+      compensation.attempted = true;
       try {
-        await api('POST', `/api/owner/CUSTOMER/${cid}/DEVICE/${deviceId}`);
-      } catch {
-        await api('POST', `/api/customer/${cid}/device/${deviceId}`);
+        await api('DELETE', `/api/device/${deviceId}`);
+        compensation.ok = true;
+      } catch (delErr) {
+        compensation.error = (delErr as ManualDeviceError)?.detail || String((delErr as Error)?.message || delErr);
       }
     }
-    // 6. relação asset → device
-    await api('POST', '/api/relation', {
-      from: { id: asset.id.id, entityType: 'ASSET' },
-      to: { id: deviceId, entityType: 'DEVICE' },
-      type: 'Contains',
-      typeGroup: 'COMMON',
-    });
-    // 7. atributos lidos pelo dashboard (deviceProfile é a autoridade de classificação)
-    await api('POST', `/api/plugins/telemetry/DEVICE/${deviceId}/attributes/SERVER_SCOPE`, {
-      ...(params.extraAttributes || {}),
-      deviceProfile: profile,
-      identifier,
-    });
-  } catch (err) {
-    // não deixa device órfão (sem asset/atributos)
-    await api('DELETE', `/api/device/${deviceId}`).catch(() => undefined);
+    if (err && typeof err === 'object') {
+      (err as ManualDeviceError).deviceId = deviceId;
+      (err as ManualDeviceError).failedStep = step;
+      (err as ManualDeviceError).compensation = compensation;
+    }
     throw err;
   }
 
   return { deviceId, name, label, identifier, deviceProfile: profile, assetId: asset.id.id, assetName: asset.name };
+}
+
+const COMPLETION_ORDER: ManualDeviceCompletionStep[] = ['owner', 'relation', 'attrs', 'done'];
+
+/** Dono → relação asset→device → atributos SERVER_SCOPE. Cada etapa é idempotente no ThingsBoard. */
+async function finishManualDevice(
+  api: TbApi,
+  p: { deviceId: string; customerId: string; assetId: string; attributes: Record<string, unknown>; ownerAlreadySet?: boolean },
+  from: ManualDeviceCompletionStep,
+  onStep?: (step: ManualDeviceCompletionStep) => void
+): Promise<void> {
+  const cid = encodeURIComponent(p.customerId);
+  const start = Math.max(0, COMPLETION_ORDER.indexOf(from));
+  if (start <= 0) {
+    onStep?.('owner');
+    if (!p.ownerAlreadySet) {
+      try {
+        await api('POST', `/api/owner/CUSTOMER/${cid}/DEVICE/${p.deviceId}`);
+      } catch {
+        await api('POST', `/api/customer/${cid}/device/${p.deviceId}`);
+      }
+    }
+  }
+  if (start <= 1) {
+    // 6. relação asset → device
+    onStep?.('relation');
+    await api('POST', '/api/relation', {
+      from: { id: p.assetId, entityType: 'ASSET' },
+      to: { id: p.deviceId, entityType: 'DEVICE' },
+      type: 'Contains',
+      typeGroup: 'COMMON',
+    });
+  }
+  if (start <= 2) {
+    // 7. atributos lidos pelo dashboard (deviceProfile é a autoridade de classificação)
+    onStep?.('attrs');
+    await api('POST', `/api/plugins/telemetry/DEVICE/${p.deviceId}/attributes/SERVER_SCOPE`, p.attributes);
+  }
+  onStep?.('done');
+}
+
+export interface CompleteManualDeviceParams {
+  deviceId: string;
+  customerId: string;
+  asset: { id: string; name?: string };
+  /** Atributos SERVER_SCOPE (inclua `deviceProfile` e `identifier`) */
+  attributes: Record<string, unknown>;
+  token: string | (() => string | Promise<string>);
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  /** Etapa registrada no diário; default 'owner' (refaz tudo — as etapas são idempotentes) */
+  from?: ManualDeviceCompletionStep;
+  /** Chamado ao ENTRAR em cada etapa e com 'done' no fim (para o diário) */
+  onStep?: (step: ManualDeviceCompletionStep) => void;
+}
+
+/**
+ * RFC-0244: termina dono, relação e atributos de um device que JÁ existe (retomada do wizard
+ * após uma interrupção entre o POST e os atributos). Idempotente: pode ser repetido.
+ */
+export async function completeManualDevice(
+  params: CompleteManualDeviceParams
+): Promise<{ deviceId: string; completion: 'done' }> {
+  if (!params.deviceId) throw new ManualDeviceError('Dispositivo não identificado.');
+  if (!params.customerId) throw new ManualDeviceError('Cliente não identificado.');
+  if (!params.asset?.id) throw new ManualDeviceError('Asset não identificado.');
+  const api = await buildTbApi({ domain: 'energy', customerId: params.customerId, token: params.token, baseUrl: params.baseUrl, fetchImpl: params.fetchImpl });
+  let ownerAlreadySet = false;
+  if (!params.from || params.from === 'owner') {
+    const device = await api('GET', `/api/device/${encodeURIComponent(params.deviceId)}`);
+    ownerAlreadySet = device?.customerId?.id === params.customerId;
+  }
+  let step: ManualDeviceCompletionStep = params.from || 'owner';
+  try {
+    await finishManualDevice(
+      api,
+      { deviceId: params.deviceId, customerId: params.customerId, assetId: params.asset.id, attributes: params.attributes, ownerAlreadySet },
+      params.from || 'owner',
+      (s) => {
+        step = s;
+        params.onStep?.(s);
+      }
+    );
+  } catch (err) {
+    if (err && typeof err === 'object') {
+      (err as ManualDeviceError).deviceId = params.deviceId;
+      (err as ManualDeviceError).failedStep = step;
+    }
+    throw err;
+  }
+  return { deviceId: params.deviceId, completion: 'done' };
 }

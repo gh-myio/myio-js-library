@@ -1,5 +1,6 @@
 export {
   createManualDevice,
+  completeManualDevice,
   resolveManualDeviceName,
   manualDeviceName,
   siglaFromManualAsset,
@@ -19,8 +20,11 @@ export type {
   ResolveManualDeviceNameParams,
   ResolveStandardDeviceNameParams,
   ResolvedManualDeviceName,
+  CompleteManualDeviceParams,
+  ManualDeviceCompensation,
+  ManualDeviceCompletionStep,
 } from './createManualDevice';
-export { openManualDeviceModal } from './openManualDeviceModal';
+export { openManualDeviceModal, LEGACY_STANDARD_NOTICE } from './openManualDeviceModal';
 export type {
   OpenManualDeviceModalParams,
   ManualDeviceProvisioner,
