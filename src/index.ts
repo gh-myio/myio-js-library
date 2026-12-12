@@ -1657,6 +1657,9 @@ export {
   createSimulatedAddDeviceProvisioner,
   createSimWorld as createAddDeviceSimWorld,
   createMemoryStorageBackend as createAddDeviceMemoryStorage,
+  // Slice C: provisioner REAL — o transporte (URLs, tokens) é injetado pelo MAIN_VIEW
+  createAddDeviceProvisioner,
+  modbusAddressFor as addDeviceModbusAddressFor,
 } from './components/premium-modals/add-device-wizard';
 export type {
   OpenAddDeviceWizardParams,
@@ -1674,6 +1677,11 @@ export type {
   ResourceState as AddDeviceResourceState,
   SimWorldSeed as AddDeviceSimWorldSeed,
   SimFailure as AddDeviceSimFailure,
+  RealProvisionerOptions as AddDeviceRealProvisionerOptions,
+  RealProvisionerHost as AddDeviceRealProvisionerHost,
+  WizardHttp as AddDeviceWizardHttp,
+  WizardHttpResponse as AddDeviceWizardHttpResponse,
+  WizardHttpSystems as AddDeviceWizardHttpSystems,
 } from './components/premium-modals/add-device-wizard';
 export type {
   ConfirmDialogParams,

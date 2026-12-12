@@ -31,17 +31,17 @@ export function outbackSeed(overrides: Partial<SimWorldSeed> = {}): SimWorldSeed
         name: 'Central SMG-LOJAS',
         role: 'lojas',
         slaves: [
-          { id: 321, name: '3F SMG_L400', addr_low: 9, addr_high: 248 },
-          { id: 322, name: '3F SMG_L501', addr_low: 10, addr_high: 248 },
+          { id: 321, name: '3F SMG_L400', addr_low: 68, addr_high: 249 },
+          { id: 322, name: '3F SMG_L501', addr_low: 69, addr_high: 249 },
         ],
       },
     ],
     assets: [
       {
         name: 'SMG_L501',
-        devices: [{ name: '3F SMG_L501', identifier: 'L501', centralId: CENTRAL_ID, slaveId: 322, addrLow: 10, addrHigh: 248 }],
+        devices: [{ name: '3F SMG_L501', identifier: 'L501', centralId: CENTRAL_ID, slaveId: 322, addrLow: 69, addrHigh: 249 }],
       },
-      { name: 'SMG_L400', devices: [{ name: '3F SMG_L400', identifier: 'L400', centralId: CENTRAL_ID, slaveId: 321, addrLow: 9, addrHigh: 248 }] },
+      { name: 'SMG_L400', devices: [{ name: '3F SMG_L400', identifier: 'L400', centralId: CENTRAL_ID, slaveId: 321, addrLow: 68, addrHigh: 249 }] },
       { name: 'DevicesSemAssetFicticio' },
       { name: 'ASSET_SMG_DEVICES_MANUAIS' },
     ],
@@ -53,7 +53,7 @@ let keySeq = 0;
 export const fakeKey = (p = 'item') => `${p}-${++keySeq}`;
 
 /** N itens no asset existente SMG_L501 (os "três irmãos" do mesmo LUC). */
-export function siblingInputs(ctx: AddDeviceWizardContext, n: number, firstAddr = 17): AddDeviceItemInput[] {
+export function siblingInputs(ctx: AddDeviceWizardContext, n: number): AddDeviceItemInput[] {
   const asset = ctx.assets.find((a) => a.name === 'SMG_L501')!;
   return Array.from({ length: n }, (_, i) => ({
     itemKey: `sibling-${i + 1}`,
@@ -62,14 +62,12 @@ export function siblingInputs(ctx: AddDeviceWizardContext, n: number, firstAddr 
     label: `LOJA OUTBACK ${i + 2}`,
     identifier: 'L501',
     identifierOrigin: 'devices' as const,
-    addrLow: firstAddr + i,
-    addrHigh: 248,
     namePrefix: ctx.namePrefix,
     namePrefixOrigin: ctx.namePrefix ? ('gcdr' as const) : null,
   }));
 }
 
-export function newAssetInput(ctx: AddDeviceWizardContext, identifier: string, addrLow: number, itemKey = fakeKey()): AddDeviceItemInput {
+export function newAssetInput(ctx: AddDeviceWizardContext, identifier: string, itemKey = fakeKey()): AddDeviceItemInput {
   return {
     itemKey,
     centralId: CENTRAL_ID,
@@ -77,8 +75,6 @@ export function newAssetInput(ctx: AddDeviceWizardContext, identifier: string, a
     label: `LOJA ${identifier}`,
     identifier,
     identifierOrigin: 'new',
-    addrLow,
-    addrHigh: 248,
     namePrefix: ctx.namePrefix,
     namePrefixOrigin: 'gcdr',
   };

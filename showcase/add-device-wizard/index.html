@@ -43,7 +43,7 @@
         <option value="two-role">2 centrais · exatamente uma "lojas" (etapa Central pulada)</option>
         <option value="two-unknown">2 centrais · entrada + sem papel (escolha explícita)</option>
         <option value="no-prefix">1 central · customer SEM namePrefix (prefixo digitado)</option>
-        <option value="capacity">1 central · maior slaveId = 997 (capacidade)</option>
+        <option value="capacity">1 central · maior slaveId = 504 (capacidade: limite 506)</option>
         <option value="no-central">nenhuma central (bloqueio)</option>
       </select>
     </label>
@@ -114,12 +114,12 @@
 
     function seedFor(scenario) {
       const slaves = [
-        { id: 321, name: '3F SMG_L400', addr_low: 9, addr_high: 248 },
-        { id: 322, name: '3F SMG_L501', addr_low: 10, addr_high: 248 },
+        { id: 321, name: '3F SMG_L400', addr_low: 68, addr_high: 249 },
+        { id: 322, name: '3F SMG_L501', addr_low: 69, addr_high: 249 },
       ];
       const assets = [
-        { name: 'SMG_L501', devices: [{ name: '3F SMG_L501', identifier: 'L501', centralId: LOJAS, slaveId: 322, addrLow: 10, addrHigh: 248 }] },
-        { name: 'SMG_L400', devices: [{ name: '3F SMG_L400', identifier: 'L400', centralId: LOJAS, slaveId: 321, addrLow: 9, addrHigh: 248 }] },
+        { name: 'SMG_L501', devices: [{ name: '3F SMG_L501', identifier: 'L501', centralId: LOJAS, slaveId: 322, addrLow: 69, addrHigh: 249 }] },
+        { name: 'SMG_L400', devices: [{ name: '3F SMG_L400', identifier: 'L400', centralId: LOJAS, slaveId: 321, addrLow: 68, addrHigh: 249 }] },
         { name: 'Loja 112 Outback' },
         { name: 'SMG_L900', owner: 'other' },
         { name: 'DevicesSemAssetShowcase' },
@@ -136,7 +136,7 @@
         seed.centrals.push({ id: ENTRADA, name: 'Central SMG-ENTRADA', role: 'entrada', slaves: [] });
       }
       if (scenario === 'no-prefix') seed.customer.namePrefix = null;
-      if (scenario === 'capacity') slaves.push({ id: 997, name: '3F SMG_L997', addr_low: 200, addr_high: 248 });
+      if (scenario === 'capacity') slaves.push({ id: 504, name: '3F SMG_L504', addr_low: 251, addr_high: 249 });
       if (scenario === 'no-central') { seed.centrals = []; seed.assets = []; }
       return seed;
     }

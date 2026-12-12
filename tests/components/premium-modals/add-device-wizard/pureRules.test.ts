@@ -1,8 +1,14 @@
 // RFC-0244 — regras puras: roteamento da central, nomes, Modbus, classificação, reducer.
 import { describe, expect, it } from 'vitest';
 import {
-  addrHighError,
-  addrLowError,
+  modbusAddressFor,
+  skippedSlaveWarning,
+  MAX_SLAVE_ID,
+  MODBUS_ADDR_LOW_CEIL,
+  MODBUS_ADDR_HIGH_FIRST,
+  MODBUS_ADDR_HIGH_SECOND,
+  MODBUS_MAX_SLAVE_ID,
+  GCDR_MAX_SLAVE_ID,
   allocateSlaveIds,
   assetNameFor,
   buildOperation,
@@ -117,37 +123,94 @@ describe('naming', () => {
 });
 
 describe('Modbus', () => {
-  it('addr_low 1–247', () => {
-    expect(addrLowError(null)).toMatch(/Informe/);
-    expect(addrLowError(0)).toMatch(/fora da faixa/);
-    expect(addrLowError(248)).toMatch(/fora da faixa/);
-    expect(addrLowError(1)).toBeNull();
-    expect(addrLowError(247)).toBeNull();
+  it('constantes da regra: teto 253, addr_high 248 e 249, limite = 2 × teto', () => {
+    expect(MODBUS_ADDR_LOW_CEIL).toBe(253);
+    expect([MODBUS_ADDR_HIGH_FIRST, MODBUS_ADDR_HIGH_SECOND]).toEqual([248, 249]);
+    expect(MODBUS_MAX_SLAVE_ID).toBe(2 * MODBUS_ADDR_LOW_CEIL);
+    expect(GCDR_MAX_SLAVE_ID).toBe(999);
+    // o que vier primeiro: a regra de endereço (506) ou o DTO do GCDR (999)
+    expect(MAX_SLAVE_ID).toBe(Math.min(MODBUS_MAX_SLAVE_ID, GCDR_MAX_SLAVE_ID));
+    expect(MAX_SLAVE_ID).toBe(506);
   });
-  it('addr_high precisa ser um valor já em uso na central', () => {
-    expect(addrHighError(248, [248, 1])).toBeNull();
-    expect(addrHighError(7, [248, 1])).toMatch(/não está em uso/);
-    expect(addrHighError(null, [248])).toMatch(/Escolha/);
+  it('slaveId → endereço: primeiro bloco em 248, de 1 até o teto', () => {
+    expect(modbusAddressFor(1)).toEqual({ addrLow: 1, addrHigh: 248 });
+    expect(modbusAddressFor(17)).toEqual({ addrLow: 17, addrHigh: 248 });
+    expect(modbusAddressFor(253)).toEqual({ addrLow: 253, addrHigh: 248 });
   });
-  it('par duplicado no lote ou na central ⇒ blocker', () => {
+  it('depois do teto o addr_low recomeça em 1 com addr_high 249 e o slaveId segue contando', () => {
+    expect(modbusAddressFor(254)).toEqual({ addrLow: 1, addrHigh: 249 });
+    expect(modbusAddressFor(323)).toEqual({ addrLow: 70, addrHigh: 249 });
+    expect(modbusAddressFor(506)).toEqual({ addrLow: 253, addrHigh: 249 });
+  });
+  it('é a fórmula do Pre-Setup: ((id - 1) % 253) + 1 e 248 + floor((id - 1) / 253), até 506', () => {
+    for (let id = 1; id <= MAX_SLAVE_ID; id++) {
+      expect(modbusAddressFor(id)).toEqual({ addrLow: ((id - 1) % 253) + 1, addrHigh: 248 + Math.floor((id - 1) / 253) });
+    }
+  });
+  it('além de 2 × teto (ou slaveId inválido) não há endereço: capacidade esgotada', () => {
+    expect(modbusAddressFor(507)).toBeNull();
+    expect(modbusAddressFor(999)).toBeNull();
+    expect(modbusAddressFor(0)).toBeNull();
+    expect(modbusAddressFor(-3)).toBeNull();
+    expect(modbusAddressFor(1.5)).toBeNull();
+    expect(modbusAddressFor(Number.NaN)).toBeNull();
+  });
+  it('todo slaveId válido tem um par único (nenhuma colisão entre 1 e o limite)', () => {
+    const seen = new Set<string>();
+    for (let id = 1; id <= MAX_SLAVE_ID; id++) {
+      const a = modbusAddressFor(id)!;
+      expect(a.addrLow).toBeGreaterThanOrEqual(1);
+      expect(a.addrLow).toBeLessThanOrEqual(MODBUS_ADDR_LOW_CEIL);
+      seen.add(`${a.addrLow}/${a.addrHigh}`);
+    }
+    expect(seen.size).toBe(MAX_SLAVE_ID);
+  });
+  it('par calculado já usado na central (slave fora da regra) ou repetido no lote ⇒ blocker do plano', () => {
     const slaves = { c: [{ id: 5, name: 'X', addr_low: 17, addr_high: 248 }] };
     const blockers = validateAddresses(
       [
-        { itemKey: 'a', centralId: 'c', addrLow: 17, addrHigh: 248 },
-        { itemKey: 'b', centralId: 'c', addrLow: 18, addrHigh: 248 },
-        { itemKey: 'd', centralId: 'c', addrLow: 18, addrHigh: 248 },
-        { itemKey: 'e', centralId: 'c', addrLow: 300, addrHigh: 9 },
+        { itemKey: 'a', centralId: 'c', slaveId: 17, addrLow: 17, addrHigh: 248 },
+        { itemKey: 'b', centralId: 'c', slaveId: 18, addrLow: 18, addrHigh: 248 },
+        { itemKey: 'd', centralId: 'c', slaveId: 18, addrLow: 18, addrHigh: 248 },
       ],
       slaves
     );
-    expect(blockers.find((b) => b.itemKey === 'a')?.message).toMatch(/já é usado na central/);
+    expect(blockers.find((b) => b.itemKey === 'a')?.message).toMatch(/já é usado na central por "X"/);
     expect(blockers.find((b) => b.itemKey === 'd')?.message).toMatch(/repetido no lote/);
-    expect(blockers.filter((b) => b.itemKey === 'e').map((b) => b.field).sort()).toEqual(['addrHigh', 'addrLow']);
     expect(blockers.some((b) => b.itemKey === 'b')).toBe(false);
+    // não é algo que o operador corrige digitando: não aponta campo e não é "fixable"
+    expect(blockers.every((b) => b.kind === 'capacity' && b.field === undefined)).toBe(true);
   });
-  it('slaveId = max + 1 … + N; capacidade 999 com o ÚLTIMO item excedendo', () => {
-    expect(allocateSlaveIds([322, 10, 5], 3)).toEqual({ ids: [323, 324, 325], overflowIndex: -1, max: 322 });
-    expect(allocateSlaveIds([997], 3)).toEqual({ ids: [998, 999], overflowIndex: 2, max: 997 });
+  it('slaveId = max + 1 … + N; capacidade (506) com o ÚLTIMO item excedendo', () => {
+    expect(allocateSlaveIds([322, 10, 5], 3)).toEqual({ ids: [323, 324, 325], overflowIndex: -1, max: 322, skipped: [] });
+    expect(allocateSlaveIds([504], 3)).toEqual({ ids: [505, 506], overflowIndex: 2, max: 504, skipped: [] });
+  });
+  it('par calculado em uso na central (slave fora da fórmula / virtual) ⇒ pula para o próximo slaveId livre', () => {
+    const slaves = [
+      { id: 40, name: 'Medidor antigo', addr_low: 71, addr_high: 249 }, // par do slaveId 324
+      { id: 200, name: 'MQTT Sync', addr_low: 72, addr_high: 249 }, // par do slaveId 325 (slave virtual)
+    ];
+    const alloc = allocateSlaveIds([322, 40, 200], 3, slaves);
+    expect(alloc.ids).toEqual([323, 326, 327]);
+    expect(alloc.overflowIndex).toBe(-1);
+    expect(alloc.skipped).toEqual([
+      { slaveId: 324, addrLow: 71, addrHigh: 249, takenBy: 'Medidor antigo' },
+      { slaveId: 325, addrLow: 72, addrHigh: 249, takenBy: 'MQTT Sync' },
+    ]);
+    expect(skippedSlaveWarning('Central X', alloc.skipped)).toMatch(/324 \(71\/249, em uso por "Medidor antigo"\), 325 \(72\/249/);
+    expect(skippedSlaveWarning('Central X', [])).toBeNull();
+    // os pares alocados nunca colidem com a central
+    expect(validateAddresses(alloc.ids.map((id) => ({ itemKey: String(id), centralId: 'c', slaveId: id, ...modbusAddressFor(id)! })), { c: slaves })).toEqual([]);
+  });
+  it('nenhum slaveId ≤ 506 com par livre ⇒ capacidade (o pulo não passa do limite)', () => {
+    const slaves = [
+      { id: 9, name: 'A', addr_low: 252, addr_high: 249 }, // par do 505
+      { id: 8, name: 'B', addr_low: 253, addr_high: 249 }, // par do 506
+    ];
+    const alloc = allocateSlaveIds([504], 1, slaves);
+    expect(alloc.ids).toEqual([]);
+    expect(alloc.overflowIndex).toBe(0);
+    expect(alloc.skipped.map((s) => s.slaveId)).toEqual([505, 506]);
     expect(allocateSlaveIds([], 1).ids).toEqual([1]);
   });
 });
@@ -205,7 +268,7 @@ const CTX: AddDeviceWizardContext = {
   gcdrCustomerId: 'fake-cust-gcdr-1',
   customerName: 'Shopping Fictício',
   namePrefix: 'SMG',
-  centrals: [{ id: 'c1', name: 'Central Única', deviceCount: 10, role: null, addrHighOptions: [{ value: 248, count: 9 }], maxSlaveId: 322 }],
+  centrals: [{ id: 'c1', name: 'Central Única', deviceCount: 10, role: null, maxSlaveId: 322 }],
   assets: [
     { tbId: 'a1', name: 'SMG_L501', identifierCandidates: [{ value: 'L501', origin: 'devices', count: 1 }, { value: 'L501', origin: 'assetName' }], deviceCount: 1, deviceNames: ['3F SMG_L501'] },
     { tbId: 'a2', name: 'SMG_DUPLA', identifierCandidates: [{ value: 'L10', origin: 'devices', count: 1 }, { value: 'L501', origin: 'luc' }], deviceCount: 2 },
@@ -331,8 +394,6 @@ describe('wizardReducer', () => {
       expect(s.cursor).toBe(i);
       expect(s.phase).toBe('data'); // itens 2 e 3 não passam pela etapa Asset
       s = wizardReducer(s, { type: 'SET_FIELD', field: 'label', value: `loja ${i}` });
-      s = wizardReducer(s, { type: 'SET_FIELD', field: 'addrLow', value: 17 + i });
-      s = wizardReducer(s, { type: 'SET_FIELD', field: 'addrHigh', value: 248 });
       s = wizardReducer(s, { type: 'NEXT' });
     }
     expect(s.phase).toBe('review');
@@ -341,6 +402,9 @@ describe('wizardReducer', () => {
     expect(s.items.every((i) => i.asset?.mode === 'existing' && i.identifier === 'L501')).toBe(true);
     expect(preliminaryRows(s).map((r) => r.name)).toEqual(['3F SMG_L501_2', '3F SMG_L501_3', '3F SMG_L501_4']);
     expect(preliminaryRows(s).map((r) => r.slaveId)).toEqual([323, 324, 325]);
+    // o endereço preliminar é derivado do slaveId — nunca digitado
+    expect(preliminaryRows(s).map((r) => r.address)).toEqual([{ addrLow: 70, addrHigh: 249 }, { addrLow: 71, addrHigh: 249 }, { addrLow: 72, addrHigh: 249 }]);
+    expect(s.items.every((i) => !('addrLow' in i) && !('addrHigh' in i))).toBe(true);
   });
 
   it('dois itens novos com o mesmo identificador pedem "usar o mesmo asset"', () => {
@@ -352,8 +416,6 @@ describe('wizardReducer', () => {
       { type: 'SET_FIELD', field: 'identifier', value: 'L800' },
       { type: 'NEXT' },
       { type: 'SET_FIELD', field: 'label', value: 'A' },
-      { type: 'SET_FIELD', field: 'addrLow', value: 30 },
-      { type: 'SET_FIELD', field: 'addrHigh', value: 248 },
       { type: 'NEXT' },
       { type: 'SET_ASSET_TAB', tab: 'new' },
       { type: 'SET_FIELD', field: 'identifier', value: 'L800' },
@@ -364,18 +426,6 @@ describe('wizardReducer', () => {
     expect(s.errors.sharedNewAsset).toMatch(/Usar o mesmo asset para os dois\?/);
     s = wizardReducer(wizardReducer(s, { type: 'SET_FIELD', field: 'sharedNewAssetConfirmed', value: true }), { type: 'NEXT' });
     expect(s.phase).toBe('data');
-  });
-
-  it('endereço repetido no lote é erro inline', () => {
-    let s = run([{ type: 'SET_MODE', mode: 'batch' }, { type: 'SET_QUANTITY', quantity: 2 }, { type: 'SET_SAME_ASSET', value: true }, { type: 'NEXT', itemKeys: ['k1', 'k2'] }, { type: 'SELECT_ASSET', tbId: 'a1' }, { type: 'NEXT' }]);
-    for (let i = 0; i < 2; i++) {
-      s = wizardReducer(s, { type: 'SET_FIELD', field: 'label', value: 'X' });
-      s = wizardReducer(s, { type: 'SET_FIELD', field: 'addrLow', value: 40 });
-      s = wizardReducer(s, { type: 'SET_FIELD', field: 'addrHigh', value: 248 });
-      s = wizardReducer(s, { type: 'NEXT' });
-    }
-    expect(s.phase).toBe('data');
-    expect(s.errors.addrLow).toMatch(/repetido no dispositivo 1/);
   });
 
   it('bloqueio corrigível volta à Revisão; de infraestrutura/capacidade vira rascunho salvo', () => {

@@ -30,18 +30,19 @@ export {
 export type { DeviceNameBase, DeviceNameOrigin } from './naming';
 
 export {
-  ADDR_LOW_MIN,
-  ADDR_LOW_MAX,
+  MODBUS_ADDR_LOW_CEIL,
+  MODBUS_ADDR_HIGH_FIRST,
+  MODBUS_ADDR_HIGH_SECOND,
+  MODBUS_MAX_SLAVE_ID,
+  GCDR_MAX_SLAVE_ID,
   MAX_SLAVE_ID,
-  parseAddress,
-  addrLowError,
-  addrHighError,
-  addrHighOptionsFromSlaves,
+  modbusAddressFor,
   validateAddresses,
   allocateSlaveIds,
+  skippedSlaveWarning,
   capacityBlocker,
 } from './modbus';
-export type { CentralSlave, AddressItem, SlaveAllocation } from './modbus';
+export type { CentralSlave, AddressItem, SlaveAllocation, ModbusAddress } from './modbus';
 
 export {
   classifyTransport,
@@ -118,6 +119,20 @@ export type {
   SimulatedProvisionerOptions,
   SimulatedAddDeviceProvisioner,
 } from './simulatedProvisioner';
+
+// Slice C: provisioner REAL (o transporte por sistema é injetado pelo host — MAIN_VIEW v-5.2.0)
+export {
+  createAddDeviceProvisioner,
+  parseCentralState,
+  parseMqttStatus,
+  centralRoleOf,
+  WIZARD_GCDR_ASSET_TYPE,
+  WIZARD_TB_ASSET_TYPE,
+  WIZARD_CENTRAL_SLAVE_TYPE,
+  WIZARD_SOURCE_MARKER,
+  WIZARD_CENTRAL_BACKOFF_MS,
+} from './realProvisioner';
+export type { RealProvisionerOptions, RealProvisionerHost, WizardHttp, WizardHttpResponse, WizardHttpSystems } from './realProvisioner';
 
 export type {
   AddDeviceProvisioner,

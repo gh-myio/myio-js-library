@@ -20,12 +20,9 @@ export interface WizardCentral {
   deviceCount: number;
   role: CentralRole | null;
   /**
-   * Extensão aditiva (Slice B): valores de `addr_high` já em uso nos barramentos da central
-   * (`GET /api/state`), com a contagem. Ausente = a central não respondeu ao carregar o contexto;
-   * o endereço é validado no dry run.
+   * Extensão aditiva: maior slaveId conhecido (GCDR + `/api/state`); só alimenta o slaveId e o endereço
+   * PRELIMINARES da Revisão. Ausente = a central não respondeu ao carregar o contexto.
    */
-  addrHighOptions?: Array<{ value: number; count: number }>;
-  /** Extensão aditiva (Slice B): maior slaveId conhecido; só alimenta o slaveId PRELIMINAR da Revisão. */
   maxSlaveId?: number;
 }
 
@@ -69,8 +66,6 @@ export interface AddDeviceItemInput {
   identifierConfirmed?: boolean;
   /** "Usar o mesmo asset para os dois?" — dois itens novos com o mesmo identificador */
   sharedNewAssetConfirmed?: boolean;
-  addrLow: number | null;
-  addrHigh: number | null;
   commercial?: CommercialData;
   /** Prefixo usado no lote e a origem ('typed' = digitado pelo operador; não é gravado no GCDR — Q-17) */
   namePrefix: string | null;
@@ -89,6 +84,7 @@ export interface FrozenItemPlan {
   asset: { mode: 'existing' | 'new'; name: string; tbId?: string; gcdrId?: string; ingestionId?: string };
   centralId: string;
   slaveId: number;
+  /** Endereço Modbus CALCULADO a partir do slaveId (`modbusAddressFor`); nunca digitado */
   addrLow: number;
   addrHigh: number;
   /** uuid gerado no cliente */
@@ -105,7 +101,7 @@ export interface PlanBlocker {
   kind: PlanBlockerKind;
   message: string;
   itemKey?: string;
-  field?: 'label' | 'identifier' | 'addrLow' | 'addrHigh' | 'asset' | 'central' | 'prefix';
+  field?: 'label' | 'identifier' | 'asset' | 'central' | 'prefix';
 }
 
 export interface PlanWarning {

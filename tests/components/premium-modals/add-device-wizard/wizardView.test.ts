@@ -71,7 +71,7 @@ const text = (root: HTMLElement) => (root.textContent || '').replace(/\s+/g, ' '
 const dot = (root: HTMLElement, key: string) => root.querySelector<HTMLElement>(`[data-dot="${key}"]`)!;
 
 /** Lote de N no asset existente SMG_L501 até a Revisão. */
-async function fillSiblings(o: Opened, n: number, firstAddr = 17) {
+async function fillSiblings(o: Opened, n: number) {
   if (n > 1) {
     check(o.root, 'input[data-act="mode"][value="batch"]');
     type(o.root, 'input[data-act="quantity"]', String(n));
@@ -82,7 +82,6 @@ async function fillSiblings(o: Opened, n: number, firstAddr = 17) {
   await press(o, 'next');
   for (let i = 0; i < n; i++) {
     type(o.root, 'input[data-field="label"]', `loja outback ${i + 2}`);
-    type(o.root, 'input[data-field="addrLow"]', String(firstAddr + i));
     await press(o, 'next');
   }
   expect(o.w.getState().phase).toBe('review');
@@ -171,9 +170,13 @@ describe('wizard — asset, identificador e dados', () => {
     expect(o.root.querySelector('[name="deviceProfile"], [data-field="deviceProfile"]')).toBeNull();
     expect(o.root.querySelector('[data-derived="name"]')?.textContent).toContain('3F SMG_L501_2');
     expect(o.root.querySelector('[data-derived="name"]')?.textContent).toContain('preliminar');
-    // addr_high: select com os valores em uso na central, default o mais usado
-    expect(o.root.querySelector<HTMLSelectElement>('select[data-field="addrHigh"]')?.value).toBe('248');
-    expect(o.w.getState().items[0].addrHigh).toBe(248);
+    // o endereço Modbus NÃO é digitado: nenhum campo; só o valor calculado do slaveId, como preliminar
+    expect(o.root.querySelector('[data-field="addrLow"], [data-field="addrHigh"]')).toBeNull();
+    const address = o.root.querySelector('[data-derived="address"]')!;
+    expect(address.textContent).toContain('70 / 249');
+    expect(address.textContent).toContain('preliminar');
+    expect(address.textContent).toMatch(/Configure o medidor com o endereço do plano definitivo/);
+    expect('addrLow' in o.w.getState().items[0]).toBe(false);
   });
 
   it('etiqueta e identificador obrigatórios; erros inline; etiqueta em maiúsculas', async () => {
@@ -192,12 +195,8 @@ describe('wizard — asset, identificador e dados', () => {
     await press(o, 'next');
     expect(o.w.getState().phase).toBe('data');
     expect(o.root.querySelector('[data-err="label"]')?.textContent).toBe('Informe a etiqueta.');
-    expect(o.root.querySelector('[data-err="addrLow"]')?.textContent).toMatch(/Informe o endereço/);
     const label = type(o.root, 'input[data-field="label"]', 'Loja Nova');
     expect(label.value).toBe('LOJA NOVA');
-    type(o.root, 'input[data-field="addrLow"]', '300');
-    await press(o, 'next');
-    expect(o.root.querySelector('[data-err="addrLow"]')?.textContent).toMatch(/fora da faixa/);
     expect(o.root.querySelector('[data-derived="name"]')?.textContent).toContain('3F SMG_L777');
   });
 
@@ -231,9 +230,9 @@ describe('wizard — asset, identificador e dados', () => {
     expect(o.w.getState().items[0].identifier).toBe('L01');
     expect(o.root.querySelector('[data-asset-chip]')?.textContent).toContain('SMG_L01');
 
-    // etiqueta, endereço e ABL na etapa Dados
+    // etiqueta e ABL na etapa Dados
     await press(o, 'next');
-    for (const [selector, final] of [['input[data-field="label"]', 'L01'], ['input[data-field="abl"]', 'L01'], ['input[data-field="addrLow"]', '101']] as const) {
+    for (const [selector, final] of [['input[data-field="label"]', 'L01'], ['input[data-field="abl"]', 'L01']] as const) {
       const el = o.root.querySelector<HTMLInputElement>(selector)!;
       el.focus();
       for (let i = 1; i <= final.length; i++) {
@@ -247,7 +246,7 @@ describe('wizard — asset, identificador e dados', () => {
     // colar de uma vez também
     const label = type(o.root, 'input[data-field="label"]', 'L01');
     expect(document.activeElement).toBe(label);
-    expect(o.w.getState().items[0]).toMatchObject({ label: 'L01', addrLow: 101, commercial: { abl: 'L01' } });
+    expect(o.w.getState().items[0]).toMatchObject({ label: 'L01', commercial: { abl: 'L01' } });
   });
 
   it('dados de cadastro opcionais: catálogo do Settings em cascata, chaves abl/contract/segment/activity', async () => {
@@ -266,7 +265,6 @@ describe('wizard — asset, identificador e dados', () => {
     expect(o.w.getState().items[0].commercial).toEqual({ abl: '120,5', contract: 'CT-001', segment: firstSegment, activity: activity.options[1].value });
     // sem dados de cadastro o item continua válido (são opcionais)
     type(o.root, 'input[data-field="label"]', 'x');
-    type(o.root, 'input[data-field="addrLow"]', '17');
     await press(o, 'next');
     expect(o.w.getState().phase).toBe('review');
     expect(text(o.root)).toContain('💼');
@@ -293,7 +291,6 @@ describe('wizard — asset, identificador e dados', () => {
     expect(o.root.querySelector('[data-asset-chip]')?.textContent).toContain('ABC_L9');
     await press(o, 'next');
     type(o.root, 'input[data-field="label"]', 'nova');
-    type(o.root, 'input[data-field="addrLow"]', '17');
     await press(o, 'next');
     expect(o.w.getState().phase).toBe('review');
     expect(o.root.querySelector('[data-prefix-origin]')?.textContent).toMatch(/ABC — origem: digitado/);
@@ -312,7 +309,6 @@ describe('wizard — asset, identificador e dados', () => {
     await press(o, 'next');
     type(o.root, 'input[data-field="identifier"]', 'l112');
     type(o.root, 'input[data-field="label"]', 'outback');
-    type(o.root, 'input[data-field="addrLow"]', '17');
     expect(o.root.querySelector('[data-derived="name"]')?.textContent).toContain('3F LOJA_112_OUTBACK');
     expect(o.root.querySelector('[data-derived="name"]')?.textContent).toContain('nome do asset (cliente sem prefixo)');
     expect(text(o.root)).toContain('Confirmo que o LUC desta loja é L112');
@@ -350,7 +346,7 @@ describe('wizard — revisão, plano definitivo e gravação (simulada)', () => 
       const rows = Array.from(o.root.querySelectorAll('tbody tr'));
       expect(rows).toHaveLength(3);
       rows.forEach((r) => {
-        expect(r.querySelectorAll('.myio-adw__prelim')).toHaveLength(2);
+        expect(r.querySelectorAll('.myio-adw__prelim')).toHaveLength(3);
         expect(r.querySelector('[data-central-name]')?.textContent).toBe('Central SMG-LOJAS');
         expect(r.querySelector('[data-act="edit"]')).toBeTruthy();
         expect(r.querySelector('[data-act="remove"]')).toBeTruthy();
@@ -423,35 +419,44 @@ describe('wizard — revisão, plano definitivo e gravação (simulada)', () => 
     expect(o.root.querySelector('[data-mqtt-failed]')).toBeNull();
   });
 
-  it('alterar um endereço já mostrado no plano definitivo exige novo aceite, com a mudança destacada', async () => {
+  it('endereço/slaveId já mostrados no plano definitivo que mudam na nova validação exigem novo aceite, com a mudança destacada', async () => {
     const o = await open();
     await fillSiblings(o, 2);
     await press(o, 'next');
     expect(o.w.getState().phase).toBe('plan');
+    expect(o.w.getState().plan!.items.map((i) => [i.slaveId, i.addrLow, i.addrHigh])).toEqual([[323, 70, 249], [324, 71, 249]]);
     expect(o.root.querySelector('[data-plan-changed]')).toBeNull();
     await press(o, 'back'); // "Voltar": plano descartado, nada gravado
     expect(o.w.getState().phase).toBe('review');
     expect(countMutations(o.world)).toBe(0);
-    click(o.root, '[data-act="edit"][data-index="1"]');
-    type(o.root, 'input[data-field="addrLow"]', '77');
-    await press(o, 'next');
+    // entre as duas validações, outro processo ocupou na central o par que o slaveId 324 receberia
+    o.world.centrals[CENTRAL_ID].slaves.push({ id: 41, name: 'Medidor de outro processo', addr_low: 71, addr_high: 249 });
     await press(o, 'next'); // Validar de novo
     expect(o.w.getState().phase).toBe('plan');
+    expect(o.w.getState().plan!.items.map((i) => [i.slaveId, i.addrLow, i.addrHigh])).toEqual([[323, 70, 249], [325, 72, 249]]);
     expect(o.root.querySelector('[data-plan-changed]')).toBeTruthy();
-    const changed = o.root.querySelectorAll('[data-changed]');
-    expect(changed).toHaveLength(1);
-    expect(changed[0].getAttribute('data-changed')).toBe('addrLow');
-    expect(changed[0].textContent).toContain('77');
-    expect(changed[0].textContent).toContain('antes: 18');
+    const changed = Array.from(o.root.querySelectorAll('[data-changed]'));
+    expect(changed.map((c) => c.getAttribute('data-changed')).sort()).toEqual(['addrLow', 'slaveId']);
+    expect(changed.find((c) => c.getAttribute('data-changed') === 'addrLow')!.textContent).toContain('72');
+    expect(changed.find((c) => c.getAttribute('data-changed') === 'addrLow')!.textContent).toContain('antes: 71');
+    expect(changed.find((c) => c.getAttribute('data-changed') === 'slaveId')!.textContent).toContain('antes: 324');
     expect(btn(o.root, 'next').textContent).toBe('Aceitar plano e cadastrar');
   });
 
   it('bloqueio corrigível do dry run volta à Revisão com o item marcado', async () => {
     const o = await open();
-    await fillSiblings(o, 1, 10); // 10/248 já é do "3F SMG_L501" na central
+    await press(o, 'next');
+    click(o.root, '[data-act="tab"][data-tab="new"]');
+    type(o.root, 'input[data-field="identifier"]', 'L777');
+    await press(o, 'next');
+    type(o.root, 'input[data-field="label"]', 'loja nova');
     await press(o, 'next');
     expect(o.w.getState().phase).toBe('review');
-    expect(text(o.root)).toMatch(/já é usado na central/);
+    // entre a Revisão e o "Validar", o asset SMG_L777 foi criado neste cliente por outro processo
+    o.world.tb.assets.push({ id: 'fake-tb-asset-l777', name: 'SMG_L777', customerId: o.world.customer.tbId, additionalInfo: {}, attrs: {}, relatedToCustomer: true });
+    await press(o, 'next');
+    expect(o.w.getState().phase).toBe('review');
+    expect(text(o.root)).toMatch(/já existe neste cliente — use o asset existente/);
     expect(o.root.querySelector('tbody tr')?.getAttribute('data-blocked')).toBe('true');
     expect(countMutations(o.world)).toBe(0);
   });
@@ -484,7 +489,7 @@ describe('wizard — rascunhos e operações', () => {
     click(again.root, '[data-act="resume-draft"]');
     expect(again.w.getState().phase).toBe('review');
     expect(again.w.getState().items.map((i) => i.itemKey)).toEqual(keys);
-    expect(again.w.getState().items.map((i) => [i.label, i.addrLow, i.identifier])).toEqual([['LOJA OUTBACK 2', 17, 'L501'], ['LOJA OUTBACK 3', 18, 'L501']]);
+    expect(again.w.getState().items.map((i) => [i.label, i.identifier])).toEqual([['LOJA OUTBACK 2', 'L501'], ['LOJA OUTBACK 3', 'L501']]);
     await press(again, 'next');
     expect(again.w.getState().phase).toBe('plan');
   });

@@ -28,7 +28,7 @@ import {
   type LookupResult,
   type TransportOutcome,
 } from './classify';
-import { addrHighOptionsFromSlaves, allocateSlaveIds, capacityBlocker, validateAddresses, type CentralSlave } from './modbus';
+import { allocateSlaveIds, capacityBlocker, modbusAddressFor, skippedSlaveWarning, validateAddresses, type CentralSlave } from './modbus';
 import {
   assetNameFor,
   deviceNameFor,
@@ -249,7 +249,8 @@ export function createSimWorld(seed: SimWorldSeed): SimWorld {
       });
       const central = world.centrals[centralId];
       if (central && slaveId && !central.slaves.some((s) => s.id === slaveId)) {
-        central.slaves.push({ id: slaveId, name: d.name, addr_low: d.addrLow ?? slaveId % 248, addr_high: d.addrHigh ?? 248 });
+        const derived = modbusAddressFor(slaveId);
+        central.slaves.push({ id: slaveId, name: d.name, addr_low: d.addrLow ?? derived?.addrLow ?? 0, addr_high: d.addrHigh ?? derived?.addrHigh ?? 0 });
       }
     });
   });
@@ -538,10 +539,7 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
         role: c.role,
         deviceCount: world.gcdr.devices.filter((d) => d.centralId === c.id && d.customerId === world.customer.gcdrId).length,
         ...(slaves
-          ? {
-              addrHighOptions: addrHighOptionsFromSlaves(slaves),
-              maxSlaveId: Math.max(0, ...gcdrIds, ...slaves.map((s) => s.id)),
-            }
+          ? { maxSlaveId: Math.max(0, ...gcdrIds, ...slaves.map((s) => s.id)) }
           : {}),
       });
     }
@@ -655,27 +653,34 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
       }
     });
 
-    // 5. endereços, slaveIds e capacidade
-    const reachable = items.filter((i) => slavesByCentral[i.centralId]);
-    blockers.push(
-      ...validateAddresses(
-        reachable.map((it) => ({ itemKey: it.itemKey, centralId: it.centralId, addrLow: it.addrLow, addrHigh: it.addrHigh, title: title(items.indexOf(it)) })),
-        slavesByCentral
-      )
-    );
+    // 5. slaveIds (sequenciais por central), capacidade e endereço CALCULADO do slaveId
     const slaveOf = new Map<string, number>();
     for (const id of centralIds) {
       const slaves = slavesByCentral[id];
       if (!slaves) continue;
       const batch = items.filter((i) => i.centralId === id);
       const used = [...world.gcdr.devices.filter((d) => d.centralId === id).map((d) => d.slaveId), ...slaves.map((s) => s.id)];
-      const alloc = allocateSlaveIds(used, batch.length);
+      const alloc = allocateSlaveIds(used, batch.length, slaves);
+      const skippedMsg = skippedSlaveWarning(world.centrals[id].name, alloc.skipped);
+      if (skippedMsg) warnings.push({ message: skippedMsg });
       alloc.ids.forEach((slaveId, k) => slaveOf.set(batch[k].itemKey, slaveId));
       if (alloc.overflowIndex >= 0) {
         const first = batch[alloc.overflowIndex];
         blockers.push(capacityBlocker(first.itemKey, title(items.indexOf(first)), world.centrals[id].name, alloc.max));
       }
     }
+    blockers.push(
+      ...validateAddresses(
+        items
+          .filter((it) => slaveOf.has(it.itemKey))
+          .map((it) => {
+            const slaveId = slaveOf.get(it.itemKey) as number;
+            const addr = modbusAddressFor(slaveId) as { addrLow: number; addrHigh: number };
+            return { itemKey: it.itemKey, centralId: it.centralId, slaveId, addrLow: addr.addrLow, addrHigh: addr.addrHigh, title: title(items.indexOf(it)) };
+          }),
+        slavesByCentral
+      )
+    );
 
     // 6. Ingestion: credencial + pares livres
     const auth = await call('ingestion.auth', undefined, false, () => true);
@@ -751,7 +756,8 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
     items.forEach((item, i) => {
       const asset = assetOf.get(item.itemKey);
       const slaveId = slaveOf.get(item.itemKey);
-      if (!asset || slaveId === undefined || item.addrLow === null || item.addrHigh === null) return;
+      const addr = slaveId === undefined ? null : modbusAddressFor(slaveId);
+      if (!asset || slaveId === undefined || !addr) return;
       const built = deviceNameFor({ namePrefix: item.namePrefix, identifier: item.identifier, asset });
       if (!built) {
         blockers.push({ kind: 'fixable', itemKey: item.itemKey, field: 'identifier', message: `${title(i)}: não foi possível montar o nome do dispositivo.` });
@@ -770,8 +776,8 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
         asset,
         centralId: item.centralId,
         slaveId,
-        addrLow: item.addrLow,
-        addrHigh: item.addrHigh,
+        addrLow: addr.addrLow,
+        addrHigh: addr.addrHigh,
         ingestionId: newId(),
         ...(item.commercial && Object.keys(item.commercial).length ? { commercial: { ...item.commercial } } : {}),
       });

@@ -8,7 +8,7 @@
 
 import { pickCentral, type PickCentralResult } from './centralRouting';
 import { emptyItemJournal } from './classify';
-import { addrHighError, addrLowError, MAX_SLAVE_ID } from './modbus';
+import { MAX_SLAVE_ID, modbusAddressFor, type ModbusAddress } from './modbus';
 import {
   assetNameFor,
   deviceNameFor,
@@ -97,8 +97,6 @@ export interface WizardState {
 export type WizardField =
   | 'label'
   | 'identifier'
-  | 'addrLow'
-  | 'addrHigh'
   | 'identifierConfirmed'
   | 'sharedNewAssetConfirmed'
   | CommercialKey;
@@ -225,9 +223,11 @@ export interface PreliminaryRow {
   name: string | null;
   nameOrigin: DeviceNameOrigin | null;
   slaveId: number | null;
+  /** Endereço Modbus calculado a partir do slaveId preliminar */
+  address: ModbusAddress | null;
 }
 
-/** Nome e slaveId PRELIMINARES (a Revisão rotula "preliminar"; o definitivo vem do dry run). */
+/** Nome, slaveId e endereço PRELIMINARES (a Revisão rotula "preliminar"; o definitivo vem do dry run). */
 export function preliminaryRows(state: Pick<WizardState, 'context' | 'typedPrefix' | 'items'>): PreliminaryRow[] {
   const prefix = effectivePrefix(state);
   const taken: string[] = [];
@@ -248,7 +248,7 @@ export function preliminaryRows(state: Pick<WizardState, 'context' | 'typedPrefi
       const candidate = central.maxSlaveId + 1 + k;
       slaveId = candidate <= MAX_SLAVE_ID ? candidate : null;
     }
-    return { name, nameOrigin: built?.origin ?? null, slaveId };
+    return { name, nameOrigin: built?.origin ?? null, slaveId, address: slaveId === null ? null : modbusAddressFor(slaveId) };
   });
 }
 
@@ -296,17 +296,7 @@ export function validateItem(state: WizardState, index: number): Record<string, 
 
   if (!String(item.label || '').trim()) errors.label = 'Informe a etiqueta.';
 
-  const lowErr = addrLowError(item.addrLow);
-  if (lowErr) errors.addrLow = lowErr;
-  const central = ctx?.centrals.find((c) => c.id === item.centralId);
-  const highErr = addrHighError(item.addrHigh, central?.addrHighOptions?.map((o) => o.value));
-  if (highErr) errors.addrHigh = highErr;
-  if (!lowErr && !highErr) {
-    const dup = state.items.findIndex(
-      (o, i) => i !== index && o.centralId === item.centralId && o.addrLow === item.addrLow && o.addrHigh === item.addrHigh
-    );
-    if (dup >= 0) errors.addrLow = `Endereço ${item.addrLow}/${item.addrHigh} repetido no dispositivo ${dup + 1}.`;
-  }
+  // o endereço Modbus não é digitado: o plano o calcula a partir do slaveId
   return errors;
 }
 
@@ -314,7 +304,7 @@ export function validateItem(state: WizardState, index: number): Record<string, 
 const STEP_FIELDS: Record<'central' | 'asset' | 'data', string[]> = {
   central: ['central'],
   asset: ['asset', 'prefix', 'sharedNewAsset'],
-  data: ['label', 'identifier', 'identifierConfirmed', 'addrLow', 'addrHigh', 'asset', 'prefix', 'sharedNewAsset', 'central'],
+  data: ['label', 'identifier', 'identifierConfirmed', 'asset', 'prefix', 'sharedNewAsset', 'central'],
 };
 
 function stepErrors(state: WizardState, index: number, step: 'central' | 'asset' | 'data'): Record<string, string> {
@@ -375,8 +365,6 @@ export function blankItem(itemKey: string, centralId = ''): AddDeviceItemInput {
     label: '',
     identifier: '',
     identifierOrigin: null,
-    addrLow: null,
-    addrHigh: null,
     namePrefix: null,
     namePrefixOrigin: null,
   };
@@ -413,7 +401,7 @@ export function buildDraft(state: WizardState, savedAt: string): DraftRecord | n
 /** Há algo digitado que valha um rascunho ao fechar? */
 export function hasUnsentInput(state: WizardState): boolean {
   if (!['central', 'asset', 'data', 'review', 'plan'].includes(state.phase)) return false;
-  return state.items.some((i) => !!(i.label || i.identifier || i.asset || i.addrLow !== null));
+  return state.items.some((i) => !!(i.label || i.identifier || i.asset));
 }
 
 /** Plano definitivo aceito → registro de operação (gravado ANTES da primeira mutação). */
@@ -499,8 +487,6 @@ export function inputFromFrozen(p: FrozenItemPlan, prefix: { value: string; orig
     identifierOrigin: p.identifierOrigin,
     identifierConfirmed: true,
     sharedNewAssetConfirmed: true,
-    addrLow: p.addrLow,
-    addrHigh: p.addrHigh,
     ...(p.commercial ? { commercial: p.commercial } : {}),
     namePrefix: prefix?.value ?? null,
     namePrefixOrigin: prefix?.origin ?? null,
@@ -669,10 +655,6 @@ function setField(state: WizardState, field: WizardField, value: string | number
       }
       break;
     }
-    case 'addrLow':
-    case 'addrHigh':
-      patch = { [field]: typeof value === 'number' && Number.isInteger(value) ? value : null };
-      break;
     case 'identifierConfirmed':
     case 'sharedNewAssetConfirmed':
       patch = { [field]: value === true };
@@ -732,7 +714,7 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
     case 'BACK':
       return back(state);
     case 'SET_CENTRAL': {
-      const items = patchItem(state, state.cursor, { centralId: action.centralId, addrHigh: null });
+      const items = patchItem(state, state.cursor, { centralId: action.centralId });
       const errors = { ...state.errors };
       delete errors.central;
       return { ...state, items, errors };

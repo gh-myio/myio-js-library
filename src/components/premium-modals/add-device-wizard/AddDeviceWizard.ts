@@ -12,7 +12,6 @@ import { openStandardModal, type StandardModalInstance } from '../standard-modal
 import { activitiesForSegment, DEFAULT_STORE_SEGMENTS, loadStoreSegmentCatalog, type StoreSegment, type StoreSegmentCatalogSource } from '../settings/commercialCatalog';
 import { centralRoleLabel, shortCentralId } from './centralRouting';
 import { isOperationComplete, itemHasEffects, operationBadge, replannableItemKeys } from './classify';
-import { ADDR_LOW_MAX, ADDR_LOW_MIN, parseAddress } from './modbus';
 import {
   ASSET_TOKEN_ORIGIN_LABEL,
   candidateLabel,
@@ -537,12 +536,6 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
     } else {
       identifierField = `<input class="myio-adw__input" data-field="identifier" maxlength="${IDENTIFIER_MAX}" autocomplete="off" placeholder="Ex.: L501" value="${esc(it.identifier)}"/>`;
     }
-    const highOpts = central?.addrHighOptions;
-    const highField = highOpts?.length
-      ? `<select class="myio-adw__input" data-field="addrHigh">${highOpts
-          .map((o) => `<option value="${o.value}"${o.value === it.addrHigh ? ' selected' : ''}>${o.value} (${o.count} em uso)</option>`)
-          .join('')}</select>`
-      : `<input class="myio-adw__input" data-field="addrHigh" inputmode="numeric" autocomplete="off" value="${it.addrHigh ?? ''}"/>`;
     const com = it.commercial || {};
     return `
       <div class="myio-adw__chips">
@@ -564,13 +557,9 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
         ${errHtml('identifierConfirmed')}
       </div>
       <div class="myio-adw__field">
-        <span class="myio-adw__label">Endereço Modbus do medidor instalado *</span>
-        <span class="myio-adw__hint">Leia o endereço configurado no medidor. O wizard nunca escolhe um endereço.</span>
-        <div class="myio-adw__row">
-          <label class="myio-adw__field"><span class="myio-adw__hint">addr_low (${ADDR_LOW_MIN}–${ADDR_LOW_MAX})</span>
-            <input class="myio-adw__input" data-field="addrLow" inputmode="numeric" autocomplete="off" placeholder="Ex.: 17" value="${it.addrLow ?? ''}"/>${errHtml('addrLow')}</label>
-          <label class="myio-adw__field"><span class="myio-adw__hint">addr_high (barramento)</span>${highField}${errHtml('addrHigh')}</label>
-        </div>
+        <span class="myio-adw__label">Endereço Modbus</span>
+        <span class="myio-adw__hint" data-derived="address">${addressHintHtml()}</span>
+      </div>
       </div>
       <div class="myio-adw__field">
         <span class="myio-adw__label">Nome do dispositivo</span>
@@ -611,7 +600,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
           <td>🔒 ${WIZARD_DEVICE_PROFILE}</td>
           <td>${esc(it.asset?.name || '—')} ${it.asset ? `<span class="myio-adw__chip ${it.asset.mode === 'new' ? 'myio-adw__chip--new' : 'myio-adw__chip--muted'}">${it.asset.mode === 'new' ? 'novo' : 'existente'}</span>` : ''}</td>
           <td data-central-name>${esc(centralName(it.centralId))}</td>
-          <td>${it.addrLow ?? '—'} / ${it.addrHigh ?? '—'}</td>
+          <td>${r?.address ? `${r.address.addrLow} / ${r.address.addrHigh}<span class="myio-adw__prelim">preliminar</span>` : '<small>calculado na validação</small>'}</td>
           <td>${r?.slaveId != null ? `${r.slaveId}<span class="myio-adw__prelim">preliminar</span>` : '<small>a definir na validação</small>'}</td>
           <td>${it.commercial && Object.keys(it.commercial).length ? '<span title="Com dados de cadastro">💼</span>' : ''}${incomplete ? ' <span title="Item incompleto">⚠️</span>' : ''}</td>
           <td style="white-space:nowrap">
@@ -622,7 +611,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
       .join('');
     const routing = routingOf(state);
     return `
-      <p class="myio-adw__hint">Revise os dados. Nome e slaveId são <strong>preliminares</strong>: os valores definitivos aparecem depois de <strong>Validar</strong>. Nada foi gravado.</p>
+      <p class="myio-adw__hint">Revise os dados. Nome, slaveId e endereço são <strong>preliminares</strong>: os valores definitivos aparecem depois de <strong>Validar</strong>. Nada foi gravado.</p>
       ${messageHtml()}
       ${state.blockers.map((b) => `<p class="myio-adw__note myio-adw__note--block" role="alert">⛔ ${esc(b.message)}</p>`).join('')}
       ${!state.blockers.length && state.lastReasons.length ? `<p class="myio-adw__note myio-adw__note--warn">Última tentativa: ${esc(state.lastReasons.join(' · '))}</p>` : ''}
@@ -635,6 +624,14 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
         <div class="myio-adw__kv">rascunho <code>${esc(state.draftId)}</code><br/>
         ${state.items.map((it, i) => `item ${i + 1}: <code>${esc(it.itemKey)}</code> · central <code>${esc(it.centralId)}</code>`).join('<br/>')}</div>
       </details>`;
+  }
+
+  /** O endereço nunca é digitado: é calculado do slaveId. Aqui só o valor PRELIMINAR. */
+  function addressHintHtml(): string {
+    const row = preliminaryRows(state)[state.cursor];
+    return row?.address
+      ? `Calculado pelo wizard a partir do slaveId: <code>${row.address.addrLow} / ${row.address.addrHigh}</code><span class="myio-adw__prelim">preliminar</span>. Configure o medidor com o endereço do <strong>plano definitivo</strong>.`
+      : 'Calculado pelo wizard a partir do slaveId, na validação. Configure o medidor com o endereço do <strong>plano definitivo</strong>.';
   }
 
   function planHtml(): string {
@@ -698,7 +695,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
       <strong>Valores congelados</strong><br/>
       nome <code>${esc(p.name)}</code> · slaveId <code>${p.slaveId}</code> · endereço <code>${p.addrLow}/${p.addrHigh}</code><br/>
       ingestionId <code>${esc(p.ingestionId)}</code> · central <code>${esc(centralName(p.centralId))}</code> · asset <code>${esc(p.asset.name)}</code><br/>
-      ${line('GCDR', j.gcdr)}<br/>${line('Ingestion', j.ingestion)}<br/>${line('ThingsBoard', j.tb)}${j.tb.completion && j.tb.completion !== 'done' ? ` · etapa <code>${j.tb.completion}</code>` : ''}<br/>${line('Central', j.central)}<br/>
+      ${line('GCDR', j.gcdr)}<br/>${line('Ingestion', j.ingestion)}<br/>${line('ThingsBoard', j.tb)}${j.tb.id ? ` · <a href="/entities/devices/${encodeURIComponent(j.tb.id)}" target="_blank" rel="noopener" data-tb-link>abrir no ThingsBoard</a>` : ''}${j.tb.completion && j.tb.completion !== 'done' ? ` · etapa <code>${j.tb.completion}</code>` : ''}<br/>${line('Central', j.central)}<br/>
       <div class="myio-adw__chips" style="margin-top:6px">
         <button type="button" class="myio-adw__btn" data-act="verify" data-id="${esc(itemKey)}">Verificar de novo</button>
         ${j.status === 'conflict' || j.status === 'pending-reconciliation'
@@ -902,12 +899,6 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
     }
     contentEl().innerHTML = contentHtml();
     syncButtons();
-    // "default o mais usado": addr_high começa no barramento mais usado da central
-    if (state.phase === 'data') {
-      const it = item();
-      const opts = ctx()?.centrals.find((c) => c.id === it?.centralId)?.addrHighOptions;
-      if (it && it.addrHigh === null && opts?.length) dispatch({ type: 'SET_FIELD', field: 'addrHigh', value: opts[0].value }, false);
-    }
   }
 
   /** Só os nós derivados: o campo em foco fica intocado (AC-28). */
@@ -1184,8 +1175,6 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
           }
         }
         dispatch({ type: 'SET_FIELD', field, value: el.value }, false);
-      } else if (field === 'addrLow' || field === 'addrHigh') {
-        dispatch({ type: 'SET_FIELD', field, value: parseAddress(el.value) }, false);
       } else {
         dispatch({ type: 'SET_FIELD', field, value: el.value }, false);
       }
@@ -1211,8 +1200,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
     else if (act === 'identifier-confirmed') dispatch({ type: 'SET_FIELD', field: 'identifierConfirmed', value: (el as HTMLInputElement).checked }, false);
     else if (act === 'shared-new-asset') dispatch({ type: 'SET_FIELD', field: 'sharedNewAssetConfirmed', value: (el as HTMLInputElement).checked }, false);
     else if (field && el.tagName === 'SELECT') {
-      if (field === 'addrHigh') dispatch({ type: 'SET_FIELD', field, value: parseAddress(el.value) }, false);
-      else dispatch({ type: 'SET_FIELD', field, value: el.value }, false);
+      dispatch({ type: 'SET_FIELD', field, value: el.value }, false);
     }
   });
 
