@@ -28,7 +28,7 @@ function draft(id: string, savedAtMs = T0, customerTB_ID = 'fake-cust-tb-1'): Dr
     sameAsset: false,
     typedPrefix: '',
     items: [
-      { itemKey: `${id}-k1`, centralId: 'c1', asset: null, label: 'LOJA', identifier: 'L1', identifierOrigin: null, addrLow: 17, addrHigh: 248, namePrefix: 'SMG', namePrefixOrigin: 'gcdr' },
+      { itemKey: `${id}-k1`, centralId: 'c1', asset: null, label: 'LOJA', identifier: 'L1', identifierOrigin: null, namePrefix: 'SMG', namePrefixOrigin: 'gcdr' },
     ],
     lastReasons: ['Central SMG-LOJAS offline'],
   };

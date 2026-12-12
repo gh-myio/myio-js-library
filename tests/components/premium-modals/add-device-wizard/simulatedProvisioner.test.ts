@@ -51,7 +51,8 @@ describe('dry run (plan)', () => {
     expect(plan.ok).toBe(true);
     expect(plan.items.map((i) => i.name)).toEqual(SIBLINGS.slice(1));
     expect(plan.items.map((i) => i.slaveId)).toEqual([323, 324, 325]);
-    expect(plan.items.map((i) => [i.addrLow, i.addrHigh])).toEqual([[17, 248], [18, 248], [19, 248]]);
+    // endereço CALCULADO do slaveId (regra: > 253 ⇒ addr_high 249, addr_low recomeça em 1)
+    expect(plan.items.map((i) => [i.addrLow, i.addrHigh])).toEqual([[70, 249], [71, 249], [72, 249]]);
     expect(plan.items.every((i) => i.identifier === 'L501' && i.deviceProfile === '3F_MEDIDOR')).toBe(true);
     expect(plan.centrals).toEqual([{ id: CENTRAL_ID, name: 'Central SMG-LOJAS', online: true, mqtt: 'enable' }]);
     expect(plan.assetsToCreate).toEqual([]);
@@ -67,9 +68,9 @@ describe('dry run (plan)', () => {
     expect(JSON.stringify({ tb: h.world.tb, gcdr: h.world.gcdr, ing: h.world.ingestion, c: h.world.centrals })).toBe(before);
   });
 
-  it('capacidade: max + N > 999 bloqueia, nomeando o primeiro item que não cabe (o último do lote)', async () => {
+  it('capacidade: max + N > 506 (2 × teto do endereço) bloqueia, nomeando o primeiro item que não cabe (o último do lote)', async () => {
     const seed = outbackSeed();
-    seed.centrals[0].slaves!.push({ id: 997, name: 'X 997', addr_low: 200, addr_high: 248 });
+    seed.centrals[0].slaves!.push({ id: 504, name: 'X 504', addr_low: 251, addr_high: 249 });
     const h = harness(seed);
     const plan = await planSiblings(h, 3);
     expect(plan.ok).toBe(false);
@@ -77,7 +78,8 @@ describe('dry run (plan)', () => {
     expect(cap).toHaveLength(1);
     expect(cap[0].itemKey).toBe('sibling-3');
     expect(cap[0].message).toMatch(/Dispositivo 3/);
-    expect(cap[0].message).toMatch(/999/);
+    expect(cap[0].message).toMatch(/504/);
+    expect(cap[0].message).toMatch(/506/);
     expect(plan.items).toEqual([]);
     expect(countMutations(h.world)).toBe(0);
   });
@@ -88,7 +90,7 @@ describe('dry run (plan)', () => {
       Object.assign(seed.centrals[0], patch);
       const h = harness(seed);
       const p = h.provisioner();
-      // com a central fora, o contexto vem sem addrHighOptions — o dry run é quem bloqueia
+      // com a central fora, o contexto vem sem maxSlaveId — o dry run é quem bloqueia
       const ctx = await p.context();
       const plan = await p.plan(siblingInputs(ctx, 2), 'd');
       expect(plan.ok).toBe(false);
@@ -97,20 +99,17 @@ describe('dry run (plan)', () => {
     }
   });
 
-  it('endereço fora da faixa, addr_high fora da central e par duplicado bloqueiam antes de qualquer escrita', async () => {
-    const h = harness();
+  it('endereço calculado já usado na central por um slave fora da fórmula ⇒ o plano pula para o próximo slaveId livre e avisa', async () => {
+    const seed = outbackSeed();
+    // slave antigo, com endereço fora da fórmula, ocupando o par que o slaveId 324 receberia (71/249)
+    seed.centrals[0].slaves!.push({ id: 40, name: 'Medidor antigo', addr_low: 71, addr_high: 249 });
+    const h = harness(seed);
     const p = h.provisioner();
     const ctx = await p.context();
-    const items = siblingInputs(ctx, 4);
-    items[0].addrLow = 0;
-    items[1].addrHigh = 7;
-    items[2].addrLow = 10; // já usado na central por "3F SMG_L501"
-    items[3].addrLow = 10;
-    const plan = await p.plan(items, 'd');
-    expect(plan.ok).toBe(false);
-    expect(plan.blockers.every((b) => b.kind === 'fixable')).toBe(true);
-    expect(plan.blockers.map((b) => b.itemKey)).toEqual(expect.arrayContaining(['sibling-1', 'sibling-2', 'sibling-3', 'sibling-4']));
-    expect(plan.blockers.find((b) => b.itemKey === 'sibling-3')?.message).toMatch(/já é usado na central/);
+    const plan = await p.plan(siblingInputs(ctx, 3), 'd');
+    expect(plan.ok).toBe(true);
+    expect(plan.items.map((i) => [i.slaveId, i.addrLow, i.addrHigh])).toEqual([[323, 70, 249], [325, 72, 249], [326, 73, 249]]);
+    expect(plan.warnings.some((w) => /slaveId pulado.*324 \(71\/249, em uso por "Medidor antigo"\)/.test(w.message))).toBe(true);
     expect(countMutations(h.world)).toBe(0);
   });
 
@@ -121,9 +120,9 @@ describe('dry run (plan)', () => {
     const p = h.provisioner();
     const ctx = await p.context();
     expect(ctx.assets.some((a) => a.name === 'SMG_L900')).toBe(false); // não aparece na lista deste cliente
-    const foreign = await p.plan([newAssetInput(ctx, 'L900', 30)], 'd');
+    const foreign = await p.plan([newAssetInput(ctx, 'L900')], 'd');
     expect(foreign.blockers[0].message).toMatch(/OUTRO cliente/);
-    const own = await p.plan([newAssetInput(ctx, 'L501', 31)], 'd');
+    const own = await p.plan([newAssetInput(ctx, 'L501')], 'd');
     expect(own.blockers[0].message).toMatch(/use o asset existente/);
     expect(countMutations(h.world)).toBe(0);
     expect(h.world.tb.assets.filter((a) => a.name === 'SMG_L900')).toHaveLength(1);
@@ -172,8 +171,8 @@ describe('gravação (apply) — caminho feliz', () => {
     const h = harness();
     const p = h.provisioner();
     const ctx = await p.context();
-    const a = newAssetInput(ctx, 'L777', 30, 'new-1');
-    const b = { ...newAssetInput(ctx, 'L777', 31, 'new-2'), sharedNewAssetConfirmed: true };
+    const a = newAssetInput(ctx, 'L777', 'new-1');
+    const b = { ...newAssetInput(ctx, 'L777', 'new-2'), sharedNewAssetConfirmed: true };
     const plan = await p.plan([a, b], 'd');
     expect(plan.ok).toBe(true);
     expect(plan.assetsToCreate).toEqual([{ name: 'SMG_L777', systems: ['tb', 'gcdr', 'ingestion'] }]);
@@ -274,9 +273,9 @@ describe('injeção de falhas', () => {
     expect(result.outcome).toBe('done');
     expect(JSON.stringify(result.op.plan)).toBe(frozen);
     expect(result.op.plan.map((p) => [p.itemKey, p.name, p.slaveId, p.addrLow])).toEqual([
-      ['sibling-1', '3F SMG_L501_2', 323, 17],
-      ['sibling-2', '3F SMG_L501_3', 324, 18],
-      ['sibling-3', '3F SMG_L501_4', 325, 19],
+      ['sibling-1', '3F SMG_L501_2', 323, 70],
+      ['sibling-2', '3F SMG_L501_3', 324, 71],
+      ['sibling-3', '3F SMG_L501_4', 325, 72],
     ]);
     expect(result.op.items['sibling-2'].gcdr.state).toBe('owned');
     expect(deviceNames(h.world)).toEqual({ gcdr: ALL_NAMES, ingestion: ALL_NAMES, tb: ALL_NAMES, central: ALL_NAMES });
