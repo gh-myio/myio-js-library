@@ -411,6 +411,148 @@ export const HEADER_SHOPPING_STYLES = `
     border-color: #7c3aed;
     box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.35);
 }
+/* active annotation filter highlight on the ✏️ button (RFC-0203 colour) */
+.tbx-toolbar .tbx-btn-notif.annotation-filter-active {
+    background: #6c5ce7;
+    border-color: #6c5ce7;
+    box-shadow: 0 0 0 2px rgba(108, 92, 231, 0.35);
+}
+
+/* ===========================================================================
+   "Status Disp." slider (ported from the v-5.2.0 HEADER)
+   =========================================================================== */
+.tbx-toolbar .tbx-status-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+}
+.tbx-toolbar .tbx-status-filter-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #475569;
+    white-space: nowrap;
+}
+.tbx-toolbar .tbx-status-track {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 3px;
+    box-sizing: border-box;
+    background: #eef1f6;
+    border: 1px solid #dbe2ea;
+    border-radius: 9px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+.tbx-toolbar .tbx-status-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: 0;
+    border-radius: 6px;
+    background: var(--myio-brand-700, #3e1a7d);
+    box-shadow: 0 1px 3px rgba(16, 24, 40, 0.2);
+    transition: left 0.2s ease, width 0.2s ease;
+}
+.tbx-toolbar .tbx-status-opt {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    padding: 0 12px;
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    border-radius: 6px;
+}
+.tbx-toolbar .tbx-status-opt:hover {
+    color: #1f2937;
+}
+.tbx-toolbar .tbx-status-opt.is-active {
+    color: #fff;
+    background: var(--myio-brand-700, #3e1a7d);
+}
+.tbx-toolbar .tbx-status-count {
+    min-width: 18px;
+    padding: 1px 6px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: rgba(71, 85, 105, 0.12);
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.tbx-toolbar .tbx-status-count:empty {
+    display: none;
+}
+.tbx-toolbar .tbx-status-opt.is-active .tbx-status-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+}
+.tbx-toolbar .tbx-status-opt:focus-visible {
+    outline: 2px solid var(--myio-brand-600, #2d1458);
+    outline-offset: 1px;
+}
+.tbx-toolbar[data-theme="dark"] .tbx-status-filter-label {
+    color: #cbd5e1;
+}
+.tbx-toolbar[data-theme="dark"] .tbx-status-track {
+    background: rgba(15, 23, 42, 0.5);
+    border-color: #334155;
+}
+.tbx-toolbar[data-theme="dark"] .tbx-status-opt {
+    color: #cbd5e1;
+}
+.tbx-toolbar[data-theme="dark"] .tbx-status-opt:hover,
+.tbx-toolbar[data-theme="dark"] .tbx-status-opt.is-active {
+    color: #fff;
+}
+.tbx-toolbar[data-theme="dark"] .tbx-status-count {
+    background: rgba(203, 213, 225, 0.16);
+    color: #cbd5e1;
+}
+
+/* ===========================================================================
+   Taxonomy indicator — small, discreet chip (MYIO users only)
+   =========================================================================== */
+.tbx-toolbar .tbx-taxonomy-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid rgba(217, 119, 6, 0.45);
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.12);
+    color: #b45309;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.85;
+}
+.tbx-toolbar .tbx-taxonomy-chip:hover,
+.tbx-toolbar .tbx-taxonomy-chip:focus-visible {
+    opacity: 1;
+    background: rgba(245, 158, 11, 0.22);
+}
+.tbx-toolbar[data-theme="dark"] .tbx-taxonomy-chip {
+    color: #fcd34d;
+    border-color: rgba(252, 211, 77, 0.45);
+}
 `;
 
 let stylesInjected = false;

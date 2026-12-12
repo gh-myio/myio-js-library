@@ -111,6 +111,11 @@ export interface OpenReportsHubParams {
   /** Raw settings.enabledReportItems; resolved by the hub against the catalog. */
   enabledItems?: Record<string, unknown> | null;
   catalog?: ReportsCatalog;
+  /**
+   * Domain ids the catalog may carry. Default: the four legacy ids. A tree-driven catalog
+   * (buildTreeReportCatalog) passes the domain codes of its classification tree.
+   */
+  catalogDomains?: string[];
   initialDomain?: ReportDomain;
   theme?: MyIOThemePalette;
   themeMode?: 'light' | 'dark';

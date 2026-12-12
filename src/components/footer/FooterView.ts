@@ -15,6 +15,8 @@ import {
   DEFAULT_DARK_THEME,
   DEFAULT_LIGHT_THEME,
   DEFAULT_CONFIG_TEMPLATE,
+  FooterGroupDropPayload,
+  FOOTER_GROUP_DROP_MIME,
 } from './types';
 import { injectStyles } from './styles';
 import { ChipRenderer } from './ChipRenderer';
@@ -28,6 +30,12 @@ const TRASH_ICON_SVG = `
   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
   <line x1="10" y1="11" x2="10" y2="17"></line>
   <line x1="14" y1="11" x2="14" y2="17"></line>
+</svg>
+`;
+
+const CHEVRON_SVG = (dir: 'left' | 'right') => `
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="${dir === 'left' ? '15 18 9 12 15 6' : '9 18 15 12 9 6'}"></polyline>
 </svg>
 `;
 
@@ -49,6 +57,12 @@ export class FooterView {
 
   private emptyMessage: string;
   private compareButtonLabel: string;
+
+  // ◀ ▶ dock scroll controls (params.scrollArrows)
+  private scrollEl: HTMLElement | null = null;
+  private scrollLeftEl: HTMLButtonElement | null = null;
+  private scrollRightEl: HTMLButtonElement | null = null;
+  private boundUpdateScroll = () => this.updateDockScrollControls();
 
   constructor(private params: FooterComponentParams) {
     this.container = params.container;
@@ -198,6 +212,14 @@ export class FooterView {
         <span class="myio-footer-empty">${this.emptyMessage}</span>
       </div>
       <div class="myio-footer-right">
+        ${
+          this.params.scrollArrows
+            ? `<div class="myio-footer-dock-scroll" id="footerDockScroll" hidden>
+          <button id="footerScrollLeft" class="myio-footer-dock-scroll-btn" type="button" title="Rolar para a esquerda" aria-label="Rolar para a esquerda">${CHEVRON_SVG('left')}</button>
+          <button id="footerScrollRight" class="myio-footer-dock-scroll-btn" type="button" title="Rolar para a direita" aria-label="Rolar para a direita">${CHEVRON_SVG('right')}</button>
+        </div>`
+            : ''
+        }
         <div class="myio-footer-meta">
           <div class="myio-footer-meta-title">SELECAO</div>
           <div class="myio-footer-totals" id="footerTotals">0 itens</div>
@@ -231,6 +253,9 @@ export class FooterView {
     this.totalsEl = this.footerEl.querySelector('#footerTotals');
     this.clearBtnEl = this.footerEl.querySelector('#footerClear');
     this.compareBtnEl = this.footerEl.querySelector('#footerCompare');
+    this.scrollEl = this.footerEl.querySelector('#footerDockScroll');
+    this.scrollLeftEl = this.footerEl.querySelector('#footerScrollLeft');
+    this.scrollRightEl = this.footerEl.querySelector('#footerScrollRight');
   }
 
   /**
@@ -298,14 +323,17 @@ export class FooterView {
 
       this.dockEl.addEventListener('drop', (e: DragEvent) => {
         e.preventDefault();
-        const id = e.dataTransfer?.getData('text/myio-id') || e.dataTransfer?.getData('text/plain');
-        const entityJson = e.dataTransfer?.getData('application/json');
-        if (id) {
-          // Pass entity data if available for registration
-          const dropData = { id, entityJson };
-          this.emit('drop', dropData as unknown as string);
-        }
+        // The dock sits inside the footer: handle the drop once.
+        e.stopPropagation();
+        this.emitDrop(e);
       });
+
+      if (this.params.scrollArrows) {
+        this.dockEl.addEventListener('scroll', this.boundUpdateScroll, { passive: true });
+        window.addEventListener('resize', this.boundUpdateScroll);
+        this.scrollLeftEl?.addEventListener('click', () => this.scrollDockBy('left'));
+        this.scrollRightEl?.addEventListener('click', () => this.scrollDockBy('right'));
+      }
     }
 
     // Footer drag and drop
@@ -315,14 +343,63 @@ export class FooterView {
 
     this.footerEl.addEventListener('drop', (e: DragEvent) => {
       e.preventDefault();
-      const id = e.dataTransfer?.getData('text/myio-id') || e.dataTransfer?.getData('text/plain');
-      const entityJson = e.dataTransfer?.getData('application/json');
-      if (id) {
-        // Pass entity data if available for registration
-        const dropData = { id, entityJson };
-        this.emit('drop', dropData as unknown as string);
-      }
+      this.emitDrop(e);
     });
+  }
+
+  /**
+   * Reads a drop: a group payload (info-panel category card) wins over a single device.
+   * The `text/plain` form of the group is the fallback for browsers that drop custom MIME types.
+   */
+  private emitDrop(e: DragEvent): void {
+    const dt = e.dataTransfer;
+    const plain = dt?.getData('text/plain') || '';
+    const rawGroup = dt?.getData(FOOTER_GROUP_DROP_MIME);
+    if (rawGroup) {
+      try {
+        const payload = JSON.parse(rawGroup) as FooterGroupDropPayload;
+        if (Array.isArray(payload?.deviceIds)) {
+          this.emit('drop', { group: payload } as unknown as string);
+        }
+      } catch {
+        /* invalid payload: ignore the drop */
+      }
+      return;
+    }
+    if (plain.startsWith('myio-group:')) {
+      const [, group, ids] = plain.split(':');
+      const deviceIds = (ids || '').split(',').filter(Boolean);
+      if (deviceIds.length) this.emit('drop', { group: { type: 'myio-group', group, deviceIds } } as unknown as string);
+      return;
+    }
+    const id = dt?.getData('text/myio-id') || plain;
+    const entityJson = dt?.getData('application/json');
+    if (id) {
+      // Pass entity data if available for registration
+      this.emit('drop', { id, entityJson } as unknown as string);
+    }
+  }
+
+  /** Shows ◀ ▶ only while the dock overflows; each one is disabled at its edge. */
+  updateDockScrollControls(): void {
+    if (!this.dockEl || !this.scrollEl) return;
+    const { scrollLeft, scrollWidth, clientWidth } = this.dockEl;
+    const hasOverflow = scrollWidth - clientWidth > 1;
+    this.scrollEl.hidden = !hasOverflow;
+    if (!hasOverflow) return;
+    // Tolerate sub-pixel rounding on both ends.
+    if (this.scrollLeftEl) this.scrollLeftEl.disabled = scrollLeft <= 1;
+    if (this.scrollRightEl) this.scrollRightEl.disabled = scrollLeft + clientWidth >= scrollWidth - 1;
+  }
+
+  /** Scrolls the dock by about two chips. */
+  scrollDockBy(direction: 'left' | 'right'): void {
+    if (!this.dockEl) return;
+    const firstChip = this.dockEl.querySelector<HTMLElement>('.myio-footer-chip');
+    const step = firstChip ? firstChip.offsetWidth + 16 : 180; // 16 = dock gap
+    const left = (direction === 'left' ? -1 : 1) * step * 2;
+    if (typeof this.dockEl.scrollBy === 'function') this.dockEl.scrollBy({ left, behavior: 'smooth' });
+    else this.dockEl.scrollLeft += left;
   }
 
   /**
@@ -359,7 +436,7 @@ export class FooterView {
   /**
    * Render the dock with entities or empty state
    */
-  renderDock(entities: SelectedEntity[]): void {
+  renderDock(entities: SelectedEntity[], valueText?: (entity: SelectedEntity) => string | undefined): void {
     if (!this.dockEl) return;
     // chips são recriados: o chip sob o mouse some sem disparar mouseout → fecha o zoom aqui
     hideFooterZoom();
@@ -370,25 +447,33 @@ export class FooterView {
       this.dockEl.replaceChildren(emptyEl);
     } else {
       // Render chips
-      const chips = entities.map(entity => this.chipRenderer.createChip(entity));
+      const chips = entities.map(entity => this.chipRenderer.createChip(entity, valueText?.(entity)));
       this.dockEl.replaceChildren(...chips);
     }
+    this.updateDockScrollControls();
   }
 
   /**
-   * Update the totals display
+   * Update the totals display. `formatted` (value already with unit + whether it is an
+   * average) comes from the caller's domain descriptor; without it the built-in rule applies.
    */
-  updateTotals(count: number, totalValue: number, unitType: UnitType | null): void {
+  updateTotals(
+    count: number,
+    totalValue: number,
+    unitType: UnitType | null,
+    formatted?: { text: string; average: boolean } | null
+  ): void {
     if (!this.totalsEl) return;
 
     if (count === 0) {
       this.totalsEl.textContent = '0 itens';
     } else {
       const itemText = count === 1 ? 'item' : 'itens';
-      const formattedValue = this.chipRenderer.formatNumber(totalValue);
+      const formattedValue = formatted ? formatted.text : this.chipRenderer.formatNumber(totalValue);
 
       // For temperature, show average
-      const prefix = unitType === 'temperature' ? 'Media: ' : '';
+      const average = formatted ? formatted.average : unitType === 'temperature';
+      const prefix = average ? (formatted ? 'Média: ' : 'Media: ') : '';
       this.totalsEl.textContent = `${count} ${itemText} (${prefix}${formattedValue})`;
     }
   }
@@ -449,6 +534,7 @@ export class FooterView {
     // Remove event handlers
     this.eventHandlers.clear();
     hideFooterZoom();
+    window.removeEventListener('resize', this.boundUpdateScroll);
 
     // Remove from DOM
     if (this.footerEl.parentNode) {

@@ -397,6 +397,12 @@ export function createTelemetryGridShoppingComponent(
     closeFilterModal,
     showLoading,
 
+    // Shopping v-5.4.0 grid parity
+    setAlarmFilter: (mode) => view.applyAlarmFilter(mode, false),
+    getAlarmFilter: () => controller.getAlarmFilter(),
+    setGroupActive: (active) => view.setGroupActive(active),
+    isGroupActive: () => view.isGroupActive(),
+
     // Lifecycle
     destroy,
   };

@@ -9,10 +9,24 @@ import {
   HeaderShoppingConfigTemplate,
   DEFAULT_HEADER_SHOPPING_CONFIG,
   ThemeMode,
+  DEFAULT_HEADER_LOADABLE_DOMAINS,
+  HeaderDeviceStatusOptions,
+  HeaderDeviceStatusValue,
+  HeaderNotifButtonKind,
+  HeaderTaxonomyIssues,
 } from './types';
 import { injectHeaderShoppingStyles } from './styles';
 
+const DEVICE_STATUS_LABELS: Record<HeaderDeviceStatusValue, string> = {
+  all: 'Todos',
+  ACTIVE: 'Ativos',
+  INACTIVE: 'Inativos',
+  UNKNOWN: 'Desconhecidos (sem status no cadastro)',
+};
+
 type ViewEventType =
+  | 'device-status-change'
+  | 'taxonomy-click'
   | 'load-click'
   | 'force-refresh-click'
   | 'report-click'
@@ -50,6 +64,24 @@ export class HeaderShoppingView {
   private themeSelectorEl: HTMLElement | null = null;
   private btnThemeLight: HTMLButtonElement | null = null;
   private btnThemeDark: HTMLButtonElement | null = null;
+  // "Status Disp." slider
+  private statusFilterEl: HTMLElement | null = null;
+  private statusThumbEl: HTMLElement | null = null;
+  private statusOpts: HTMLButtonElement[] = [];
+  private statusValue: HeaderDeviceStatusValue = 'all';
+  // Taxonomy indicator
+  private taxonomyChipEl: HTMLButtonElement | null = null;
+  private taxonomyCountEl: HTMLElement | null = null;
+  // Domain codes the date controls work for (+ the alarm tab, when the caller has one)
+  private loadableDomains: string[] = DEFAULT_HEADER_LOADABLE_DOMAINS.slice();
+  private alarmTab: string | null = null;
+  // Why a notif button is hidden: a gate (setNotifButtonVisible) and/or restrict_view
+  private notifHidden: Record<HeaderNotifButtonKind, { gate: boolean; feature: boolean }> = {
+    alarm: { gate: false, feature: false },
+    ticket: { gate: false, feature: false },
+    annotation: { gate: false, feature: false },
+  };
+  private readonly onWindowResize = (): void => this.moveStatusThumb();
 
   constructor(configTemplate?: HeaderShoppingConfigTemplate, themeMode?: ThemeMode) {
     this.config = { ...DEFAULT_HEADER_SHOPPING_CONFIG, ...configTemplate };
@@ -196,6 +228,25 @@ export class HeaderShoppingView {
           ${showAnnotation ? notifBtn('tbx-btn-annotation-notif', 'tbx-annotation-badge', '✏️', 'Anotações') : ''}
 
           ${
+            this.config.showDeviceStatusFilter
+              ? `
+          <!-- Status Disp. (hidden until options arrive) -->
+          <div class="tbx-status-filter" id="tbx-device-status-filter" role="radiogroup"
+               aria-label="Status dos dispositivos" style="display: none">
+            <span class="tbx-status-filter-label">Status Disp.:</span>
+            <div class="tbx-status-track">
+              <span class="tbx-status-thumb" aria-hidden="true"></span>
+              <button type="button" class="tbx-status-opt is-active" data-status="all" role="radio" aria-checked="true">Todos <span class="tbx-status-count" aria-hidden="true"></span></button>
+              <button type="button" class="tbx-status-opt" data-status="ACTIVE" role="radio" aria-checked="false">Ativos <span class="tbx-status-count" aria-hidden="true"></span></button>
+              <button type="button" class="tbx-status-opt" data-status="INACTIVE" role="radio" aria-checked="false">Inativos <span class="tbx-status-count" aria-hidden="true"></span></button>
+              <button type="button" class="tbx-status-opt" data-status="UNKNOWN" role="radio" aria-checked="false" aria-label="Desconhecidos" style="display: none">Desc. <span class="tbx-status-count" aria-hidden="true"></span></button>
+            </div>
+          </div>
+          `
+              : ''
+          }
+
+          ${
             showReport
               ? `
           <!-- Report button -->
@@ -231,6 +282,13 @@ export class HeaderShoppingView {
               <span class="tbx-theme-icon">🌙</span>
             </button>
           </div>
+
+          <!-- Taxonomy indicator (MYIO users only; hidden until setTaxonomyIssues says otherwise) -->
+          <button type="button" class="tbx-taxonomy-chip" id="tbx-taxonomy-chip" style="display: none"
+                  aria-haspopup="dialog">
+            <span aria-hidden="true">⚠</span>
+            <span class="tbx-taxonomy-count">0</span>
+          </button>
         </div>
       </div>
     `;
@@ -262,6 +320,11 @@ export class HeaderShoppingView {
     this.themeSelectorEl = this.root.querySelector('#tbx-theme-selector');
     this.btnThemeLight = this.root.querySelector('#tbx-theme-light');
     this.btnThemeDark = this.root.querySelector('#tbx-theme-dark');
+    this.statusFilterEl = this.root.querySelector('#tbx-device-status-filter');
+    this.statusThumbEl = this.root.querySelector('.tbx-status-thumb');
+    this.statusOpts = Array.from(this.root.querySelectorAll<HTMLButtonElement>('.tbx-status-opt'));
+    this.taxonomyChipEl = this.root.querySelector('#tbx-taxonomy-chip');
+    this.taxonomyCountEl = this.root.querySelector('.tbx-taxonomy-count');
   }
 
   /**
@@ -287,6 +350,22 @@ export class HeaderShoppingView {
     this.btnAlarm?.addEventListener('click', () => this.emit('alarm-click'));
     this.btnTicket?.addEventListener('click', () => this.emit('ticket-click'));
     this.btnAnnotation?.addEventListener('click', () => this.emit('annotation-click'));
+
+    // Status Disp.: the header only chooses; whoever feeds the cards applies the filter.
+    this.statusOpts.forEach((b) => {
+      b.addEventListener('click', () => {
+        const value = b.dataset.status as HeaderDeviceStatusValue;
+        if (!value || value === this.statusValue) return;
+        this.setDeviceStatusActive(value);
+        this.emit('device-status-change', value);
+      });
+    });
+    if (this.statusFilterEl) window.addEventListener('resize', this.onWindowResize);
+
+    this.taxonomyChipEl?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.emit('taxonomy-click');
+    });
 
     // Contract status click
     this.contractStatusEl?.addEventListener('click', (e) => {
@@ -416,9 +495,12 @@ export class HeaderShoppingView {
       water: 'Relatorio Consumo Geral de Agua por Loja',
     };
 
-    const isSupported = domain === 'energy' || domain === 'water';
+    // Alarm tab (v-5.2.0 RFC-0178): the date controls stay enabled — "Carregar" filters the alarms.
+    const isAlarmTab = !!domain && !!this.alarmTab && domain === this.alarmTab;
+    const isLoadable = !!domain && this.loadableDomains.includes(domain);
+    const isSupported = isLoadable || isAlarmTab;
 
-    // Update report button
+    // Update report button (the general report only exists for the domains it has a title for)
     if (this.btnReport && this.btnReportText) {
       if (domain && domainLabels[domain]) {
         this.btnReportText.textContent = domainLabels[domain];
@@ -427,7 +509,8 @@ export class HeaderShoppingView {
         this.btnReportText.textContent = 'Relatorio Consumo Geral';
         this.btnReport.title = 'Relatorio Consumo Geral';
       }
-      this.btnReport.disabled = !isSupported;
+      this.btnReport.disabled = !(isLoadable && !!domain && !!domainLabels[domain]);
+      this.btnReport.style.display = isAlarmTab ? 'none' : '';
     }
 
     // Update date range input
@@ -515,6 +598,112 @@ export class HeaderShoppingView {
     this.btnAlarm?.classList.toggle('alarm-filter-active', !!active);
   }
 
+  /** Toggle the annotation-filter-active highlight on the ✏️ button. */
+  setAnnotationFilterActive(active: boolean): void {
+    this.btnAnnotation?.classList.toggle('annotation-filter-active', !!active);
+  }
+
+  /** Whether a notif button is still waiting for its data (spinner; clicks do nothing). */
+  isNotifButtonLoading(kind: HeaderNotifButtonKind): boolean {
+    return !!this.notifButton(kind)?.classList.contains('is-loading');
+  }
+
+  private notifButton(kind: HeaderNotifButtonKind): HTMLButtonElement | null {
+    return kind === 'alarm' ? this.btnAlarm : kind === 'ticket' ? this.btnTicket : this.btnAnnotation;
+  }
+
+  private applyNotifVisibility(kind: HeaderNotifButtonKind): void {
+    const btn = this.notifButton(kind);
+    if (!btn) return;
+    const h = this.notifHidden[kind];
+    btn.style.display = h.gate || h.feature ? 'none' : '';
+  }
+
+  /** Gate visibility (e.g. tickets disabled for this customer / user). */
+  setNotifButtonVisible(kind: HeaderNotifButtonKind, visible: boolean): void {
+    this.notifHidden[kind].gate = !visible;
+    this.applyNotifVisibility(kind);
+  }
+
+  /** restrict_view visibility (RFC-0233): only ever hides; the gate above still applies. */
+  setNotifButtonRestricted(kind: HeaderNotifButtonKind, restricted: boolean): void {
+    this.notifHidden[kind].feature = !!restricted;
+    this.applyNotifVisibility(kind);
+  }
+
+  // ===========================================================================
+  // Loadable domains / alarm tab
+  // ===========================================================================
+
+  setLoadableDomains(codes: string[] | null | undefined, alarmTab?: string | null): void {
+    this.loadableDomains = Array.isArray(codes) ? codes.filter(Boolean).map(String) : [];
+    if (alarmTab !== undefined) this.alarmTab = alarmTab || null;
+  }
+
+  // ===========================================================================
+  // "Status Disp." slider (v-5.2.0 HEADER _initDeviceStatusFilter)
+  // ===========================================================================
+
+  private moveStatusThumb(): void {
+    const active = this.statusOpts.find((b) => b.dataset.status === this.statusValue);
+    if (!active || !this.statusThumbEl) return;
+    this.statusThumbEl.style.left = `${active.offsetLeft}px`;
+    this.statusThumbEl.style.width = `${active.offsetWidth}px`;
+  }
+
+  private setDeviceStatusActive(value: HeaderDeviceStatusValue): void {
+    this.statusValue = value;
+    this.statusOpts.forEach((b) => {
+      const on = b.dataset.status === value;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    this.moveStatusThumb();
+  }
+
+  getDeviceStatusValue(): HeaderDeviceStatusValue {
+    return this.statusValue;
+  }
+
+  /**
+   * Render options / counts. Returns the value the caller must announce when the current one
+   * stopped being valid (UNKNOWN selected and no unknown device left → back to `all`), else null.
+   */
+  setDeviceStatusOptions(state: HeaderDeviceStatusOptions | null | undefined): HeaderDeviceStatusValue | null {
+    if (!this.statusFilterEl || !state || !state.available) return null;
+    const counts = state.counts || {};
+    const scope = state.domainLabel ? ` · ${state.domainLabel}` : '';
+    this.statusOpts.forEach((b) => {
+      const s = b.dataset.status as HeaderDeviceStatusValue;
+      if (s === 'UNKNOWN') b.style.display = state.hasUnknown ? '' : 'none';
+      b.title = `${DEVICE_STATUS_LABELS[s]}: ${counts[s] ?? 0} dispositivo(s)${scope}`;
+      const badge = b.querySelector('.tbx-status-count');
+      if (badge) badge.textContent = Number(counts[s] ?? 0).toLocaleString('pt-BR');
+    });
+    this.statusFilterEl.style.display = '';
+    if (state.value === 'UNKNOWN' && !state.hasUnknown) {
+      this.setDeviceStatusActive('all');
+      return 'all';
+    }
+    this.setDeviceStatusActive(state.value || 'all');
+    return null;
+  }
+
+  // ===========================================================================
+  // Taxonomy indicator
+  // ===========================================================================
+
+  setTaxonomyIssues(issues: HeaderTaxonomyIssues | null | undefined): void {
+    if (!this.taxonomyChipEl) return;
+    const total = Number(issues?.total) || 0;
+    const show = !!issues?.visible && total > 0;
+    this.taxonomyChipEl.style.display = show ? '' : 'none';
+    if (this.taxonomyCountEl) this.taxonomyCountEl.textContent = total > 999 ? '999+' : String(total);
+    const label = `${total} dispositivo(s) fora da taxonomia — clique para ver a lista`;
+    this.taxonomyChipEl.title = label;
+    this.taxonomyChipEl.setAttribute('aria-label', label);
+  }
+
   /**
    * Programmatically click load button
    */
@@ -560,6 +749,7 @@ export class HeaderShoppingView {
    * Destroy the view
    */
   destroy(): void {
+    window.removeEventListener('resize', this.onWindowResize);
     this.eventHandlers.clear();
     this.root.remove();
   }

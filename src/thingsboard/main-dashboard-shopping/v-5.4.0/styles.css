@@ -8,7 +8,7 @@
   font-family: var(--myio-font);
 
   --myio-radius: 16px;
-  --sidebar-w: 260px;
+  --sidebar-w: 210px;
   --sidebar-w-compact: 72px;
 
   /* Light mode defaults (levemente roxo) */
@@ -54,7 +54,9 @@
 /* GRID PRINCIPAL */
 #myio-root.myio-grid {
   display: grid;
-  grid-template-columns: var(--sidebar-w) 1fr;
+  /* minmax(0, …): the content track never grows past the widget — a wide header (long report
+     label) must not push the columns and the info panel out of view. */
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   grid-template-rows: auto 1fr 46px;
   grid-template-areas:
     'sidebar header'
@@ -243,7 +245,7 @@
 
 /* Menu compacto */
 #myio-root.myio-grid.menu-compact {
-  grid-template-columns: var(--sidebar-w-compact) 1fr;
+  grid-template-columns: var(--sidebar-w-compact) minmax(0, 1fr);
 }
 
 #myio-root.myio-grid.menu-compact .myio-sidebar {
@@ -268,7 +270,7 @@
 /* Responsivo */
 @media (max-width: 1200px) {
   #myio-root {
-    --sidebar-w: 260px;
+    --sidebar-w: 210px;
   }
 }
 @media (max-width: 920px) {
@@ -323,10 +325,21 @@
    Content Layout - 4 columns (3 grids + info on right)
    ============================================================================ */
 
+/* The generated sections live in #domainContentRoot: it must take the content height, or the
+   sections' height:100% resolves to the tallest card list and the whole page scrolls instead of
+   each column. */
+#myio-root #domainContentRoot {
+  height: 100%;
+  min-height: 0;
+}
+
 /* 4-column grid layout for energy/water content */
 #myio-root .myio-content-4col {
   display: grid;
-  grid-template-columns: repeat(3, 1fr) 320px;
+  /* --myio-cols = layout columns of the domain (set by the controller). The info panel takes a
+     share of the width like the columns do (never under 320px), so it also grows when the menu
+     is collapsed. */
+  grid-template-columns: repeat(var(--myio-cols, 3), minmax(0, 1fr)) minmax(320px, 1fr);
   /* Definite single row (minmax(0,1fr)) → columns get a bounded height so each column's INNER
      card list scrolls (the grid component already has overflow-y:auto), instead of the whole grid. */
   grid-template-rows: minmax(0, 1fr);
@@ -339,6 +352,10 @@
   overflow: hidden;
 }
 
+#myio-root .myio-content-4col.myio-no-info {
+  grid-template-columns: repeat(var(--myio-cols, 3), minmax(0, 1fr));
+}
+
 /* Each grid column (TelemetryGrid) */
 #myio-root .myio-content-4col .myio-grid-column {
   min-height: 0;
@@ -349,6 +366,20 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+/* Stacked columns (domain descriptor `columnStacks`): one track, columns share its height */
+#myio-root .myio-content-4col .myio-grid-stack {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#myio-root .myio-content-4col .myio-grid-stack > .myio-grid-column {
+  flex: 1 1 0;
+  height: auto;
 }
 
 /* TelemetryInfo column - fixed width on right */
