@@ -5,6 +5,8 @@ export { openAddDeviceWizard, DEVICES_PROVISIONED_EVENT } from './AddDeviceWizar
 export type { OpenAddDeviceWizardParams, AddDeviceWizardInstance } from './AddDeviceWizard';
 
 export { pickCentral, shortCentralId, centralRoleLabel, NO_CENTRAL_MESSAGE } from './centralRouting';
+export { centralHostIdOf, ingestionGatewayIdOf, normalizeHardwareId, hasDistinctHardware } from './centralIdentity';
+export type { CentralIds } from './centralIdentity';
 export type { PickCentralResult } from './centralRouting';
 
 export {

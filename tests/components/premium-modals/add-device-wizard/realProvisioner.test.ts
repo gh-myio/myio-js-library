@@ -200,7 +200,7 @@ describe('dry run (plan)', () => {
     expect(plan.items.map((i) => i.name)).toEqual(SIBLINGS);
     expect(plan.items.map((i) => [i.slaveId, i.addrLow, i.addrHigh])).toEqual([[323, 70, 249], [324, 71, 249], [325, 72, 249]]);
     expect(plan.items.every((i) => i.identifier === 'L501' && i.deviceProfile === '3F_MEDIDOR' && i.asset.gcdrId && i.asset.ingestionId)).toBe(true);
-    expect(plan.centrals).toEqual([{ id: FAKE.central, name: 'Central SMG', online: true, mqtt: 'enable' }]);
+    expect(plan.centrals).toEqual([{ id: FAKE.central, name: 'Central SMG', online: true, mqtt: 'enable', hardwareId: null }]);
     expect(plan.assetsToCreate).toEqual([]);
     expect(plan).toMatchObject({ customerTB_ID: FAKE.tbCustomer, gcdrCustomerId: FAKE.gcdrCustomer, customerName: FAKE.customerName, namePrefix: 'SMG', namePrefixOrigin: 'gcdr' });
   });

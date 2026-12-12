@@ -424,10 +424,13 @@ export function buildOperation(plan: AddDeviceBatchPlan, batchId: string, accept
   frozen.forEach((p) => {
     op.items[p.itemKey] = emptyItemJournal();
     if (!op.centrals[p.centralId]) {
-      const mqtt = plan.centrals.find((c) => c.id === p.centralId)?.mqtt ?? 'unknown';
+      const central = plan.centrals.find((c) => c.id === p.centralId);
+      const mqtt = central?.mqtt ?? 'unknown';
       op.centrals[p.centralId] = {
         mqtt: { initial: mqtt, pausedByUs: false, restoreRequired: false },
         provision: { attempts: 0, state: 'absent' },
+        // uuid do hardware no aceite (só endereça a central física); ausente = o provisioner não informou
+        ...(central && central.hardwareId !== undefined ? { hardwareId: central.hardwareId } : {}),
       };
     }
   });

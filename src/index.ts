@@ -1660,6 +1660,9 @@ export {
   // Slice C: provisioner REAL — o transporte (URLs, tokens) é injetado pelo MAIN_VIEW
   createAddDeviceProvisioner,
   modbusAddressFor as addDeviceModbusAddressFor,
+  // ids da central: host físico (`hardwareId || id`) × referência (`id`, inclusive o gatewayId do Ingestion)
+  centralHostIdOf as addDeviceCentralHostIdOf,
+  ingestionGatewayIdOf as addDeviceIngestionGatewayIdOf,
 } from './components/premium-modals/add-device-wizard';
 export type {
   OpenAddDeviceWizardParams,

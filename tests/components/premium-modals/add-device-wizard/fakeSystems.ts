@@ -11,13 +11,22 @@ export const FAKE = {
   otherGcdrCustomer: 'fake-gcdr-customer-9999',
   central: 'c1c1c1c1-0000-4000-8000-000000000001',
   centralEntrada: 'c2c2c2c2-0000-4000-8000-000000000002',
+  /** uuid de HARDWARE fictício (central com o hardware trocado: `hardwareId ≠ id`) */
+  hardware: 'a9a9a9a9-0000-4000-8000-0000000000aa',
   customerName: 'Shopping Fictício',
 };
 
 type Sys = 'gcdr' | 'ingestion' | 'tb' | 'central';
 
 export interface FakeCentral {
+  /** id da ENTIDADE central no GCDR */
   id: string;
+  /** uuid do hardware (GCDR `hardwareId`); ausente/null = o hardware usa o `id`. A central só responde neste uuid. */
+  hardwareId?: string | null;
+  /** `isRegistered` do gateway no Ingestion (default true) */
+  gatewayRegistered?: boolean;
+  /** nome do gateway no Ingestion (default = nome da central); null = sem nome */
+  gatewayName?: string | null;
   name: string;
   metadata: Record<string, unknown>;
   online: boolean;
@@ -157,7 +166,7 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
       return wrap({
         tree: {
           customer: { id: FAKE.gcdrCustomer, name: FAKE.customerName, metadata: world.namePrefix ? { namePrefix: world.namePrefix, integrations: {} } : {} },
-          centrals: world.centrals.map((c) => ({ id: c.id, name: c.name, type: 'GATEWAY', metadata: c.metadata })),
+          centrals: world.centrals.map((c) => ({ id: c.id, name: c.name, type: 'GATEWAY', metadata: c.metadata, hardwareId: c.hardwareId ?? null })),
           assets: world.gcdr.assets.filter((a) => a.customerId === FAKE.gcdrCustomer).slice(0, world.treeCap),
           devices: world.gcdr.devices.filter((d) => d.customerId === FAKE.gcdrCustomer).slice(0, world.treeCap),
         },
@@ -198,9 +207,12 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
     const p = path.split('?')[0];
     const wrap = (data: unknown) => ok({ data });
     if (method === 'GET' && /^\/gateways\/[^/]+$/.test(p)) {
-      const c = central(decodeURIComponent(p.split('/')[2]));
+      const gid = decodeURIComponent(p.split('/')[2]);
+      // gateway "perdido": auto-criado sob o uuid do HARDWARE (nome nulo, não registrado, 0 devices)
+      if (world.centrals.some((x) => x.hardwareId && x.hardwareId === gid)) return wrap({ id: gid, name: null, isRegistered: false, hardwareUuid: gid });
+      const c = central(gid);
       if (!c || c.noGateway) throw new HttpError(404, 'gateway not found');
-      return wrap({ id: c.id });
+      return wrap({ id: c.id, name: c.gatewayName === undefined ? c.name : c.gatewayName, isRegistered: c.gatewayRegistered !== false, hardwareUuid: c.hardwareId || c.id });
     }
     if (method === 'GET' && p === '/assets') {
       return wrap(world.ingestion.assets.filter((a) => a.customerId === q(path).get('customerId') && has(a.label, q(path).get('search'))));
@@ -316,7 +328,8 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
   }
 
   function centralRoute(cid: string, method: string, path: string, body: any, partial: boolean): WizardHttpResponse {
-    const c = central(cid);
+    // `cid` é o uuid do HOST: a máquina só é encontrada pelo uuid do hardware (ou pelo id, quando não há hardwareId)
+    const c = world.centrals.find((x) => (x.hardwareId || x.id) === cid);
     if (!c || !c.online) return { status: null, networkError: true, error: 'falha de rede' };
     if (method === 'GET' && path === '/api/state') return ok(c.malformed ? { status: 'booting' } : { slaves: c.slaves.map((s) => ({ ...s })) });
     if (method === 'GET' && path === '/api/mqttSyncStatus') return ok(c.mqtt === 'garbage' ? 'starting' : c.mqtt);

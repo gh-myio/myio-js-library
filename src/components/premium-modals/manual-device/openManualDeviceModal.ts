@@ -73,7 +73,8 @@ export interface ManualProvisionInput {
 
 export interface ManualProvisionOptions {
   /** Centrais do customer; com mais de uma, o formulário pede a escolha */
-  centrals: Array<{ id: string; name: string; deviceCount?: number }>;
+  /** `hardwareId`: uuid do hardware físico (GCDR), quando difere do `id`; o modal não usa — é do provisioner. */
+  centrals: Array<{ id: string; name: string; deviceCount?: number; hardwareId?: string | null }>;
 }
 
 export interface ManualDeviceProvisioner {

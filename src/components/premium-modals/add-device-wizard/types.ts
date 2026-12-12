@@ -20,6 +20,11 @@ export interface WizardCentral {
   deviceCount: number;
   role: CentralRole | null;
   /**
+   * UUID do hardware físico (GCDR `centrals.hardware_id`); null/ausente = o hardware usa o próprio `id`.
+   * Só serve para falar COM a central (`centralHostIdOf`); toda referência (GCDR, Ingestion, plano) usa `id`.
+   */
+  hardwareId?: string | null;
+  /**
    * Extensão aditiva: maior slaveId conhecido (GCDR + `/api/state`); só alimenta o slaveId e o endereço
    * PRELIMINARES da Revisão. Ausente = a central não respondeu ao carregar o contexto.
    */
@@ -123,7 +128,7 @@ export interface AddDeviceBatchPlan {
   items: PlannedItem[];
   /** Assets a criar e em quais sistemas faltam */
   assetsToCreate: Array<{ name: string; systems: Array<'tb' | 'gcdr' | 'ingestion'> }>;
-  centrals: Array<{ id: string; name: string; online: boolean; mqtt: MqttStatus }>;
+  centrals: Array<{ id: string; name: string; online: boolean; mqtt: MqttStatus; /** uuid do hardware, quando difere do `id` */ hardwareId?: string | null }>;
   /** Origem do prefixo usado ('typed' aparece na Revisão como "digitado") */
   namePrefix: string | null;
   namePrefixOrigin: NamePrefixOrigin | null;
@@ -173,6 +178,11 @@ export interface CentralJournal {
     overrideConfirmedBy?: string;
   };
   provision: { attempts: number; state: ResourceState };
+  /**
+   * UUID do hardware no aceite do plano (`null` = o hardware usa o `id`; ausente = registro antigo,
+   * resolvido pela árvore do GCDR). Só endereça a central física; nunca é referência.
+   */
+  hardwareId?: string | null;
 }
 
 export interface OperationRecord {

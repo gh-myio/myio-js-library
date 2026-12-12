@@ -25,6 +25,7 @@ import {
   type LookupResult,
   type TransportOutcome,
 } from './classify';
+import { centralHostIdOf, ingestionGatewayIdOf, normalizeHardwareId } from './centralIdentity';
 import { allocateSlaveIds, capacityBlocker, modbusAddressFor, skippedSlaveWarning, validateAddresses, type CentralSlave } from './modbus';
 import {
   assetNameFor,
@@ -97,8 +98,11 @@ export interface WizardHttpSystems {
   ingestion: WizardHttp;
   /** Caminho absoluto do ThingsBoard (ex.: `/api/device`) */
   tb: WizardHttp;
-  /** Caminho na central (ex.: `/api/state`) */
-  central: (centralId: string, method: string, path: string, body?: unknown) => Promise<WizardHttpResponse>;
+  /**
+   * Caminho na central (ex.: `/api/state`). O primeiro argumento é o uuid do HOST da central física
+   * (`centralHostIdOf`: `hardwareId`, ou o `id` quando não há) — nunca use o `id` da entidade para montar a URL.
+   */
+  central: (centralHostId: string, method: string, path: string, body?: unknown) => Promise<WizardHttpResponse>;
 }
 
 /** Identidade do dashboard ATIVO — relida em todo `plan`, `apply`, `lookup` (revalidação do customer). */
@@ -224,11 +228,34 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
     };
   };
 
+  /**
+   * id da ENTIDADE central → uuid do HOST físico (`hardwareId || id`). Preenchido pela árvore do GCDR
+   * (toda leitura da árvore atualiza) e, na falta dela, pelo que a operação registrou no aceite.
+   * Central sem host conhecido NÃO é chamada: nunca se adivinha o endereço pelo `id`.
+   */
+  const centralHosts = new Map<string, string>();
+  const rememberCentrals = (tree: any) => {
+    (Array.isArray(tree?.centrals) ? tree.centrals : []).forEach((c: any) => {
+      if (UUID_RE.test(String(c?.id || ''))) centralHosts.set(String(c.id), centralHostIdOf({ id: String(c.id), hardwareId: c.hardwareId }));
+    });
+  };
+  /** Semeia o mapa com o hardware registrado na operação (só para centrais que a árvore ainda não informou). */
+  const seedCentralHosts = (op: OperationRecord) => {
+    Object.entries(op.centrals || {}).forEach(([id, cj]) => {
+      if (!centralHosts.has(id) && cj.hardwareId !== undefined) centralHosts.set(id, centralHostIdOf({ id, hardwareId: cj.hardwareId }));
+    });
+  };
+
   /** Uma requisição classificada pelo transporte. `anyBody` = 2xx vale mesmo com corpo vazio/não-JSON. */
   async function call(system: System, method: string, path: string, body?: unknown, o: { centralId?: string; anyBody?: boolean } = {}): Promise<Call> {
     let r: WizardHttpResponse;
     try {
-      r = system === 'central' ? await http.central(o.centralId || '', method, path, body) : await http[system](method, path, body);
+      if (system === 'central') {
+        const hostId = centralHosts.get(o.centralId || '');
+        r = hostId ? await http.central(hostId, method, path, body) : { status: null, networkError: true, error: 'endereço (hardware) da central desconhecido — o GCDR não foi lido' };
+      } else {
+        r = await http[system](method, path, body);
+      }
     } catch (err) {
       r = { status: null, networkError: true, error: String((err as Error)?.message || err).slice(0, 200) };
     }
@@ -255,6 +282,7 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
     const r = await call('gcdr', 'GET', `/customers/${enc(gcdrCustomerId)}/tree?deep=1`);
     if (r.outcome !== 'success' || !isObj(r.body)) return { ok: false, error: r.error || 'GCDR: resposta inesperada' };
     const tree = isObj(r.body.tree) ? r.body.tree : r.body;
+    rememberCentrals(tree);
     return { ok: true, tree };
   }
 
@@ -373,7 +401,7 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
       found: true,
       id: String(d.id),
       customerMatches: d.customerId === h.ingestionCustomerId,
-      identityMatches: d.gatewayId === p.centralId && Number(d.slaveId) === p.slaveId && d.name === p.name,
+      identityMatches: d.gatewayId === ingestionGatewayIdOf({ id: p.centralId }) && Number(d.slaveId) === p.slaveId && d.name === p.name,
     };
   }
 
@@ -417,6 +445,7 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
           id: String(c.id),
           name: centralLabel(c),
           role: centralRoleOf(c.metadata),
+          hardwareId: normalizeHardwareId(c.hardwareId),
           deviceCount: gDevices.filter((d) => d?.centralId === c.id).length,
           ...(state.ok && state.slaves ? { maxSlaveId: Math.max(0, ...gcdrIds, ...state.slaves.map((s) => s.id)) } : {}),
         };
@@ -572,7 +601,7 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
       centralName[id] = centralLabel(c);
       const state = await readCentralState(id);
       const mqtt: MqttStatus = state.ok ? await readMqtt(id) : 'unknown';
-      centralsInfo.push({ id, name: centralName[id], online: state.ok, mqtt });
+      centralsInfo.push({ id, name: centralName[id], online: state.ok, mqtt, hardwareId: normalizeHardwareId(c.hardwareId) });
       if (!state.ok || !state.slaves) {
         infra(`Central ${centralName[id]} offline ou com resposta inválida.`);
         continue;
@@ -627,21 +656,31 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
       )
     );
 
-    // 6. Ingestion: customer, gateway (= uuid da central) e pares livres
+    // 6. Ingestion: customer, gateway (= `id` da ENTIDADE central, nunca o uuid do hardware) e pares livres
     if (!h.ingestionCustomerId) {
       infra('Customer sem ingestionId no ThingsBoard.');
     } else {
       let gatewaysOk = true;
       for (const id of centralIds) {
         if (!slavesByCentral[id]) continue;
-        const gw = await call('ingestion', 'GET', `/gateways/${enc(id)}`);
-        if (gw.outcome === 'success' && gw.body?.id) continue;
+        // só pelo `id` da entidade: sob o uuid do hardware pode existir um gateway "perdido" (auto-criado)
+        const gw = await call('ingestion', 'GET', `/gateways/${enc(ingestionGatewayIdOf({ id }))}`);
+        if (gw.outcome === 'success' && gw.body?.id) {
+          const unnamed = 'name' in gw.body && !String(gw.body.name ?? '').trim();
+          if (gw.body.isRegistered === false) {
+            gatewaysOk = false;
+            infra(`Central ${centralName[id]}: o gateway no Ingestion não está registrado (isRegistered = false${unnamed ? ', sem nome' : ''}). Regularize o gateway antes de cadastrar.`);
+            break;
+          }
+          if (unnamed) warnings.push({ message: `Central ${centralName[id]}: o gateway no Ingestion está sem nome — confira se é o gateway correto desta central.` });
+          continue;
+        }
         gatewaysOk = false;
         infra(notFound(gw) ? `Central ${centralName[id]} não existe como gateway no Ingestion.` : `Ingestion indisponível: não foi possível conferir o gateway (${gw.error}).`);
         break;
       }
       if (gatewaysOk) {
-        const pairs = items.filter((it) => slaveOf.has(it.itemKey)).map((it) => ({ gatewayId: it.centralId, slaveId: slaveOf.get(it.itemKey) as number }));
+        const pairs = items.filter((it) => slaveOf.has(it.itemKey)).map((it) => ({ gatewayId: ingestionGatewayIdOf({ id: it.centralId }), slaveId: slaveOf.get(it.itemKey) as number }));
         const lk = await ingestionPairs(pairs);
         if (!lk.ok) infra('Ingestion indisponível: não foi possível conferir os pares central/slave.');
         else if (lk.hits.length) infra(`Ingestion: o par central/slave ${lk.hits[0].slaveId} já está em uso pelo device ${lk.hits[0].deviceId}.`);
@@ -947,6 +986,11 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
 
       const states: Record<string, CentralSlave[]> = {};
       const mqttNow: Record<string, MqttStatus> = {};
+      seedCentralHosts(op);
+      if (!(working.length || pendingAssetWork) && Object.entries(op.centrals).some(([id, cj]) => cj.mqtt.restoreRequired && !centralHosts.has(id))) {
+        // só falta retomar o MQTT de uma central cujo endereço este registro (antigo) não guardou: lê o GCDR
+        await loadTree(h.gcdrCustomerId);
+      }
       if (working.length || pendingAssetWork) {
         if (!h.ingestionCustomerId) return block('Customer sem ingestionId no ThingsBoard. Nenhuma nova gravação foi feita.');
         const loaded = await loadTree(h.gcdrCustomerId);
@@ -957,6 +1001,16 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
           const c = centralsOfCustomer.find((x) => x.id === id);
           if (c) centralName[id] = centralLabel(c);
           else if (working.includes(id)) return block(`A central ${id} não pertence mais a este cliente no GCDR. Nenhuma nova gravação foi feita.`, id);
+          if (!c) continue;
+          // hardware da central: o plano foi validado contra uma máquina; se ela foi trocada depois, parar
+          const hw = normalizeHardwareId(c.hardwareId);
+          const recorded = op.centrals[id].hardwareId;
+          if (recorded !== undefined && centralHostIdOf({ id, hardwareId: recorded }) !== centralHostIdOf({ id, hardwareId: hw })) {
+            // a retomada do MQTT (se houver) vai para o hardware em que a pausa foi feita
+            centralHosts.set(id, centralHostIdOf({ id, hardwareId: recorded }));
+            return block(`O hardware da central ${centralName[id]} mudou no GCDR depois do aceite do plano. Nenhuma nova gravação foi feita — confira a central e refaça o cadastro.`, id);
+          }
+          op.centrals[id].hardwareId = hw;
         }
         // posse de cada asset EXISTENTE do plano (TB: customer; GCDR: customerId)
         const checked = new Set<string>();
@@ -996,7 +1050,7 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
 
         // pares (gateway, slaveId) no Ingestion: só o Ingestion impõe a unicidade na escrita (Q-13)
         const open = itemsOf(id).filter((p) => !isClosed(p) && !isPresent(op.items[p.itemKey].central));
-        const lk = await ingestionPairs(open.filter((p) => !isPresent(op.items[p.itemKey].ingestion)).map((p) => ({ gatewayId: id, slaveId: p.slaveId })));
+        const lk = await ingestionPairs(open.filter((p) => !isPresent(op.items[p.itemKey].ingestion)).map((p) => ({ gatewayId: ingestionGatewayIdOf({ id }), slaveId: p.slaveId })));
         if (!lk.ok) return block(`Ingestion indisponível: não foi possível conferir os pares da central ${nameOfCentral(id)}. Nenhuma nova gravação foi feita.`, id);
 
         // slaveIds / endereços congelados ainda livres?
@@ -1234,7 +1288,7 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
             post(
               'ingestion',
               '/devices',
-              { id: p.ingestionId, name: p.name, deviceType: 'energy', customerId: h.ingestionCustomerId, assetId: ids.ingestionId, gatewayId: p.centralId, slaveId: p.slaveId, multipliers: {} },
+              { id: p.ingestionId, name: p.name, deviceType: 'energy', customerId: h.ingestionCustomerId, assetId: ids.ingestionId, gatewayId: ingestionGatewayIdOf({ id: p.centralId }), slaveId: p.slaveId, multipliers: {} },
               (b) => b?.id || p.ingestionId,
               /duplicate key|devices_gateway_id_slave_id_key|devices_pkey|already exists/i
             ),
@@ -1512,6 +1566,8 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
     apply1(j.gcdr, await lookupGcdrDevice(p, h, gcdrAssetId));
     apply1(j.ingestion, await lookupIngestionDevice(p, h));
     apply1(j.tb, await lookupTbDevice(p, h));
+    seedCentralHosts(op);
+    if (!centralHosts.has(p.centralId)) await loadTree(h.gcdrCustomerId);
     const state = await readCentralState(p.centralId);
     apply1(j.central, state.ok && state.slaves ? slaveLookup(state.slaves, p) : { ok: false });
     j.status = deriveItemStatus(j);

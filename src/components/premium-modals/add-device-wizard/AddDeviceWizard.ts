@@ -10,6 +10,7 @@
 
 import { openStandardModal, type StandardModalInstance } from '../standard-modal';
 import { activitiesForSegment, DEFAULT_STORE_SEGMENTS, loadStoreSegmentCatalog, type StoreSegment, type StoreSegmentCatalogSource } from '../settings/commercialCatalog';
+import { hasDistinctHardware } from './centralIdentity';
 import { centralRoleLabel, shortCentralId } from './centralRouting';
 import { isOperationComplete, itemHasEffects, operationBadge, replannableItemKeys } from './classify';
 import {
@@ -667,6 +668,16 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
         <strong>Centrais:</strong> ${plan.centrals.map((c) => `${esc(c.name)} — MQTT Sync ${c.mqtt === 'enable' ? 'ativo (será pausado durante a gravação)' : c.mqtt === 'disable' ? 'PAUSADO' : 'desconhecido'}`).join('; ')}<br/>
         ${plan.namePrefix ? `<strong>Prefixo:</strong> <code>${esc(plan.namePrefix)}</code> (${plan.namePrefixOrigin === 'typed' ? 'digitado' : 'GCDR'})` : ''}
       </div>
+      <details><summary>Ver mais detalhes</summary>
+        <div class="myio-adw__kv" data-plan-details>${plan.centrals
+          .map(
+            (c) =>
+              `central <strong>${esc(c.name)}</strong> · id <code>${esc(c.id)}</code>${
+                hasDistinctHardware(c) ? ` · hardware <code data-hardware-id>${esc(c.hardwareId)}</code> <small>(a central é acessada por este uuid; GCDR e Ingestion usam o id)</small>` : ''
+              }`
+          )
+          .join('<br/>')}</div>
+      </details>
       <p class="myio-adw__hint">Regra do piloto: um lote por central por vez, e nenhuma execução do Pre-Setup nesta central durante o cadastro.</p>`;
   }
 
