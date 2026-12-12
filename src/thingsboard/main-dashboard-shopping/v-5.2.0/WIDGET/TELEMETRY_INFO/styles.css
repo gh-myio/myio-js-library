@@ -977,6 +977,85 @@ body.modal-open-telemetry-info {
   font-size: 9px !important;
 }
 
+/* Seletor pizza / barras: discreto, à direita do título do card do gráfico */
+.chart-card .card-header {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chart-card .card-header .card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.chart-type-toggle {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(62, 26, 125, 0.06);
+  border: 1px solid rgba(62, 26, 125, 0.1);
+}
+.chart-type-toggle .ctt-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  height: calc(100% - 4px);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(62, 26, 125, 0.18);
+  transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+.chart-type-toggle[data-active='bar'] .ctt-thumb {
+  transform: translateX(100%);
+}
+.chart-type-toggle .ctt-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  color: #9a8fb3;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+.chart-type-toggle .ctt-btn:hover {
+  color: #5b3ea6;
+}
+.chart-type-toggle .ctt-btn.is-active {
+  color: #3e1a7d;
+}
+.chart-type-toggle .ctt-btn:focus-visible {
+  outline: 2px solid rgba(62, 26, 125, 0.45);
+  outline-offset: 1px;
+}
+
+/* Zoom no hover dos cards (a origem vem do JS, conforme a coluna do card) */
+.info-card:not(.chart-card) {
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+  will-change: transform;
+}
+.info-card:not(.chart-card):hover:not(.info-card--dragging),
+.info-card[data-group]:not(.chart-card):hover:not(.info-card--inactive):not(.info-card--dragging) {
+  transform: scale(1.45) !important;
+  z-index: 30;
+  box-shadow: 0 10px 28px rgba(62, 26, 125, 0.22) !important;
+}
+
 /* Chart legend - main widget: 2 colunas, só nome + percentual (consumo no hover) */
 #chartLegend.chart-legend {
   display: grid !important;

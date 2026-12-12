@@ -577,6 +577,79 @@ const STATE = {
 // Chart instance
 let pieChartInstance = null;
 
+// Tipo do gráfico de distribuição: 'pie' (padrão) ou 'bar'. Escolha do usuário, guardada no navegador.
+const CHART_TYPE_STORAGE_KEY = 'myio:telemetry-info:chartType';
+let _chartType = (() => {
+  try {
+    return window.localStorage.getItem(CHART_TYPE_STORAGE_KEY) === 'bar' ? 'bar' : 'pie';
+  } catch (_e) {
+    return 'pie';
+  }
+})();
+
+// Valor da fatia/barra no tooltip: número na pizza, { x, y } nas barras horizontais.
+function _parsedValue(context) {
+  const p = context?.parsed;
+  if (p && typeof p === 'object') return Number(p.x) || 0;
+  return Number(p) || 0;
+}
+
+// Converte a config da pizza em barras horizontais quando o usuário escolheu 'bar'.
+// A legenda e o tooltip são os mesmos; só o desenho muda.
+function _applyChartType(cfg) {
+  if (_chartType !== 'bar') return cfg;
+  cfg.type = 'bar';
+  const ds = cfg.data.datasets[0];
+  ds.borderWidth = 0;
+  ds.hoverBorderWidth = 0;
+  ds.borderRadius = 6;
+  ds.maxBarThickness = 22;
+  const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+  cfg.options = cfg.options || {};
+  cfg.options.indexAxis = 'y';
+  cfg.options.maintainAspectRatio = false;
+  cfg.options.animation = { duration: 500, easing: 'easeOutQuart' };
+  cfg.options.scales = {
+    x: {
+      beginAtZero: true,
+      grid: { color: 'rgba(0, 0, 0, 0.06)' },
+      border: { display: false },
+      ticks: { maxTicksLimit: 4, font: { size: 9 }, callback: (v) => compact.format(v) },
+    },
+    y: {
+      grid: { display: false },
+      border: { display: false },
+      ticks: { font: { size: 10 } },
+    },
+  };
+  return cfg;
+}
+
+function _syncChartTypeToggle() {
+  $$('#chartTypeToggle')
+    .attr('data-active', _chartType)
+    .find('[data-chart-type]')
+    .each(function () {
+      const on = this.getAttribute('data-chart-type') === _chartType;
+      this.classList.toggle('is-active', on);
+      this.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+}
+
+function _setChartType(type) {
+  const next = type === 'bar' ? 'bar' : 'pie';
+  if (next === _chartType) return;
+  _chartType = next;
+  try {
+    window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, next);
+  } catch (_e) {
+    /* sem storage: vale só nesta sessão */
+  }
+  _syncChartTypeToggle();
+  if (getWidgetDomain() === 'water') renderWaterPieChart();
+  else renderPieChart();
+}
+
 // RFC-0002: STATE for water domain (5 contexts with banheiros extracted from areaComum)
 const STATE_WATER = {
   domain: 'water',
@@ -1442,7 +1515,8 @@ function renderPieChart() {
   };
 
   // ========== CHART CONFIG ==========
-  pieChartInstance = new Chart(ctx, {
+  _syncChartTypeToggle();
+  pieChartInstance = new Chart(ctx, _applyChartType({
     type: 'pie',
     data: data,
     options: {
@@ -1463,7 +1537,7 @@ function renderPieChart() {
           callbacks: {
             label: function (context) {
               const label = context.label || '';
-              const value = context.parsed || 0;
+              const value = _parsedValue(context);
               const total = context.dataset.data.reduce((a, b) => a + b, 0);
               const perc = total > 0 ? ((value / total) * 100).toFixed(2).replace('.', ',') : 0;
               // ED-1389: modo R$ → R$/"-" (o % segue a participação física)
@@ -1479,7 +1553,7 @@ function renderPieChart() {
         easing: 'easeOutQuart',
       },
     },
-  });
+  }));
 
   // Render custom legend
   renderChartLegend();
@@ -1697,7 +1771,7 @@ function renderModalChart() {
           callbacks: {
             label: function (context) {
               const label = context.label || '';
-              const value = context.parsed || 0;
+              const value = _parsedValue(context);
               const total = context.dataset.data.reduce((a, b) => a + b, 0);
               const perc = total > 0 ? ((value / total) * 100).toFixed(2).replace('.', ',') : 0;
               // ED-1389: modo R$ → R$/"-" (o % segue a participação física)
@@ -2767,7 +2841,8 @@ function renderWaterPieChart() {
       }
     }
 
-    pieChartInstance = new Chart(chartCanvas.getContext('2d'), {
+    _syncChartTypeToggle();
+    pieChartInstance = new Chart(chartCanvas.getContext('2d'), _applyChartType({
       type: 'pie',
       data: {
         labels: validData.map((item) => item.label),
@@ -2790,7 +2865,7 @@ function renderWaterPieChart() {
               label: function (context) {
                 const label = context.label || '';
                 // ED-1389: modo R$ → R$/"-" (o % segue a participação física)
-                const value = _sliceDisplay(validData[context.dataIndex].key, context.parsed, (v) =>
+                const value = _sliceDisplay(validData[context.dataIndex].key, _parsedValue(context), (v) =>
                   formatValue(v, 'water')
                 ).text;
                 const perc = validData[context.dataIndex].perc.toFixed(2).replace('.', ',');
@@ -2800,7 +2875,7 @@ function renderWaterPieChart() {
           },
         },
       },
-    });
+    }));
   }
 
   // Render legend
@@ -5418,6 +5493,28 @@ self.onInit = async function () {
     setTimeout(bindExpandButton, 500);
     setTimeout(bindExpandButton, 1000);
   }
+
+  // Seletor pizza / barras no cabeçalho do card do gráfico
+  $container.on('click', '#chartTypeToggle [data-chart-type]', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    _setChartType(this.getAttribute('data-chart-type'));
+  });
+  _syncChartTypeToggle();
+
+  // Zoom no hover dos cards: a origem do zoom segue a posição do card para não sair do widget
+  $container.on('mouseenter', '.info-card:not(.chart-card)', function () {
+    try {
+      const grid = this.parentElement.getBoundingClientRect();
+      const r = this.getBoundingClientRect();
+      const full = r.width > grid.width * 0.75;
+      const ox = full ? 'center' : r.left + r.width / 2 < grid.left + grid.width / 2 ? 'left' : 'right';
+      const oy = r.top - grid.top < 8 ? 'top' : 'center';
+      this.style.transformOrigin = `${ox} ${oy}`;
+    } catch (_e) {
+      /* sem medida: usa a origem padrão do CSS */
+    }
+  });
 
   // Expand button - use delegation on container (PRIMARY)
   $container.on('click', '#btnExpandModal, .btn-expand', function (e) {
