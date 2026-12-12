@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Showcase — Wizard "Novo medidor" (RFC-0244, Slice B)</title>
+  <title>Showcase — Wizard "Novo medidor" (RFC-0244, Slices B–D)</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
   <style>
     body { font-family: 'Nunito', system-ui, sans-serif; margin: 0; padding: 24px; background: #f5f3ff; color: #1f2937; }
@@ -27,12 +27,15 @@
   </style>
 </head>
 <body>
-  <h1>⚡ Wizard "Novo medidor" — coluna Lojas (RFC-0244, Slice B)</h1>
+  <h1>⚡ Wizard "Novo medidor" — coluna Lojas (RFC-0244, Slices B–D: cadastro e "Desfazer lote")</h1>
   <div class="banner">
     <strong>Tudo aqui é simulado.</strong> GCDR, Ingestion, ThingsBoard e a central são stores em memória desta página
     (<code>createSimulatedAddDeviceProvisioner</code>). Nenhuma requisição sai do navegador; nomes, ids e prefixos são fictícios.
     Rascunhos e operações ficam no <code>localStorage</code> real (usuário <code>showcase-user</code>) e o "mundo" simulado é
     guardado junto, para que recarregar a página equivalha a fechar a aba no meio de uma gravação.
+    <br/><strong>Desfazer lote (Slice D):</strong> grave um lote, reabra o wizard (ou use a tela de resultado) e clique em
+    <em>Desfazer lote…</em>. O wizard mostra o plano de desfazer (dry run) e só remove depois de <code>DESFAZER</code> ser digitado.
+    Aqui a remoção acontece só no mundo simulado desta página.
   </div>
 
   <fieldset>
@@ -63,13 +66,18 @@
   </fieldset>
 
   <fieldset>
-    <legend>Injeção de falha (lida ao aceitar o plano / retomar; consumida uma vez)</legend>
+    <legend>Injeção de falha (lida ao aceitar o plano / retomar / desfazer; consumida uma vez)</legend>
     <label>Chamada
       <select id="failOp">
         <option value="">— nenhuma —</option>
         <option>gcdr.createDevice</option><option>ingestion.createDevice</option><option>tb.createDevice</option>
         <option>tb.deviceAttrs</option><option>central.provision</option><option>central.setMqtt</option>
         <option>gcdr.lookupDevice</option><option>tb.createAsset</option><option>gcdr.createAsset</option>
+        <optgroup label="Desfazer lote">
+          <option>central.removeSlaves</option><option>tb.deleteDevice</option><option>ingestion.deleteDevice</option>
+          <option>gcdr.deleteDevice</option><option>tb.getDevice</option><option>gcdr.getDevice</option>
+          <option>gcdr.deleteAsset</option><option>tb.deleteAsset</option>
+        </optgroup>
       </select>
     </label>
     <label>Modo
@@ -86,6 +94,15 @@
     <label>Pular as primeiras <input type="text" id="failSkip" value="0" style="width:36px" /></label>
   </fieldset>
 
+  <fieldset>
+    <legend>Desfazer lote — mudar o mundo DEPOIS da gravação (para ver as recusas)</legend>
+    <label>Device <input type="text" id="undoTarget" placeholder="ex.: 3F SMG_L501_2" style="width:170px" /></label>
+    <button id="btnTelemetry" class="ghost">Simular telemetria recebida</button>
+    <button id="btnReassign" class="ghost">Reatribuir o slave na central</button>
+    <button id="btnUnmark" class="ghost">Apagar o marcador do lote no GCDR</button>
+    <label><input type="checkbox" id="optIgnoreRemove" /> central ignora <code>remove</code> (versão antiga)</label>
+  </fieldset>
+
   <button id="btnOpen">+ Lojas (energia) — abrir o wizard</button>
   <button id="btnLegacy" class="ghost">+ Entrada — fluxo anterior com o aviso</button>
 
@@ -99,7 +116,7 @@
     <div>
       <h3>Chamadas simuladas (✍️ = mutação)</h3>
       <pre id="log">—</pre>
-      <h3>Evento <code>myio:devices-provisioned</code></h3>
+      <h3>Eventos <code>myio:devices-provisioned</code> / <code>myio:devices-unprovisioned</code></h3>
       <pre id="events">—</pre>
     </div>
   </div>
@@ -180,6 +197,7 @@
       const c = world.centrals[LOJAS];
       if (!c) return;
       c.online = !$('optOffline').checked;
+      c.ignoresRemove = $('optIgnoreRemove').checked;
       if ($('optMqtt').value !== 'keep') c.mqtt = $('optMqtt').value;
     }
 
@@ -209,7 +227,11 @@
           throw err;
         } finally { $('optMqtt').value = world.centrals[LOJAS]?.mqtt || 'enable'; saveWorld(); render(); }
       };
-      return { context: wrap(sim.context), plan: wrap(sim.plan), apply: wrap(sim.apply, true), lookup: wrap(sim.lookup) };
+      return {
+        context: wrap(sim.context), plan: wrap(sim.plan), apply: wrap(sim.apply, true), lookup: wrap(sim.lookup),
+        // Slice D — "Desfazer lote": o mesmo provisioner simulado (as remoções acontecem só no mundo desta página)
+        planUndo: wrap(sim.planUndo), undo: wrap(sim.undo, true),
+      };
     }
 
     function render() {
@@ -217,11 +239,14 @@
       [world.gcdr.devices, world.ingestion.devices, world.tb.devices].forEach((list) => list.forEach((d) => names.add(d.name)));
       const rows = [...names].sort().map((n) => {
         const g = world.gcdr.devices.filter((d) => d.name === n);
-        const i = world.ingestion.devices.filter((d) => d.name === n);
+        const iAll = world.ingestion.devices.filter((d) => d.name === n);
+        const i = iAll.filter((d) => !d.isDeleted);
         const t = world.tb.devices.filter((d) => d.name === n);
         const mark = (list) => (list.length === 1 ? '✅' : list.length === 0 ? '—' : `⚠️ ×${list.length}`);
-        const slave = g[0]?.slaveId ?? i[0]?.slaveId ?? '';
-        return `<tr><td><code>${n}</code></td><td>${mark(g)}</td><td>${mark(i)}</td><td>${mark(t)}${t[0] && t[0].assetId ? '' : t.length ? ' <small>(sem asset)</small>' : ''}</td><td>${slave}</td></tr>`;
+        const slave = g[0]?.slaveId ?? iAll[0]?.slaveId ?? '';
+        // remoção LÓGICA no Ingestion: o registro some das leituras, mas o par central/slave continua reservado
+        const soft = iAll.length > i.length ? ' <small title="removido logicamente: o par central/slave continua reservado">🗑️ lógico</small>' : '';
+        return `<tr><td><code>${n}</code></td><td>${mark(g)}</td><td>${mark(i)}${soft}</td><td>${mark(t)}${t[0] && t[0].telemetryKeys?.length ? ' <small>📈 telemetria</small>' : ''}${t[0] && t[0].assetId ? '' : t.length ? ' <small>(sem asset)</small>' : ''}</td><td>${slave}</td></tr>`;
       });
       $('worldTable').innerHTML = `<table><thead><tr><th>Device</th><th>GCDR</th><th>Ingestion</th><th>ThingsBoard</th><th>slaveId</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="5">—</td></tr>'}</tbody></table>`;
       $('centralTable').innerHTML = Object.values(world.centrals).map((c) =>
@@ -231,7 +256,27 @@
       $('log').textContent = world.log.slice(-80).map((l) => `${l.mutation ? '✍️' : '  '} ${l.op}${l.host ? '  host=' + l.host.slice(0, 8) + '…' : l.key ? '  ' + l.key : ''}`).join('\n') || '—';
     }
 
-    window.addEventListener('myio:devices-provisioned', (e) => { $('events').textContent = JSON.stringify(e.detail, null, 2); });
+    window.addEventListener('myio:devices-provisioned', (e) => { $('events').textContent = 'provisioned\n' + JSON.stringify(e.detail, null, 2); });
+    window.addEventListener('myio:devices-unprovisioned', (e) => { $('events').textContent = 'unprovisioned\n' + JSON.stringify(e.detail, null, 2); });
+
+    // Desfazer lote: mudanças feitas "por fora" depois da gravação — o plano de desfazer deve recusar o item
+    const undoTarget = () => $('undoTarget').value.trim();
+    const changed = (ok, what) => { saveWorld(); render(); alert(ok ? what : 'Device não encontrado no mundo simulado: ' + (undoTarget() || '(vazio)')); };
+    $('btnTelemetry').onclick = () => {
+      const d = world.tb.devices.find((x) => x.name === undoTarget());
+      if (d) d.telemetryKeys = ['consumption'];
+      changed(!!d, 'Telemetria simulada: o desfazer deve deixar este device como está.');
+    };
+    $('btnReassign').onclick = () => {
+      const s = Object.values(world.centrals).flatMap((c) => c.slaves).find((x) => x.name === undoTarget());
+      if (s) s.name = '3F REATRIBUIDO_POR_FORA';
+      changed(!!s, 'Slave reatribuído na central: o desfazer não deve tocar nele nem nos registros do device.');
+    };
+    $('btnUnmark').onclick = () => {
+      const d = world.gcdr.devices.find((x) => x.name === undoTarget());
+      if (d) { delete d.metadata.provisioningBatchId; delete d.metadata.provisioningItemKey; }
+      changed(!!d, 'Marcador do lote apagado no GCDR: o desfazer deve recusar este device.');
+    };
 
     $('btnOpen').onclick = () => {
       opWrites = 0;
@@ -266,6 +311,7 @@
 
     if (!loadWorld()) world = L.createAddDeviceSimWorld(seedFor($('scenario').value));
     $('optMqtt').value = world.centrals[LOJAS]?.mqtt || 'enable';
+    $('optIgnoreRemove').checked = !!world.centrals[LOJAS]?.ignoresRemove;
     render();
     setInterval(render, 800);
   </script>

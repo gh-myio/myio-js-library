@@ -36,6 +36,8 @@ export interface FakeCentral {
   slaves: Array<{ id: number; name: string; addr_low: number; addr_high: number }>;
   /** não é gateway no Ingestion */
   noGateway?: boolean;
+  /** versão antiga do provisionamento: aceita o POST, mas ignora `remove` */
+  ignoresRemove?: boolean;
 }
 
 export interface FakeWorld {
@@ -43,7 +45,7 @@ export interface FakeWorld {
   centrals: FakeCentral[];
   tb: {
     assets: Array<{ id: string; name: string; type?: string; customerId: string; additionalInfo: Record<string, unknown>; attrs: Record<string, unknown>; relatedToCustomer: boolean }>;
-    devices: Array<{ id: string; name: string; label: string; customerId: string; ownerSet: boolean; assetId: string | null; additionalInfo: Record<string, unknown>; attrs: Record<string, unknown>; profile?: unknown }>;
+    devices: Array<{ id: string; name: string; label: string; customerId: string; ownerSet: boolean; assetId: string | null; additionalInfo: Record<string, unknown>; attrs: Record<string, unknown>; profile?: unknown; telemetryKeys?: string[] }>;
   };
   gcdr: {
     assets: Array<{ id: string; name: string; type?: string; customerId: string; luc?: string; metadata: Record<string, unknown> }>;
@@ -51,7 +53,8 @@ export interface FakeWorld {
   };
   ingestion: {
     assets: Array<{ id: string; label: string; customerId: string }>;
-    devices: Array<{ id: string; name: string; customerId: string; assetId: string; gatewayId: string; slaveId: number }>;
+    /** `isDeleted` = remoção LÓGICA (como o Ingestion real): some das leituras, mas o id e o par (gateway, slave) seguem reservados */
+    devices: Array<{ id: string; name: string; customerId: string; assetId: string; gatewayId: string; slaveId: number; isDeleted?: boolean }>;
   };
   /** true = o POST /api/device não atribui o customer (exercita a etapa "dono") */
   tbCreatesWithoutOwner: boolean;
@@ -106,6 +109,11 @@ export interface FakeSystems {
   failures: Failure[];
   http: WizardHttpSystems;
   host: RealProvisionerHost;
+  /**
+   * DELETE só é aceito com isto ligado (testes do "Desfazer lote"). Desligado (default), qualquer DELETE
+   * derruba o teste — é a prova de que plano, gravação e "Verificar de novo" nunca apagam nada.
+   */
+  allowDelete: boolean;
   /** Pedidos que não são GET nem a leitura `POST /devices/lookup` */
   mutations(from?: number): LogEntry[];
   snapshot(): string;
@@ -177,7 +185,26 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
       return wrap({ exists: n > 0, count: n });
     }
     if (method === 'GET' && p === '/devices') {
+      if (q(path).get('assetId')) return wrap({ items: world.gcdr.devices.filter((d) => d.assetId === q(path).get('assetId')).slice(0, Number(q(path).get('limit') || 100)) });
       return wrap({ items: world.gcdr.devices.filter((d) => d.customerId === q(path).get('customerId') && has(d.name, q(path).get('search'))).slice(0, 100) });
+    }
+    if (method === 'GET' && /^\/devices\/[^/]+$/.test(p)) {
+      const d = world.gcdr.devices.find((x) => x.id === decodeURIComponent(p.split('/')[2]));
+      if (!d) throw new HttpError(404, 'device not found');
+      return wrap(d);
+    }
+    if (method === 'DELETE' && /^\/devices\/[^/]+$/.test(p)) {
+      const i = world.gcdr.devices.findIndex((x) => x.id === decodeURIComponent(p.split('/')[2]));
+      if (i < 0) throw new HttpError(404, 'device not found');
+      world.gcdr.devices.splice(i, 1);
+      return { status: 204, body: null, bodyParseable: false };
+    }
+    if (method === 'GET' && /^\/assets\/[^/]+\/children$/.test(p)) return wrap([]);
+    if (method === 'DELETE' && /^\/assets\/[^/]+$/.test(p)) {
+      const i = world.gcdr.assets.findIndex((x) => x.id === decodeURIComponent(p.split('/')[2]));
+      if (i < 0) throw new HttpError(404, 'asset not found');
+      world.gcdr.assets.splice(i, 1);
+      return { status: 204, body: null, bodyParseable: false };
     }
     if (method === 'GET' && p === '/assets') {
       return wrap({ items: world.gcdr.assets.filter((a) => a.customerId === q(path).get('customerId') && has(a.name, q(path).get('search'))).slice(0, 100) });
@@ -227,14 +254,20 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
         (body.pairs || []).map((pair: any) => ({
           gatewayId: pair.gatewayId,
           slaveId: pair.slaveId,
-          deviceId: world.ingestion.devices.find((d) => d.gatewayId === pair.gatewayId && d.slaveId === pair.slaveId)?.id ?? null,
+          deviceId: world.ingestion.devices.find((d) => !d.isDeleted && d.gatewayId === pair.gatewayId && d.slaveId === pair.slaveId)?.id ?? null,
         }))
       );
     }
     if (method === 'GET' && /^\/devices\/[^/]+$/.test(p)) {
-      const d = world.ingestion.devices.find((x) => x.id === decodeURIComponent(p.split('/')[2]));
+      const d = world.ingestion.devices.find((x) => x.id === decodeURIComponent(p.split('/')[2]) && !x.isDeleted);
       if (!d) throw new HttpError(404, 'device not found');
       return wrap(d);
+    }
+    if (method === 'DELETE' && /^\/devices\/[^/]+$/.test(p)) {
+      const d = world.ingestion.devices.find((x) => x.id === decodeURIComponent(p.split('/')[2]) && !x.isDeleted);
+      if (!d) throw new HttpError(404, 'device not found');
+      d.isDeleted = true; // remoção lógica: a linha continua no banco
+      return { status: 204, body: null, bodyParseable: false };
     }
     if (method === 'POST' && p === '/devices') {
       if (world.ingestion.devices.some((d) => d.id === body.id)) throw new HttpError(400, 'duplicate key value violates unique constraint "devices_pkey"');
@@ -285,6 +318,27 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
       const a = world.tb.assets.find((x) => x.id === decodeURIComponent(m![1]));
       const keys = (q(path).get('keys') || '').split(',');
       return ok(Object.entries(a?.attrs || {}).filter(([k]) => keys.includes(k)).map(([key, value]) => ({ key, value })));
+    }
+    if (method === 'GET' && (m = /^\/api\/plugins\/telemetry\/DEVICE\/([^/]+)\/keys\/timeseries$/.exec(p))) {
+      const d = world.tb.devices.find((x) => x.id === decodeURIComponent(m![1]));
+      if (!d) throw new HttpError(404, 'Device not found');
+      return ok((d.telemetryKeys || []).slice());
+    }
+    if (method === 'GET' && p === '/api/relations') {
+      const from = q(path).get('fromId');
+      return ok(world.tb.devices.filter((d) => d.assetId === from).map((d) => ({ from: { id: from, entityType: 'ASSET' }, to: { id: d.id, entityType: 'DEVICE' }, type: 'Contains', typeGroup: 'COMMON' })));
+    }
+    if (method === 'DELETE' && (m = /^\/api\/device\/([^/]+)$/.exec(p))) {
+      const i = world.tb.devices.findIndex((x) => x.id === decodeURIComponent(m![1]));
+      if (i < 0) throw new HttpError(404, 'Device not found');
+      world.tb.devices.splice(i, 1); // o TB apaga junto as relações do device
+      return empty();
+    }
+    if (method === 'DELETE' && (m = /^\/api\/asset\/([^/]+)$/.exec(p))) {
+      const i = world.tb.assets.findIndex((x) => x.id === decodeURIComponent(m![1]));
+      if (i < 0) throw new HttpError(404, 'Asset not found');
+      world.tb.assets.splice(i, 1);
+      return empty();
     }
     if (method === 'GET' && p === '/api/deviceProfileInfos') return ok({ data: [{ id: { id: 'fake-profile-3f', entityType: 'DEVICE_PROFILE' }, name: '3F_MEDIDOR' }], hasNext: false });
     if (method === 'POST' && p === '/api/asset') {
@@ -346,13 +400,17 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
         if (i >= 0) c.slaves[i] = row;
         else c.slaves.push(row);
       });
-      return ok({ slaves_created: list.length });
+      // remoção por `slave_id`, sem conferir nome (como o provision real); `partial` = só o primeiro
+      const removeAll: any[] = c.ignoresRemove ? [] : body.remove || [];
+      const remove: any[] = partial ? removeAll.slice(0, 1) : removeAll;
+      c.slaves = c.slaves.filter((s) => !remove.some((r) => r.slave_id === s.id));
+      return ok({ slaves_created: list.length, slaves_removed: remove.length });
     }
     throw new Error(`[fake central] rota não prevista: ${method} ${path}`);
   }
 
   async function request(sys: Sys, method: string, path: string, body: unknown, centralId?: string): Promise<WizardHttpResponse> {
-    if (!['GET', 'POST'].includes(method)) throw new Error(`[fake] método proibido no piloto: ${method} ${path}`);
+    if (!['GET', 'POST'].includes(method) && !(method === 'DELETE' && api.allowDelete)) throw new Error(`[fake] método proibido fora do "Desfazer lote": ${method} ${path}`);
     log.push({ sys, method, path, ...(centralId ? { centralId } : {}), ...(body !== undefined ? { body: JSON.parse(JSON.stringify(body)) } : {}) });
     const failure = takeFailure(sys, method, path, body);
     const run = (partial = false): WizardHttpResponse => {
@@ -395,12 +453,13 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
     central: (centralId, method, path, body) => request('central', method, path, body, centralId),
   };
 
-  return {
+  const api: FakeSystems = {
     world,
     log,
     failures,
     http,
     host,
+    allowDelete: false,
     mutations: (from = 0) => log.slice(from).filter((l) => l.method !== 'GET' && !(l.sys === 'ingestion' && l.path === '/devices/lookup')),
     snapshot: () => JSON.stringify({ c: world.centrals, tb: world.tb, gcdr: world.gcdr, ing: world.ingestion }),
     addExisting: (name, devices, o = {}) => {
@@ -423,6 +482,7 @@ export function createFakeSystems(opts: { namePrefix?: string | null; secondCent
       return { tbId, ...(gcdrId ? { gcdrId } : {}), ...(ingestionId ? { ingestionId } : {}) };
     },
   };
+  return api;
 }
 
 /** Cenário Outback: asset SMG_L501 já tem "3F SMG_L501" (slave 322, 69/249); SMG_L400 tem o slave 321. */

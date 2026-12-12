@@ -12,7 +12,8 @@ import { openStandardModal, type StandardModalInstance } from '../standard-modal
 import { activitiesForSegment, DEFAULT_STORE_SEGMENTS, loadStoreSegmentCatalog, type StoreSegment, type StoreSegmentCatalogSource } from '../settings/commercialCatalog';
 import { hasDistinctHardware } from './centralIdentity';
 import { centralRoleLabel, shortCentralId } from './centralRouting';
-import { isOperationComplete, itemHasEffects, operationBadge, replannableItemKeys } from './classify';
+import { isOperationComplete, isUndoPending, itemHasEffects, operationBadge, operationCanUndo, replannableItemKeys, undoItemNeedsManual } from './classify';
+import { UNDO_CONFIRM_WORD } from './undo';
 import {
   ASSET_TOKEN_ORIGIN_LABEL,
   candidateLabel,
@@ -29,6 +30,10 @@ import type {
   ItemJournal,
   OperationRecord,
   ResourceState,
+  UndoAcceptance,
+  UndoBatchResult,
+  UndoPlanResource,
+  UndoStep,
   WizardStepEvent,
   WizardStorageBackend,
 } from './types';
@@ -62,6 +67,8 @@ import {
 } from './wizardState';
 
 export const DEVICES_PROVISIONED_EVENT = 'myio:devices-provisioned';
+/** Slice D — devices removidos por "Desfazer lote" (só os totalmente desfeitos NAQUELA tentativa). */
+export const DEVICES_UNPROVISIONED_EVENT = 'myio:devices-unprovisioned';
 
 export interface OpenAddDeviceWizardParams {
   /** Quem grava (ou simula): contexto, dry run, gravação e lookup */
@@ -193,6 +200,24 @@ const STATUS_TEXT: Record<string, string> = {
   conflict: 'Conflito',
   'pending-reconciliation': 'Aguardando reconciliação',
   'resolved-manually': 'Resolvido manualmente',
+};
+const UNDO_VERDICT_TEXT: Record<UndoPlanResource['verdict'], string> = {
+  remove: '🗑️ remover',
+  gone: '➖ já não existe',
+  none: '— nada a remover',
+  refuse: '🔒 não será tocado',
+  unknown: '❓ não conferido',
+  keep: '🔒 mantido',
+};
+const UNDO_STEP_TEXT: Record<UndoStep['state'], string> = {
+  none: '—',
+  pending: '⏳ pendente',
+  removing: '❓ remoção não confirmada',
+  removed: '🗑️ removido',
+  gone: '➖ já não existia',
+  refused: '🔒 mantido',
+  kept: '🔒 mantido',
+  inconclusive: '❓ não conferido',
 };
 const EVENT_ICON: Record<WizardStepEvent['status'], string> = { running: '⏳', ok: '✅', error: '❌', skipped: '⏭️', conflict: '⛔', 'pending-reconciliation': '❓' };
 const SYSTEM_TEXT: Record<WizardStepEvent['system'], string> = {
@@ -340,6 +365,10 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
   const errHtml = (field: string) => `<small class="myio-adw__err" data-err="${field}" role="alert">${esc(state.errors[field] || '')}</small>`;
   const messageHtml = () => (state.message ? `<p class="myio-adw__note myio-adw__note--info" data-message role="status">${esc(state.message)}</p>` : '');
 
+  /** "Desfazer lote" só aparece se o host oferece o desfazer e o lote criou algo (e ainda não foi desfeito). */
+  const canUndo = (op: OperationRecord | null): boolean =>
+    !!op && typeof provisioner.planUndo === 'function' && typeof provisioner.undo === 'function' && operationCanUndo(op);
+
   function entryHtml(): string {
     const ops = storage.listOperations(customerId());
     const drafts = storage.listDrafts(customerId());
@@ -353,8 +382,9 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
           </div>
           <div class="myio-adw__kv">${op.plan.map((p) => `<code>${esc(p.name)}</code>`).join(' ')}</div>
           <div class="myio-adw__chips">
-            <button type="button" class="myio-adw__btn myio-adw__btn--primary" data-act="resume-op" data-id="${esc(op.batchId)}">Retomar</button>
+            <button type="button" class="myio-adw__btn myio-adw__btn--primary" data-act="resume-op" data-id="${esc(op.batchId)}">${op.undo ? (isUndoPending(op) ? 'Retomar desfazer' : 'Ver') : 'Retomar'}</button>
             ${complete ? `<button type="button" class="myio-adw__btn" data-act="archive-op" data-id="${esc(op.batchId)}">Arquivar</button>` : ''}
+            ${canUndo(op) ? `<button type="button" class="myio-adw__btn myio-adw__btn--danger" data-act="undo-plan" data-id="${esc(op.batchId)}">Desfazer lote…</button>` : ''}
           </div>
         </div>`;
       })
@@ -377,7 +407,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
       <p class="myio-adw__hint"><strong>Rascunhos de pré-setup não concluídos</strong></p>
       ${messageHtml()}
       ${ops.length ? `<p class="myio-adw__group-title">Operações em andamento</p>
-        <p class="myio-adw__hint">Lotes que já gravaram algo. Só é possível retomar: não há edição, exclusão nem expiração.</p>${opCards}` : ''}
+        <p class="myio-adw__hint">Lotes que já gravaram algo. É possível retomar${typeof provisioner.undo === 'function' ? ' ou desfazer o lote (só o que ele mesmo criou)' : ''}: não há edição nem expiração.</p>${opCards}` : ''}
       ${drafts.length ? `<p class="myio-adw__group-title">Rascunhos</p>
         <p class="myio-adw__hint">Lotes editáveis, sem nenhuma gravação.</p>${draftCards}` : ''}`;
   }
@@ -696,6 +726,133 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
     return `<p class="myio-adw__hint">${state.phase === 'persisting' ? 'Salvando o plano neste navegador…' : 'Gravando… não feche esta janela.'}</p>${eventsHtml()}`;
   }
 
+  // ── Slice D — "Desfazer lote" ─────────────────────────────────────────────
+
+  const mqttFailHtml = (op: OperationRecord) =>
+    Object.entries(op.centrals)
+      .filter(([, c]) => c.mqtt.restoreRequired)
+      .map(([id]) => `<p class="myio-adw__note myio-adw__note--block" data-mqtt-failed>🚨 MQTT Sync NÃO foi retomado — reativar na central ${esc(centralName(id))}.</p>`)
+      .join('');
+
+  function undoPlanHtml(): string {
+    const plan = state.undoPlan;
+    const op = state.op;
+    if (!plan || !op) return '';
+    const ACTION: Record<string, [string, string]> = {
+      remove: ['Será removido', 'myio-adw__chip--warn'],
+      refuse: ['Não será tocado', 'myio-adw__chip--new'],
+      blocked: ['Não foi possível conferir', 'myio-adw__chip--warn'],
+      none: ['Nada a remover', 'myio-adw__chip--new'],
+    };
+    const res = (label: string, r: UndoPlanResource) => `<span data-verdict="${r.verdict}"><strong>${label}</strong>: ${UNDO_VERDICT_TEXT[r.verdict]}</span>`;
+    const items = plan.items
+      .map(
+        (i) => `<div class="myio-adw__card" data-undo-item="${esc(i.itemKey)}" data-action="${i.action}">
+          <div class="myio-adw__card-head">
+            <span class="myio-adw__card-title"><code>${esc(i.name)}</code> · slave ${i.slaveId} · ${esc(centralName(i.centralId))}</span>
+            <span class="myio-adw__chip ${ACTION[i.action][1]}">${ACTION[i.action][0]}</span>
+          </div>
+          <small>${res('Central', i.systems.central)} · ${res('ThingsBoard', i.systems.tb)} · ${res('Ingestion', i.systems.ingestion)} · ${res('GCDR', i.systems.gcdr)}</small>
+          ${i.reason ? `<br/><small data-undo-reason>${esc(i.reason)}</small>` : ''}
+        </div>`
+      )
+      .join('');
+    const assets = plan.assets
+      .map(
+        (a) => `<div class="myio-adw__card" data-undo-asset="${esc(a.name)}" data-action="${a.action}">
+          <div class="myio-adw__card-head">
+            <span class="myio-adw__card-title">Asset <code>${esc(a.name)}</code></span>
+            <span class="myio-adw__chip ${a.action === 'remove-if-empty' ? 'myio-adw__chip--warn' : 'myio-adw__chip--new'}">${a.action === 'remove-if-empty' ? 'Removido se continuar vazio' : 'Mantido'}</span>
+          </div>
+          <small>${res('ThingsBoard', a.systems.tb)} · ${res('GCDR', a.systems.gcdr)} · ${res('Ingestion', a.systems.ingestion)}</small>
+          ${a.reason ? `<br/><small>${esc(a.reason)}</small>` : ''}
+        </div>`
+      )
+      .join('');
+    const removing = plan.items.filter((i) => i.action === 'remove').length;
+    return `
+      <p class="myio-adw__note myio-adw__note--block" role="alert" data-undo-warning><strong>Desfazer lote REMOVE dispositivos dos sistemas reais</strong>
+        (central, ThingsBoard, Ingestion e GCDR). Só é removido o que este lote criou e que continua comprovadamente dele;
+        o que foi alterado depois fica como está. Esta ação não tem volta.</p>
+      ${messageHtml()}
+      ${plan.blockers.map((b) => `<p class="myio-adw__note myio-adw__note--block" data-undo-blocker>⛔ ${esc(b)}</p>`).join('')}
+      ${plan.warnings.map((w) => `<p class="myio-adw__note myio-adw__note--warn">⚠️ ${esc(w)}</p>`).join('')}
+      <p class="myio-adw__group-title">Plano de desfazer — ${removing} de ${plan.items.length} ${plan.items.length === 1 ? 'dispositivo' : 'dispositivos'}</p>
+      ${items}
+      ${assets ? `<p class="myio-adw__group-title">Assets criados pelo lote</p>${assets}` : ''}
+      <details><summary>Ver mais detalhes</summary><div class="myio-adw__kv" data-undo-details>
+        Ordem: o slave sai da central e a ausência é conferida em <code>/api/state</code> antes de qualquer remoção no ThingsBoard, Ingestion e GCDR.
+        O MQTT Sync da central é pausado durante a remoção e retomado ao final.<br/>
+        ${plan.centrals.map((c) => `Central <code>${esc(c.name)}</code>: ${c.online ? 'online' : 'OFFLINE'} · MQTT Sync ${esc(c.mqtt)} · ${c.slavesToRemove} slave(s) a remover`).join('<br/>')}<br/>
+        No Ingestion a remoção é lógica: o par central/slaveId deste lote continua reservado lá.
+      </div></details>
+      ${plan.ok
+        ? `<label class="myio-adw__hint" style="display:block;margin-top:10px">Para confirmar, digite <strong>${UNDO_CONFIRM_WORD}</strong>:
+            <input class="myio-adw__input" style="max-width:200px" data-undo-confirm autocomplete="off" placeholder="${UNDO_CONFIRM_WORD}"/></label>`
+        : '<p class="myio-adw__hint">Nada será removido enquanto houver bloqueio. Volte e tente de novo depois de resolver.</p>'}`;
+  }
+
+  function undoResultHtml(): string {
+    const op = state.op;
+    const u = op?.undo;
+    if (!op || !u) return '';
+    const pending = isUndoPending(op);
+    const outcome = state.undoResult?.outcome;
+    const allUndone = Object.values(u.items).every((i) => i.status === 'undone');
+    const headline =
+      outcome === 'blocked'
+        ? `<p class="myio-adw__note myio-adw__note--block" data-undo-outcome="blocked">${esc(state.message || 'O desfazer não pôde começar. Nada foi removido.')}</p>`
+        : pending
+          ? `<p class="myio-adw__note myio-adw__note--warn" data-undo-outcome="partial"><strong>Desfazer parcial.</strong> ${esc(state.message || 'Use "Retomar desfazer": só o que o plano aceito marcou será removido.')}</p>`
+          : allUndone
+            ? '<p class="myio-adw__note myio-adw__note--ok" data-undo-outcome="undone">✅ Lote desfeito. Recarregue o dashboard para atualizar os cards.</p>'
+            : '<p class="myio-adw__note myio-adw__note--warn" data-undo-outcome="undone-with-refusals"><strong>Desfazer concluído, com itens mantidos.</strong> O que deixou de ser comprovadamente do lote não foi tocado.</p>';
+    const STATUS: Record<string, [string, string]> = {
+      undone: ['Desfeito', 'myio-adw__chip--new'],
+      refused: ['Mantido — não removido', 'myio-adw__chip--warn'],
+      pending: ['Pendente', 'myio-adw__chip--warn'],
+    };
+    const step = (label: string, s: UndoStep) => `<strong>${label}</strong>: ${UNDO_STEP_TEXT[s.state]}`;
+    const items = op.plan
+      .map((p) => {
+        const ui = u.items[p.itemKey];
+        if (!ui) return '';
+        const manual = undoItemNeedsManual(op, p.itemKey);
+        return `<div class="myio-adw__card" data-undo-item="${esc(p.itemKey)}" data-status="${ui.status}">
+          <div class="myio-adw__card-head">
+            <span class="myio-adw__card-title">${esc(p.label)} · <code>${esc(p.name)}</code></span>
+            <span class="myio-adw__chip ${STATUS[ui.status][1]}">${op.items[p.itemKey]?.status === 'resolved-manually' && ui.status === 'refused' ? 'Resolvido manualmente' : STATUS[ui.status][0]}</span>
+          </div>
+          <small>${step('Central', ui.central)} · ${step('ThingsBoard', ui.tb)} · ${step('Ingestion', ui.ingestion)} · ${step('GCDR', ui.gcdr)}</small>
+          ${ui.reason ? `<br/><small data-undo-reason>${esc(ui.reason)}</small>` : ''}
+          ${manual
+            ? `<div class="myio-adw__chips" style="margin-top:6px">
+                <small>Parte deste item já foi removida. Confira e conclua à mão pelos ids: TB <code>${esc(ui.tb.id || '—')}</code> · Ingestion <code>${esc(ui.ingestion.id || '—')}</code> · GCDR <code>${esc(ui.gcdr.id || '—')}</code>.</small>
+                <input class="myio-adw__input" style="max-width:240px" data-resolve-name="${esc(p.itemKey)}" placeholder="Digite o nome do dispositivo" autocomplete="off"/>
+                <button type="button" class="myio-adw__btn" data-act="resolve" data-id="${esc(p.itemKey)}">Marcar como resolvido manualmente</button>
+              </div>`
+            : ''}
+        </div>`;
+      })
+      .join('');
+    const assets = Object.entries(u.assets)
+      .map(([name, a]) => {
+        const part = (label: string, s: UndoStep) => (s.state === 'none' ? '' : `<strong>${label}</strong>: ${UNDO_STEP_TEXT[s.state]}${s.reason && s.state !== 'removed' && s.state !== 'gone' ? ` <small>(${esc(s.reason)})</small>` : ''}`);
+        return `<div class="myio-adw__card" data-undo-asset="${esc(name)}"><div class="myio-adw__card-head"><span class="myio-adw__card-title">Asset <code>${esc(name)}</code></span></div>
+          <small>${[part('ThingsBoard', a.tb), part('GCDR', a.gcdr), part('Ingestion', a.ingestion)].filter(Boolean).join(' · ')}</small></div>`;
+      })
+      .join('');
+    return `
+      ${headline}${mqttFailHtml(op)}
+      ${staleLockOp ? `<p class="myio-adw__note myio-adw__note--warn" data-stale-lock>Outra aba parou de responder — assumir esta operação?
+          <button type="button" class="myio-adw__btn" data-act="takeover">Assumir</button></p>` : ''}
+      ${outcome !== 'blocked' && state.message && !pending ? messageHtml() : ''}
+      <p class="myio-adw__group-title">Dispositivos do lote</p>${items}
+      ${assets ? `<p class="myio-adw__group-title">Assets criados pelo lote</p>${assets}` : ''}
+      <p class="myio-adw__hint">Aceito por ${esc(u.acceptedBy || '—')} · ${esc(ageText(u.acceptedAt, now()))} · tentativa ${u.attempts}</p>
+      ${state.events.length ? `<details><summary>Ver mais detalhes</summary>${eventsHtml()}</details>` : ''}`;
+  }
+
   function journalHtml(op: OperationRecord, itemKey: string): string {
     const p = op.plan.find((x) => x.itemKey === itemKey);
     const j: ItemJournal | undefined = op.items[itemKey];
@@ -770,7 +927,9 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
           <button type="button" class="myio-adw__btn" data-act="replan">Replanejar e aceitar de novo</button></p>` : ''}
       ${done.length ? `<p class="myio-adw__group-title">Concluídos</p>${doneHtml}` : ''}
       ${todo.length ? `<p class="myio-adw__group-title">Precisam de ação</p>${todoHtml}` : ''}
-      ${state.events.length ? `<details><summary>Ver mais detalhes</summary>${eventsHtml()}</details>` : ''}`;
+      ${state.events.length ? `<details><summary>Ver mais detalhes</summary>${eventsHtml()}</details>` : ''}
+      ${canUndo(op) ? `<p class="myio-adw__hint" style="margin-top:14px" data-undo-entry>Cadastrou errado? É possível remover o que este lote criou — antes, o wizard mostra o que seria removido.
+          <button type="button" class="myio-adw__btn myio-adw__btn--danger" data-act="undo-plan" data-id="${esc(op.batchId)}">Desfazer lote…</button></p>` : ''}`;
   }
 
   function storageStopHtml(): string {
@@ -782,7 +941,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
     }
     return `
       <p class="myio-adw__note myio-adw__note--block" role="alert"><strong>Armazenamento do navegador indisponível — exporte o registro.</strong>
-        A gravação parou antes da próxima alteração. Guarde o registro abaixo: ele é o único histórico desta operação.</p>
+        ${state.op?.undo ? 'O desfazer' : 'A gravação'} parou antes da próxima alteração. Guarde o registro abaixo: ele é o único histórico desta operação.</p>
       ${Object.entries(state.op?.centrals || {})
         .filter(([, c]) => c.mqtt.restoreRequired)
         .map(([id]) => `<p class="myio-adw__note myio-adw__note--block" data-mqtt-failed>🚨 MQTT Sync NÃO foi retomado — reativar na central ${esc(centralName(id))}.</p>`)
@@ -828,6 +987,14 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
           ${state.lastReasons.map((r) => `<p class="myio-adw__note myio-adw__note--block">⛔ ${esc(r)}</p>`).join('')}`;
       case 'storage-stop':
         return storageStopHtml();
+      case 'undo-planning':
+        return '<p class="myio-adw__hint" data-undo-planning>Conferindo, recurso a recurso, o que pode ser removido… nenhuma remoção é feita nesta etapa.</p>';
+      case 'undo-plan':
+        return undoPlanHtml();
+      case 'undoing':
+        return `<p class="myio-adw__hint" data-undoing>Removendo… não feche esta janela.</p>${eventsHtml()}`;
+      case 'undo-result':
+        return undoResultHtml();
       default:
         return '';
     }
@@ -890,6 +1057,27 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
         set('back', null);
         set('aux', null);
         set('next', 'Voltar à revisão');
+        break;
+      case 'undo-planning':
+      case 'undoing':
+        set('back', null);
+        set('aux', null);
+        set('next', state.phase === 'undoing' ? 'Removendo…' : 'Aguarde…', true);
+        break;
+      case 'undo-plan':
+        set('back', 'Voltar');
+        set('aux', null);
+        set('next', 'Desfazer lote', !state.undoPlan?.ok);
+        break;
+      case 'undo-result':
+        set('back', null);
+        if (op && isUndoPending(op)) {
+          set('aux', null);
+          set('next', 'Retomar desfazer');
+        } else {
+          set('aux', complete ? 'Arquivar' : null);
+          set('next', 'Recarregar dashboard');
+        }
         break;
       default:
         set('back', null);
@@ -1051,6 +1239,94 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
     announce(result);
   }
 
+  // ── Slice D — "Desfazer lote" ─────────────────────────────────────────────
+
+  /** Dry run do desfazer: só leituras. O resultado é MOSTRADO; nada é removido sem o aceite digitado. */
+  async function planUndoFlow(opIn: OperationRecord): Promise<void> {
+    const op = storage.getOperation(opIn.batchId) || opIn;
+    if (!canUndo(op) || !provisioner.planUndo) return;
+    dispatch({ type: 'UNDO_PLAN_START', op });
+    try {
+      dispatch({ type: 'UNDO_PLAN_RESULT', plan: await provisioner.planUndo(op) });
+    } catch (err) {
+      dispatch({ type: 'UNDO_PLAN_FAILED', message: `Não foi possível montar o plano de desfazer: ${String((err as Error)?.message || err)}. Nada foi removido.` });
+    }
+  }
+
+  function acceptUndo(): void {
+    const plan = state.undoPlan;
+    const op = state.op;
+    if (!plan || !op || !plan.ok) return;
+    const typed = q<HTMLInputElement>('[data-undo-confirm]')?.value.trim() || '';
+    if (typed !== UNDO_CONFIRM_WORD) {
+      dispatch({ type: 'MESSAGE', message: `Para confirmar, digite exatamente: ${UNDO_CONFIRM_WORD}` });
+      return;
+    }
+    const acceptance: UndoAcceptance = { plan, acceptedAt: iso(), acceptedBy: params.userEmail || params.userId };
+    void track(runUndoFlow(storage.getOperation(op.batchId) || op, acceptance));
+  }
+
+  /** Executa o desfazer aceito (`acceptance`) ou retoma um já aceito (`null`), com o mesmo lock da gravação. */
+  async function runUndoFlow(op: OperationRecord, acceptance: UndoAcceptance | null, takeOver = false): Promise<void> {
+    if (!provisioner.undo) return;
+    if (takeOver) storage.takeOverLock(op.batchId, tabId);
+    const lock = storage.acquireLock(op.batchId, tabId);
+    if (lock.ok === false) {
+      staleLockOp = lock.reason === 'stale' ? op : null;
+      dispatch(op.undo ? { type: 'SHOW_UNDO', op } : { type: 'SHOW_OPERATION', op }, false);
+      dispatch({ type: 'MESSAGE', message: lock.reason === 'live' ? 'Esta operação está sendo processada em outra aba.' : null });
+      return;
+    }
+    staleLockOp = null;
+    dispatch({ type: 'UNDO_START', op });
+    const stopHeartbeat = storage.startHeartbeat(op.batchId, tabId);
+    let result: UndoBatchResult;
+    try {
+      result = await provisioner.undo(
+        op,
+        acceptance,
+        (event) => {
+          dispatch({ type: 'APPLY_EVENT', event }, false);
+          const list = q<HTMLElement>('[data-derived="events"]');
+          if (list) list.outerHTML = eventsHtml();
+        },
+        (o) => storage.saveOperation(o)
+      );
+    } catch (err) {
+      const saved = storage.getOperation(op.batchId) || op;
+      result = {
+        batchId: op.batchId,
+        attempt: saved.undo?.attempts || 0,
+        outcome: saved.undo ? 'partial' : 'blocked',
+        op: saved,
+        removed: [],
+        items: [],
+        assets: [],
+        message: `O desfazer foi interrompido: ${String((err as Error)?.message || err)}. ${saved.undo ? 'Use "Retomar desfazer".' : 'Nada foi removido.'}`,
+      };
+    } finally {
+      stopHeartbeat();
+      storage.releaseLock(op.batchId, tabId);
+    }
+    if (result.op.undo || result.outcome === 'storage-stop') dispatch({ type: 'UNDO_RESULT', result });
+    else {
+      // bloqueado antes de aceitar qualquer coisa: a operação segue como estava
+      dispatch({ type: 'SHOW_OPERATION', op: result.op }, false);
+      dispatch({ type: 'MESSAGE', message: result.message || 'O desfazer não pôde começar. Nada foi removido.' });
+    }
+    if (result.removed.length) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent(DEVICES_UNPROVISIONED_EVENT, {
+            detail: { customerTB_ID: result.op.customerTB_ID, batchId: result.batchId, attempt: result.attempt, partial: result.outcome !== 'undone', devices: result.removed },
+          })
+        );
+      } catch {
+        /* ambiente sem CustomEvent */
+      }
+    }
+  }
+
   /** `myio:devices-provisioned`: só os itens concluídos NESTA tentativa. */
   function announce(result: AddDeviceBatchResult): void {
     try {
@@ -1112,6 +1388,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
 
   function onBack(): void {
     if (state.phase === 'plan') dispatch({ type: 'PLAN_DISCARD' });
+    else if (state.phase === 'undo-plan') dispatch({ type: 'UNDO_CANCEL' });
     else dispatch({ type: 'BACK' });
   }
 
@@ -1122,7 +1399,9 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
 
   function onAux(): void {
     if (state.phase === 'review') saveDraft();
-    else if (state.phase === 'result' && state.op) {
+    else if (state.phase === 'undo-result' && state.op) {
+      if (storage.archiveOperation(state.op.batchId)) modal.close();
+    } else if (state.phase === 'result' && state.op) {
       if (isOperationComplete(state.op)) {
         storage.archiveOperation(state.op.batchId);
         modal.close();
@@ -1153,13 +1432,27 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
       case 'plan':
         void track(accept());
         break;
-      case 'result':
-        if (state.op && isOperationComplete(state.op)) reload();
-        else if (state.op) void track(runApply(storage.getOperation(state.op.batchId) || state.op));
+      case 'result': {
+        const current = state.op ? storage.getOperation(state.op.batchId) || state.op : null;
+        if (!current) break;
+        // desfazer já aceito (em outra aba, por exemplo): a gravação não volta — mostra o desfazer
+        if (current.undo) dispatch({ type: 'SHOW_UNDO', op: current });
+        else if (isOperationComplete(current)) reload();
+        else void track(runApply(current));
         break;
+      }
       case 'draft-saved':
         dispatch({ type: 'RESUME_DRAFT', draft: storage.getDraft(state.draftId) || (buildDraft(state, iso()) as NonNullable<ReturnType<typeof buildDraft>>) });
         break;
+      case 'undo-plan':
+        acceptUndo();
+        break;
+      case 'undo-result': {
+        const current = state.op ? storage.getOperation(state.op.batchId) || state.op : null;
+        if (current && isUndoPending(current)) void track(runUndoFlow(current, null));
+        else reload();
+        break;
+      }
       default:
     }
   }
@@ -1246,8 +1539,17 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
       case 'resume-op': {
         const op = storage.getOperation(id);
         if (!op) break;
-        if (isOperationComplete(op)) dispatch({ type: 'SHOW_OPERATION', op });
+        if (op.undo) {
+          // retomar um desfazer nunca pede novo aceite nem amplia o que foi aceito
+          if (isUndoPending(op) && provisioner.undo) void track(runUndoFlow(op, null));
+          else dispatch({ type: 'SHOW_UNDO', op });
+        } else if (isOperationComplete(op)) dispatch({ type: 'SHOW_OPERATION', op });
         else void track(runApply(op));
+        break;
+      }
+      case 'undo-plan': {
+        const op = storage.getOperation(id) || (state.op?.batchId === id ? state.op : null);
+        if (op) void track(planUndoFlow(op));
         break;
       }
       case 'archive-op':
@@ -1266,7 +1568,7 @@ export function openAddDeviceWizard(params: OpenAddDeviceWizardParams): AddDevic
         resolveManually(id);
         break;
       case 'takeover':
-        if (staleLockOp) void track(runApply(staleLockOp, true));
+        if (staleLockOp) void track(staleLockOp.undo ? runUndoFlow(staleLockOp, null, true) : runApply(staleLockOp, true));
         break;
       case 'replan':
         void track(replan());

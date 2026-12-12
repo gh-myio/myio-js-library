@@ -11,7 +11,9 @@
  * - nada é gravado com central offline, `/api/state` malformado ou MQTT Sync desconhecido;
  * - retomada repete o plano congelado: nomes, slaveIds, endereços e `ingestionId` nunca são recalculados;
  * - resposta perdida ⇒ lookup; inconclusivo ⇒ reconciliação pendente (sem rename, recriação ou delete);
- * - não existe DELETE neste arquivo: o piloto não desfaz nada automaticamente.
+ * - a gravação nunca apaga nada. Os únicos DELETE deste arquivo estão em `undoPorts()` ("Desfazer lote",
+ *   Slice D) e só são emitidos pela orquestração de `undo.ts`: plano de desfazer aceito, posse conferida
+ *   recurso a recurso pelos marcadores do lote, central primeiro e conferida.
  */
 
 import {
@@ -26,6 +28,7 @@ import {
   type TransportOutcome,
 } from './classify';
 import { centralHostIdOf, ingestionGatewayIdOf, normalizeHardwareId } from './centralIdentity';
+import { planUndo as planUndoWith, runUndo, type UndoAssetFacts, type UndoDeviceFacts, type UndoPorts, type UndoRead } from './undo';
 import { allocateSlaveIds, capacityBlocker, modbusAddressFor, skippedSlaveWarning, validateAddresses, type CentralSlave } from './modbus';
 import {
   assetNameFor,
@@ -57,6 +60,9 @@ import type {
   ResourceState,
   SystemJournal,
   TbCompletion,
+  UndoAcceptance,
+  UndoBatchPlan,
+  UndoBatchResult,
   WizardStepEvent,
 } from './types';
 
@@ -981,6 +987,8 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
       };
       const foreign = `Este cadastro pertence a outro shopping (${op.customerName || op.customerTB_ID}) — abra o dashboard correto.`;
       if (!h.customerTB_ID || h.customerTB_ID !== op.customerTB_ID || h.gcdrCustomerId !== op.gcdrCustomerId) return block(foreign);
+      // desfazer aceito ⇒ a gravação deste lote acabou (o `finally` ainda retoma o MQTT, se houver obrigação)
+      if (op.undo) return block('O desfazer deste lote já foi aceito: a gravação não pode ser retomada. Nenhuma nova gravação foi feita.');
       const working = Object.keys(op.centrals).filter((id) => itemsOf(id).some((p) => !isClosed(p)));
       const pendingAssetWork = (Object.values(op.assets) as AssetJournal[]).some((a) => isPresent(a.tb) && isPresent(a.gcdr) && (a.link !== 'done' || a.relation !== 'done'));
 
@@ -1574,5 +1582,124 @@ export function createAddDeviceProvisioner(options: RealProvisionerOptions): Add
     return j;
   }
 
-  return { context, plan, apply, lookup };
+  // ── Slice D — "Desfazer lote": as portas (leituras e remoções) sobre os transportes injetados ──
+
+  /** Lista ESTRITA: formato desconhecido é `null` (nunca "lista vazia" — vazio autoriza remover um asset). */
+  const strictList = (body: unknown): any[] | null => {
+    if (Array.isArray(body)) return body;
+    if (!isObj(body)) return null;
+    if (Array.isArray(body.items)) return body.items;
+    if (Array.isArray(body.data)) return body.data;
+    if (isObj(body.data) && Array.isArray(body.data.items)) return body.data.items;
+    return null;
+  };
+
+  function undoPorts(): UndoPorts {
+    const h = hostNow();
+    const names: Record<string, string> = {};
+    const write = (c: Call) => ({ outcome: c.outcome, ...(c.error ? { error: c.error } : {}) });
+    const read = async <T>(system: 'gcdr' | 'ingestion' | 'tb', path: string, id: string, facts: (b: any) => T, idOf: (b: any) => unknown): Promise<UndoRead<T>> => {
+      const r = await call(system, 'GET', path);
+      if (notFound(r)) return { ok: true, found: false };
+      // só vale a resposta que é comprovadamente DESTE id; qualquer outra coisa é "não foi possível conferir"
+      if (r.outcome !== 'success' || !isObj(r.body) || String(idOf(r.body) ?? '') !== id) return { ok: false, error: r.error || 'resposta inesperada' };
+      // GCDR e Ingestion fazem remoção LÓGICA: um registro marcado como removido não existe mais
+      if (r.body.deletedAt || r.body.isDeleted === true) return { ok: true, found: false };
+      return { ok: true, found: true, value: facts(r.body) };
+    };
+    return {
+      customers: () => ({ tb: h.customerTB_ID, gcdr: h.gcdrCustomerId, ingestion: h.ingestionCustomerId }),
+      async revalidate(op) {
+        const foreign = `Este cadastro pertence a outro shopping (${op.customerName || op.customerTB_ID}) — abra o dashboard correto.`;
+        if (!h.customerTB_ID || h.customerTB_ID !== op.customerTB_ID || h.gcdrCustomerId !== op.gcdrCustomerId) return foreign;
+        if (!h.ingestionCustomerId) return 'Customer sem ingestionId no ThingsBoard. Nada foi removido.';
+        const loaded = await loadTree(h.gcdrCustomerId);
+        if (!loaded.ok) return 'GCDR indisponível: não foi possível revalidar o cliente. Nada foi removido.';
+        if (loaded.tree?.customer?.id && loaded.tree.customer.id !== h.gcdrCustomerId) return foreign;
+        const list = treeCentrals(loaded.tree);
+        for (const id of Array.from(new Set(op.plan.map((p) => p.centralId)))) {
+          const c = list.find((x) => x.id === id);
+          if (!c) return `A central ${id} não pertence mais a este cliente no GCDR. Nada foi removido.`;
+          names[id] = centralLabel(c);
+          const recorded = op.centrals[id]?.hardwareId;
+          if (recorded !== undefined && centralHostIdOf({ id, hardwareId: recorded }) !== centralHostIdOf({ id, hardwareId: c.hardwareId })) {
+            // o MQTT (se houver obrigação) é retomado no hardware em que a pausa foi feita
+            centralHosts.set(id, centralHostIdOf({ id, hardwareId: recorded }));
+            return `O hardware da central ${names[id]} mudou no GCDR depois da gravação deste lote. Nada foi removido — confira a central.`;
+          }
+        }
+        return null;
+      },
+      centralName: (id) => names[id] || id,
+      centralState: readCentralState,
+      mqttStatus: readMqtt,
+      setMqtt,
+      async removeSlaves(centralId, slaveIds) {
+        // mesmo endpoint da gravação; a central remove por `slave_id` (sem conferir nome) — por isso a releitura antes e depois
+        return write(await call('central', 'POST', '/api/provision', { devices: [], remove: slaveIds.map((slave_id) => ({ slave_id })), rename: [] }, { centralId, anyBody: true }));
+      },
+      getDevice(system, id) {
+        if (system === 'tb') {
+          return read<UndoDeviceFacts>('tb', `/api/device/${enc(id)}`, id, (b) => ({ id, name: b.name, customerId: b.customerId?.id, batchId: b.additionalInfo?.provisioningBatchId, itemKey: b.additionalInfo?.provisioningItemKey }), (b) => b.id?.id);
+        }
+        if (system === 'gcdr') {
+          return read<UndoDeviceFacts>(
+            'gcdr',
+            `/devices/${enc(id)}`,
+            id,
+            (b) => ({ id, name: b.name, customerId: b.customerId, batchId: b.metadata?.provisioningBatchId, itemKey: b.metadata?.provisioningItemKey, source: b.metadata?.source, centralId: b.centralId, slaveId: b.slaveId }),
+            (b) => b.id
+          );
+        }
+        return read<UndoDeviceFacts>('ingestion', `/devices/${enc(id)}`, id, (b) => ({ id, name: b.name, customerId: b.customerId, gatewayId: b.gatewayId, slaveId: b.slaveId }), (b) => b.id);
+      },
+      async tbTelemetryKeys(id) {
+        const r = await call('tb', 'GET', `/api/plugins/telemetry/DEVICE/${enc(id)}/keys/timeseries`);
+        if (r.outcome !== 'success' || !Array.isArray(r.body)) return { ok: false };
+        return { ok: true, keys: r.body.map((k: unknown) => String(k)) };
+      },
+      async deleteDevice(system, id) {
+        return write(await call(system, 'DELETE', system === 'tb' ? `/api/device/${enc(id)}` : `/devices/${enc(id)}`, undefined, { anyBody: true }));
+      },
+      getAsset(system, id) {
+        if (system === 'tb') {
+          return read<UndoAssetFacts>('tb', `/api/asset/${enc(id)}`, id, (b) => ({ id, name: b.name, customerId: b.customerId?.id, batchId: b.additionalInfo?.provisioningBatchId }), (b) => b.id?.id);
+        }
+        return read<UndoAssetFacts>('gcdr', `/assets/${enc(id)}`, id, (b) => ({ id, name: b.name, customerId: b.customerId, batchId: b.metadata?.provisioningBatchId }), (b) => b.id);
+      },
+      async assetOccupants(system, id) {
+        if (system === 'tb') {
+          // qualquer relação que PARTE do asset (devices, sub-assets) conta como ocupante
+          const r = await call('tb', 'GET', `/api/relations?fromId=${enc(id)}&fromType=ASSET`);
+          return r.outcome === 'success' && Array.isArray(r.body) ? { ok: true, count: r.body.length } : { ok: false };
+        }
+        const d = await call('gcdr', 'GET', `/devices?assetId=${enc(id)}&limit=1`);
+        const devices = d.outcome === 'success' ? strictList(d.body) : null;
+        if (!devices) return { ok: false };
+        const c = await call('gcdr', 'GET', `/assets/${enc(id)}/children`);
+        const children = c.outcome === 'success' ? strictList(c.body) : null;
+        if (!children) return { ok: false };
+        return { ok: true, count: devices.length + children.length };
+      },
+      async deleteAsset(system, id) {
+        return write(await call(system, 'DELETE', system === 'tb' ? `/api/asset/${enc(id)}` : `/assets/${enc(id)}`, undefined, { anyBody: true }));
+      },
+      sleep,
+      now,
+    };
+  }
+
+  /** Dry run do desfazer: só leituras. */
+  async function planUndo(op: OperationRecord): Promise<UndoBatchPlan> {
+    seedCentralHosts(op);
+    return planUndoWith(op, undoPorts());
+  }
+
+  /** Executa (ou, com `acceptance = null`, retoma) o desfazer aceito. */
+  async function undo(op: OperationRecord, acceptance: UndoAcceptance | null, onEvent: (e: WizardStepEvent) => void, persist: (op: OperationRecord) => void): Promise<UndoBatchResult> {
+    seedCentralHosts(op);
+    return runUndo(op, acceptance, undoPorts(), onEvent, persist);
+  }
+
+  return { context, plan, apply, lookup, planUndo, undo };
 }

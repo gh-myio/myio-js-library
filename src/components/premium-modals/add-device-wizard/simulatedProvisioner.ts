@@ -14,7 +14,11 @@
  * - `lost-after-commit`    o sistema gravou, mas a resposta se perdeu
  * - `conflict`             409
  * - `halt-before-commit` / `halt-after-commit`  o processo morre ali (aba fechada)
- * - `partial`              (central.provision) grava só o primeiro slave e responde erro
+ * - `partial`              (central.provision / central.removeSlaves) aplica só o primeiro slave e responde erro
+ *
+ * Slice D — "Desfazer lote": a orquestração é a de `undo.ts` (a mesma do provisioner real); aqui ficam
+ * só as portas sobre o mundo em memória. O Ingestion é modelado como o real: a remoção é LÓGICA
+ * (`isDeleted`), o device some das leituras, mas o par (gateway, slaveId) continua reservado.
  */
 
 import {
@@ -29,6 +33,7 @@ import {
   type TransportOutcome,
 } from './classify';
 import { centralHostIdOf, ingestionGatewayIdOf, normalizeHardwareId } from './centralIdentity';
+import { planUndo as planUndoWith, runUndo, type UndoAssetFacts, type UndoDeviceFacts, type UndoPorts, type UndoRead } from './undo';
 import { allocateSlaveIds, capacityBlocker, modbusAddressFor, skippedSlaveWarning, validateAddresses, type CentralSlave } from './modbus';
 import {
   assetNameFor,
@@ -59,6 +64,9 @@ import type {
   ProvisionedDevice,
   ResourceState,
   SystemJournal,
+  UndoAcceptance,
+  UndoBatchPlan,
+  UndoBatchResult,
   WizardStepEvent,
 } from './types';
 
@@ -76,6 +84,8 @@ export interface SimCentral {
   malformedState: boolean;
   mqtt: MqttStatus;
   slaves: CentralSlave[];
+  /** Central com versão antiga do provisionamento: aceita o POST, mas ignora `remove` */
+  ignoresRemove?: boolean;
 }
 
 export interface SimTbAsset {
@@ -95,6 +105,8 @@ export interface SimTbDevice {
   assetId: string | null;
   additionalInfo: Record<string, unknown>;
   attrs: Record<string, unknown>;
+  /** Chaves de telemetria (timeseries) já recebidas pelo device */
+  telemetryKeys?: string[];
 }
 export interface SimGcdrAsset {
   id: string;
@@ -126,6 +138,8 @@ export interface SimIngestionDevice {
   assetId: string;
   gatewayId: string;
   slaveId: number;
+  /** Remoção LÓGICA: some das leituras e do `/devices/lookup`, mas o par (gateway, slaveId) e o id seguem reservados */
+  isDeleted?: boolean;
 }
 
 export interface SimWorld {
@@ -300,7 +314,21 @@ export type SimOp =
   | 'tb.createDevice'
   | 'tb.deviceOwner'
   | 'tb.deviceRelation'
-  | 'tb.deviceAttrs';
+  | 'tb.deviceAttrs'
+  // Slice D — desfazer
+  | 'central.removeSlaves'
+  | 'tb.getDevice'
+  | 'tb.telemetryKeys'
+  | 'tb.deleteDevice'
+  | 'ingestion.deleteDevice'
+  | 'gcdr.getDevice'
+  | 'gcdr.deleteDevice'
+  | 'tb.getAsset'
+  | 'tb.assetOccupants'
+  | 'tb.deleteAsset'
+  | 'gcdr.getAsset'
+  | 'gcdr.assetOccupants'
+  | 'gcdr.deleteAsset';
 
 export type SimFailureMode =
   | 'reject'
@@ -525,7 +553,7 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
   }
 
   async function lookupIngestionDevice(p: FrozenItemPlan): Promise<LookupResult> {
-    const r = await call('ingestion.getDevice', p.name, false, () => world.ingestion.devices.filter((d) => d.id === p.ingestionId));
+    const r = await call('ingestion.getDevice', p.name, false, () => world.ingestion.devices.filter((d) => d.id === p.ingestionId && !d.isDeleted));
     if (r.outcome !== 'success' || !r.body) return { ok: false };
     if (r.body.length === 0) return { ok: true, found: false };
     const d = r.body[0];
@@ -711,7 +739,8 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
       blockers.push({ kind: 'infrastructure', message: 'Ingestion indisponível: não foi possível autenticar.' });
     } else {
       const pairs = await call('ingestion.lookup', undefined, false, () =>
-        world.ingestion.devices.filter((d) => items.some((it) => d.gatewayId === ingestionGatewayIdOf({ id: it.centralId }) && d.slaveId === slaveOf.get(it.itemKey)))
+        // como o `/devices/lookup` real: registros removidos logicamente NÃO aparecem (mas o par segue reservado na escrita)
+        world.ingestion.devices.filter((d) => !d.isDeleted && items.some((it) => d.gatewayId === ingestionGatewayIdOf({ id: it.centralId }) && d.slaveId === slaveOf.get(it.itemKey)))
       );
       if (pairs.outcome !== 'success') {
         blockers.push({ kind: 'infrastructure', message: 'Ingestion indisponível: não foi possível conferir os pares central/slave.' });
@@ -972,6 +1001,13 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
         emit({ system: 'preflight', status: 'error', message });
         return finish();
       }
+      if (op.undo) {
+        // desfazer aceito ⇒ a gravação deste lote acabou (o `finally` ainda retoma o MQTT, se houver obrigação)
+        outcome = 'blocked';
+        message = 'O desfazer deste lote já foi aceito: a gravação não pode ser retomada. Nenhuma nova gravação foi feita.';
+        emit({ system: 'preflight', status: 'error', message });
+        return finish();
+      }
 
       // ── Pre-flight (por central): leituras, sem escrita ───────────────────
       const centralIds = Object.keys(op.centrals);
@@ -1005,7 +1041,7 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
           const sameId = state.body.find((s) => s.id === p.slaveId);
           const mine = !!sameId && sameId.name === p.name && sameId.addr_low === p.addrLow && sameId.addr_high === p.addrHigh;
           const pairTaken = state.body.find((s) => s.id !== p.slaveId && s.addr_low === p.addrLow && s.addr_high === p.addrHigh);
-          const ingTaken = world.ingestion.devices.find((d) => d.gatewayId === ingestionGatewayIdOf({ id }) && d.slaveId === p.slaveId && d.id !== p.ingestionId);
+          const ingTaken = world.ingestion.devices.find((d) => !d.isDeleted && d.gatewayId === ingestionGatewayIdOf({ id }) && d.slaveId === p.slaveId && d.id !== p.ingestionId);
           world.log.push({ op: 'ingestion.lookup', mutation: false, key: p.name });
           if ((sameId && !mine) || pairTaken || ingTaken) {
             outcome = 'conflict';
@@ -1460,12 +1496,191 @@ export function createSimulatedAddDeviceProvisioner(options: SimulatedProvisione
     return j;
   }
 
+  // ── Slice D — "Desfazer lote": as portas sobre o mundo simulado ─────────────
+
+  function undoPorts(): UndoPorts {
+    const cust = world.customer;
+    const asRead = <T>(r: CallResult<T | null>): UndoRead<T> => {
+      if (r.outcome !== 'success') return { ok: false, ...(r.error ? { error: r.error } : {}) };
+      return r.body ? { ok: true, found: true, value: r.body } : { ok: true, found: false };
+    };
+    const asWrite = (r: CallResult<unknown>) => ({ outcome: r.outcome, ...(r.error ? { error: r.error } : {}) });
+    const drop = <T extends { id: string }>(list: T[], id: string) => {
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) throw new SimHttpError(404, 'não encontrado');
+      list.splice(i, 1);
+      return true;
+    };
+    return {
+      customers: () => ({ tb: cust.tbId, gcdr: cust.gcdrId, ingestion: cust.ingestionId }),
+      async revalidate(op) {
+        if (activeCustomer() !== op.customerTB_ID || cust.tbId !== op.customerTB_ID || cust.gcdrId !== op.gcdrCustomerId) {
+          return `Este cadastro pertence a outro shopping (${op.customerName || op.customerTB_ID}) — abra o dashboard correto.`;
+        }
+        const tree = await call('gcdr.tree', undefined, false, () => true);
+        if (tree.outcome !== 'success') return 'GCDR indisponível: não foi possível revalidar o cliente. Nada foi removido.';
+        for (const id of Array.from(new Set(op.plan.map((p) => p.centralId)))) {
+          const c = world.centrals[id];
+          if (!c) return `A central ${id} não pertence mais a este cliente no GCDR. Nada foi removido.`;
+          const recorded = op.centrals[id]?.hardwareId;
+          if (recorded !== undefined && centralHostIdOf({ id, hardwareId: recorded }) !== centralHostIdOf(c)) {
+            return `O hardware da central ${c.name} mudou no GCDR depois da gravação deste lote. Nada foi removido — confira a central.`;
+          }
+        }
+        return null;
+      },
+      centralName: (id) => world.centrals[id]?.name || id,
+      async centralState(id) {
+        const r = await readCentralState(id);
+        return r.outcome === 'success' && r.body ? { ok: true, slaves: r.body } : { ok: false, ...(r.error ? { error: r.error } : {}) };
+      },
+      async mqttStatus(id) {
+        const r = await readMqtt(id);
+        return r.outcome === 'success' && r.body ? r.body : 'unknown';
+      },
+      async setMqtt(id, intent) {
+        const value = intent === 'ENABLE' ? 'enable' : 'disable';
+        await setMqtt(id, value);
+        const r = await readMqtt(id);
+        return r.outcome === 'success' && r.body === value;
+      },
+      async removeSlaves(centralId, slaveIds) {
+        const snapshot = (machineAt(hostOf(centralId))?.slaves || []).map((s) => ({ ...s }));
+        const r = await centralCall('central.removeSlaves', centralId, true, (c) => {
+          if (!c.ignoresRemove) c.slaves = c.slaves.filter((s) => !slaveIds.includes(s.id));
+          return true;
+        });
+        if (r.outcome !== 'success' && r.body === true) {
+          // `partial`: a central removeu só o primeiro slave
+          const c = machineAt(hostOf(centralId)) as SimCentral;
+          snapshot.filter((s) => slaveIds.slice(1).includes(s.id) && !c.slaves.some((x) => x.id === s.id)).forEach((s) => c.slaves.push(s));
+        }
+        return asWrite(r);
+      },
+      async getDevice(system, id, name) {
+        if (system === 'tb') {
+          return asRead<UndoDeviceFacts>(
+            await call('tb.getDevice', name, false, () => {
+              const d = world.tb.devices.find((x) => x.id === id);
+              return d ? { id: d.id, name: d.name, customerId: d.customerId, batchId: d.additionalInfo?.provisioningBatchId, itemKey: d.additionalInfo?.provisioningItemKey } : null;
+            })
+          );
+        }
+        if (system === 'gcdr') {
+          return asRead<UndoDeviceFacts>(
+            await call('gcdr.getDevice', name, false, () => {
+              const d = world.gcdr.devices.find((x) => x.id === id);
+              return d
+                ? { id: d.id, name: d.name, customerId: d.customerId, batchId: d.metadata?.provisioningBatchId, itemKey: d.metadata?.provisioningItemKey, source: d.metadata?.source, centralId: d.centralId, slaveId: d.slaveId }
+                : null;
+            })
+          );
+        }
+        return asRead<UndoDeviceFacts>(
+          await call('ingestion.getDevice', name, false, () => {
+            const d = world.ingestion.devices.find((x) => x.id === id && !x.isDeleted);
+            return d ? { id: d.id, name: d.name, customerId: d.customerId, gatewayId: d.gatewayId, slaveId: d.slaveId } : null;
+          })
+        );
+      },
+      async tbTelemetryKeys(id, name) {
+        const r = await call('tb.telemetryKeys', name, false, () => (world.tb.devices.find((x) => x.id === id)?.telemetryKeys || []).slice());
+        return r.outcome === 'success' && r.body ? { ok: true, keys: r.body } : { ok: false };
+      },
+      async deleteDevice(system, id, name) {
+        if (system === 'tb') return asWrite(await call('tb.deleteDevice', name, true, () => drop(world.tb.devices, id)));
+        if (system === 'gcdr') return asWrite(await call('gcdr.deleteDevice', name, true, () => drop(world.gcdr.devices, id)));
+        return asWrite(
+          await call('ingestion.deleteDevice', name, true, () => {
+            const d = world.ingestion.devices.find((x) => x.id === id && !x.isDeleted);
+            if (!d) throw new SimHttpError(404, 'não encontrado');
+            d.isDeleted = true; // remoção lógica: a linha (e o par gateway/slave) continua no banco
+            return true;
+          })
+        );
+      },
+      async getAsset(system, id, name) {
+        if (system === 'tb') {
+          return asRead<UndoAssetFacts>(
+            await call('tb.getAsset', name, false, () => {
+              const a = world.tb.assets.find((x) => x.id === id);
+              return a ? { id: a.id, name: a.name, customerId: a.customerId, batchId: a.additionalInfo?.provisioningBatchId } : null;
+            })
+          );
+        }
+        return asRead<UndoAssetFacts>(
+          await call('gcdr.getAsset', name, false, () => {
+            const a = world.gcdr.assets.find((x) => x.id === id);
+            return a ? { id: a.id, name: a.name, customerId: a.customerId, batchId: a.metadata?.provisioningBatchId } : null;
+          })
+        );
+      },
+      async assetOccupants(system, id, name) {
+        const r =
+          system === 'tb'
+            ? await call('tb.assetOccupants', name, false, () => world.tb.devices.filter((d) => d.assetId === id).length)
+            : await call('gcdr.assetOccupants', name, false, () => world.gcdr.devices.filter((d) => d.assetId === id).length);
+        return r.outcome === 'success' && typeof r.body === 'number' ? { ok: true, count: r.body } : { ok: false };
+      },
+      async deleteAsset(system, id, name) {
+        if (system === 'tb') return asWrite(await call('tb.deleteAsset', name, true, () => drop(world.tb.assets, id)));
+        return asWrite(await call('gcdr.deleteAsset', name, true, () => drop(world.gcdr.assets, id)));
+      },
+      sleep,
+      now,
+    };
+  }
+
+  /** Dry run do desfazer: só leituras do mundo simulado. */
+  async function planUndo(op: OperationRecord): Promise<UndoBatchPlan> {
+    return planUndoWith(op, undoPorts());
+  }
+
+  /**
+   * Desfazer sobre o mundo simulado. Depois de um `halt-*` (aba fechada) o "processo morreu": nenhuma
+   * porta responde, nada é persistido e nenhum evento sai — nem a retomada do MQTT.
+   */
+  async function undo(op: OperationRecord, acceptance: UndoAcceptance | null, onEvent: (e: WizardStepEvent) => void, persist: (op: OperationRecord) => void): Promise<UndoBatchResult> {
+    let halted = false;
+    const raw = undoPorts() as unknown as Record<string, unknown>;
+    const ports: Record<string, unknown> = {};
+    Object.keys(raw).forEach((k) => {
+      const fn = raw[k] as (...a: unknown[]) => unknown;
+      if (k === 'customers' || k === 'centralName' || k === 'now') {
+        ports[k] = fn;
+        return;
+      }
+      ports[k] = async (...a: unknown[]) => {
+        if (halted) throw new SimHalt('após a interrupção');
+        try {
+          return await fn(...a);
+        } catch (err) {
+          if (err instanceof SimHalt) halted = true;
+          throw err;
+        }
+      };
+    });
+    return runUndo(
+      op,
+      acceptance,
+      ports as unknown as UndoPorts,
+      (e) => {
+        if (!halted) onEvent(e);
+      },
+      (o) => {
+        if (!halted) persist(o);
+      }
+    );
+  }
+
   return {
     world,
     context,
     plan,
     apply,
     lookup,
+    planUndo,
+    undo,
     inject: (failure) => {
       failures.push({ ...failure });
     },

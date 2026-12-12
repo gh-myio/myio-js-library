@@ -3119,6 +3119,10 @@ const _manualDeviceProvisioner = { options: _manualOptions, plan: _manualPlan, a
 // (`createAddDeviceProvisioner`, testável). Aqui fica só o que é do host: URLs, credenciais
 // (as constantes MANUAL_PROV_* do RFC-0240, referenciadas pelo nome) e a identidade do dashboard.
 // ATENÇÃO: com este bloco publicado, o "+" de energia/Lojas GRAVA em produção (usuários MYIO).
+// ATENÇÃO (Slice D): `planUndo`/`undo` publicam o "Desfazer lote" — ele REMOVE em produção (central,
+// ThingsBoard, Ingestion, GCDR) os dispositivos que o próprio lote criou, sempre atrás do mesmo gate MYIO
+// e só depois de o operador aceitar o plano de desfazer. As regras (posse por marcador, central
+// primeiro e conferida, retomada) ficam na biblioteca (`undo.ts`).
 const WIZARD_HTTP_TIMEOUT_MS = 60000;
 
 /**
@@ -3260,11 +3264,30 @@ async function _wizardLookup(op, itemKey) {
   return _wizardCore().lookup(op, itemKey);
 }
 
+/** Slice D — plano de desfazer (dry run): só leituras; diz o que seria removido e o que não será tocado. */
+async function _wizardPlanUndo(op) {
+  const core = _wizardCore();
+  if (typeof core.planUndo !== 'function') {
+    throw new Error('Biblioteca MyIO desatualizada (sem o desfazer do wizard) — atualize a versão da lib.');
+  }
+  return core.planUndo(op);
+}
+/** Slice D — executa (ou, com `acceptance = null`, retoma) o desfazer aceito pelo operador. */
+async function _wizardUndo(op, acceptance, onEvent, persist) {
+  const core = _wizardCore();
+  if (typeof core.undo !== 'function') {
+    throw new Error('Biblioteca MyIO desatualizada (sem o desfazer do wizard) — atualize a versão da lib.');
+  }
+  return core.undo(op, acceptance, onEvent, persist);
+}
+
 const _addDeviceProvisioner = {
   context: _wizardContext,
   plan: _wizardPlan,
   apply: _wizardApply,
   lookup: _wizardLookup,
+  planUndo: _wizardPlanUndo,
+  undo: _wizardUndo,
 };
 /** Biblioteca antiga (sem o núcleo) ⇒ `undefined`: o TELEMETRY cai no modal anterior, com o aviso. */
 function _wizardPublishedProvisioner() {

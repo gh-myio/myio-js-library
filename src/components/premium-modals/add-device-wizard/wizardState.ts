@@ -38,6 +38,8 @@ import type {
   OperationRecord,
   PlanBlocker,
   PlannedItem,
+  UndoBatchPlan,
+  UndoBatchResult,
   WizardAsset,
   WizardStepEvent,
 } from './types';
@@ -63,7 +65,12 @@ export type WizardPhase =
   | 'aborted'
   | 'draft-saved'
   | 'storage-stop'
-  | 'fatal';
+  | 'fatal'
+  // Slice D — "Desfazer lote"
+  | 'undo-planning'
+  | 'undo-plan'
+  | 'undoing'
+  | 'undo-result';
 
 export interface WizardState {
   phase: WizardPhase;
@@ -92,6 +99,9 @@ export interface WizardState {
   result: AddDeviceBatchResult | null;
   message: string | null;
   events: WizardStepEvent[];
+  /** Slice D — plano de desfazer (dry run) em exibição, aguardando o aceite explícito */
+  undoPlan: UndoBatchPlan | null;
+  undoResult: UndoBatchResult | null;
 }
 
 export type WizardField =
@@ -130,7 +140,15 @@ export type WizardAction =
   | { type: 'OP_UPDATED'; op: OperationRecord }
   | { type: 'SHOW_OPERATION'; op: OperationRecord }
   | { type: 'REPLAN_START'; itemKeys: string[]; items: AddDeviceItemInput[] }
-  | { type: 'MESSAGE'; message: string | null };
+  | { type: 'MESSAGE'; message: string | null }
+  // Slice D — "Desfazer lote"
+  | { type: 'UNDO_PLAN_START'; op: OperationRecord }
+  | { type: 'UNDO_PLAN_RESULT'; plan: UndoBatchPlan }
+  | { type: 'UNDO_PLAN_FAILED'; message: string }
+  | { type: 'UNDO_CANCEL' }
+  | { type: 'UNDO_START'; op: OperationRecord }
+  | { type: 'UNDO_RESULT'; result: UndoBatchResult }
+  | { type: 'SHOW_UNDO'; op: OperationRecord };
 
 export function initialWizardState(): WizardState {
   return {
@@ -156,6 +174,8 @@ export function initialWizardState(): WizardState {
     result: null,
     message: null,
     events: [],
+    undoPlan: null,
+    undoResult: null,
   };
 }
 
@@ -836,6 +856,27 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return { ...state, phase: 'validating', replanKeys: action.itemKeys, message: null };
     case 'MESSAGE':
       return { ...state, message: action.message };
+    case 'UNDO_PLAN_START':
+      return { ...state, phase: 'undo-planning', op: action.op, undoPlan: null, undoResult: null, result: null, events: [], message: null };
+    case 'UNDO_PLAN_RESULT':
+      return { ...state, phase: 'undo-plan', undoPlan: action.plan, message: null };
+    case 'UNDO_PLAN_FAILED':
+      return { ...state, phase: 'result', undoPlan: null, result: null, message: action.message };
+    case 'UNDO_CANCEL':
+      // nada foi removido: o plano de desfazer é descartado e a operação volta a ser mostrada
+      return { ...state, phase: 'result', undoPlan: null, result: null, events: [], message: null };
+    case 'UNDO_START':
+      return { ...state, phase: 'undoing', op: action.op, undoPlan: null, undoResult: null, events: [], message: null };
+    case 'UNDO_RESULT':
+      return {
+        ...state,
+        phase: action.result.outcome === 'storage-stop' ? 'storage-stop' : 'undo-result',
+        undoResult: action.result,
+        op: action.result.op,
+        message: action.result.message ?? null,
+      };
+    case 'SHOW_UNDO':
+      return { ...state, phase: 'undo-result', op: action.op, undoPlan: null, undoResult: null, result: null, events: [], message: null };
     default:
       return state;
   }
