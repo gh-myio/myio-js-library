@@ -193,25 +193,40 @@ describe('S2 — value resolvers', () => {
     expect(devs[1].value).toBeNull();
   });
 
-  it('fetchDomainTotalsResolver: URL, auth header, envelopes, errors', async () => {
-    const fetchImpl = vi.fn(async () => ok({ data: [{ id: 'ing-1', total_value: 9 }] }));
+  it('fetchDomainTotalsResolver: /summary URL, auth header, pagination, null totals, errors', async () => {
+    const fetchImpl = vi.fn(async () =>
+      ok({ devices: [{ id: 'ing-1', total: 9 }, { id: 'ing-0', total: null }], pagination: { total: 2 }, period: {} })
+    );
     const r = await fetchDomainTotalsResolver({
       dataApiHost: 'https://data.test/api/v1', ingestionCustomerId: 'cust-1', domainCode: 'gas',
       period: PERIOD, token: 'tok', fetchImpl,
     });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, any];
-    expect(url).toContain('https://data.test/api/v1/telemetry/customers/cust-1/gas/devices/totals?');
+    expect(url).toContain('https://data.test/api/v1/telemetry/customers/cust-1/summary?');
+    expect(url).toContain('readingType=gas');
+    expect(url).toContain('includeSeries=0');
     expect(url).toContain('deep=1');
     expect(url).toContain('granularity=1d');
     expect(new URL(url).searchParams.get('startTime')).toBe(PERIOD.startISO);
     expect(init.headers.Authorization).toBe('Bearer tok');
     expect(r.get({ slaveId: '', centralId: '', ingestionId: 'ing-1' })).toBe(9);
+    // total: null = no data in the period → no value (never 0)
+    expect(r.get({ slaveId: '', centralId: '', ingestionId: 'ing-0' })).toBeNull();
 
-    const bare = await fetchDomainTotalsResolver({
+    // page 2 is fetched with the period the API fixed on page 1
+    const paged = vi.fn(async (u: string) =>
+      new URL(u).searchParams.get('page') === '1'
+        ? ok({ devices: [{ id: 'x', total: 1 }], pagination: { total: 2 }, period: { start: 'S', end: 'E' } })
+        : ok({ devices: [{ id: 'y', slaveId: 7, gatewayId: 'gw', total: 2 }] })
+    );
+    const two = await fetchDomainTotalsResolver({
       dataApiHost: 'https://h', ingestionCustomerId: 'c', domainCode: 'd', period: PERIOD, token: 't',
-      fetchImpl: async () => ok([{ id: 'x', total: 1 }]),
+      fetchImpl: paged as any,
     });
-    expect(bare.get({ slaveId: '', centralId: '', ingestionId: 'x' })).toBe(1);
+    expect(paged).toHaveBeenCalledTimes(2);
+    expect(new URL(String(paged.mock.calls[1][0])).searchParams.get('startTime')).toBe('S');
+    expect(two.get({ slaveId: '', centralId: '', ingestionId: 'x' })).toBe(1);
+    expect(two.get({ slaveId: 7 as any, centralId: 'gw', ingestionId: '' })).toBe(2);
 
     await expect(
       fetchDomainTotalsResolver({ dataApiHost: 'https://h', ingestionCustomerId: '', domainCode: 'd', period: PERIOD, token: 't', fetchImpl })
@@ -221,7 +236,7 @@ describe('S2 — value resolvers', () => {
         dataApiHost: 'https://h', ingestionCustomerId: 'c', domainCode: 'd', period: PERIOD, token: 't',
         fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
       })
-    ).rejects.toThrow('HTTP 503');
+    ).rejects.toThrow(/HTTP 503/);
   });
 
   it('fetchLatestReadingResolver: per-device call on the domain path, last point, failures skipped', async () => {
@@ -316,9 +331,13 @@ describe('S2 — v-5.4.0 controller is domain-agnostic and publishes the v-5.2.0
     expect((window as any).STATE.itemsBase.find((x: any) => x.gcdrDeviceId === 'g-1').value).toBe(321.5);
 
     const urls = h.fetchMock.mock.calls.map((c) => String(c[0]));
-    expect(urls.some((u) => u.includes('/telemetry/customers/ing-customer-1/energy/devices/totals'))).toBe(true);
-    expect(urls.some((u) => u.includes('/telemetry/customers/ing-customer-1/water/devices/totals'))).toBe(true);
-    // the fixture has no device in the instantaneous domain → no totals call for it either
-    expect(urls.some((u) => u.includes('/temperature/devices/totals'))).toBe(false);
+    const summaryOf = (code: string) => (u: string) =>
+      u.includes('/telemetry/customers/ing-customer-1/summary?') && u.includes(`readingType=${code}`);
+    expect(urls.some(summaryOf('energy'))).toBe(true);
+    expect(urls.some(summaryOf('water'))).toBe(true);
+    // the fixture has no device in the instantaneous domain → no summary call for it either
+    expect(urls.some(summaryOf('temperature'))).toBe(false);
+    // the slow legacy route is never called
+    expect(urls.some((u) => u.includes('/devices/totals'))).toBe(false);
   });
 });

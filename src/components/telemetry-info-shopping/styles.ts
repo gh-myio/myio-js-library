@@ -88,6 +88,13 @@ export const TELEMETRY_INFO_SHOPPING_STYLES = `
   letter-spacing: -0.01em !important;
 }
 
+.telemetry-info-root .tis-title .tis-title-info {
+  margin-left: 6px !important;
+  font-size: 13px !important;
+  opacity: 1 !important;
+  vertical-align: baseline !important;
+}
+
 .telemetry-info-root .tis-btn-expand {
   background: var(--tis-primary) !important;
   color: white !important;
@@ -197,11 +204,12 @@ export const TELEMETRY_INFO_SHOPPING_STYLES = `
 }
 
 /* ========== STATS ========== */
+/* Value on its own line, share right below it (inline they collide in the narrow side panel). */
 .telemetry-info-root .tis-stat-row {
   display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 8px !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 2px !important;
   font-size: 12px !important;
   line-height: 1.3 !important;
 }
@@ -216,15 +224,15 @@ export const TELEMETRY_INFO_SHOPPING_STYLES = `
   color: var(--tis-text) !important;
   text-align: left !important;
   font-variant-numeric: tabular-nums !important;
-  flex: 1 !important;
 }
 
 .telemetry-info-root .tis-stat-perc {
-  color: var(--tis-accent) !important;
-  font-weight: 500 !important;
-  font-size: 10px !important;
-  text-align: right !important;
-  flex-shrink: 0 !important;
+  /* Neutral text colour: the light-green accent was unreadable on the white card. */
+  color: var(--tis-text-secondary) !important;
+  font-weight: 600 !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  text-align: left !important;
   font-variant-numeric: tabular-nums !important;
   white-space: nowrap !important;
 }
@@ -590,7 +598,10 @@ export const TELEMETRY_INFO_SHOPPING_STYLES = `
 }
 
 .telemetry-info-root.tis-maximized .tis-grid {
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important;
+  /* Cards keep their height; the chart row takes everything that is left of the screen. */
+  grid-template-rows: auto !important;
+  grid-auto-rows: minmax(300px, 1fr) !important;
   gap: 16px !important;
 }
 
@@ -608,18 +619,40 @@ export const TELEMETRY_INFO_SHOPPING_STYLES = `
 
 .telemetry-info-root.tis-maximized .tis-chart-card {
   min-height: 300px !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.telemetry-info-root.tis-maximized .tis-chart-card .tis-card-body {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
 }
 
 .telemetry-info-root.tis-maximized .tis-chart-container {
-  height: 250px !important;
-  min-height: 250px !important;
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 220px !important;
+  position: relative !important;
 }
 
+/* The canvas takes the whole free box; the chart is redrawn at that size without a fixed
+   aspect ratio (syncMainChartSize), so the pie stays round and as large as the height allows. */
 .telemetry-info-root.tis-maximized .tis-chart-container canvas {
-  max-height: 250px !important;
-  max-width: 250px !important;
-  width: 250px !important;
-  height: 250px !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.telemetry-info-root.tis-maximized .tis-chart-legend {
+  gap: 16px !important;
+  padding-top: 12px !important;
+}
+
+.telemetry-info-root.tis-maximized .tis-legend-item {
+  font-size: 13px !important;
 }
 
 /* Hide expand button when maximized (use maximize button instead) */

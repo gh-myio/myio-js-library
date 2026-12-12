@@ -180,6 +180,11 @@ export interface TelemetryGridShoppingParams {
    * range, alarm filter and the summary card.
    */
   enhancedFilters?: boolean;
+  /**
+   * "Device Map" button in the filter modal footer (pipe-delimited export of the grid's devices).
+   * Asked at every modal open — return true only for support users.
+   */
+  canExportDeviceMap?: () => boolean;
   /** `deviceProfile` code → label for the "Tipo" quick filters (default: the code). */
   profileLabels?: Record<string, string> | null;
   /** Period printed in the PDF / XLS / CSV exports. */

@@ -54,6 +54,8 @@ import type { TelemetryDevice } from '../telemetry-grid-shopping/types';
 
 let infoViewSeq = 0;
 const TOTAL_KEY = 'total';
+/** `data-tip` of the (i) beside the panel title: every column at a glance. */
+const SUMMARY_KEY = '__summary';
 
 // Chart.js type (loaded externally)
 type ChartInstance = {
@@ -182,7 +184,11 @@ export class TelemetryInfoShoppingView {
 
     return `
       <header class="tis-header">
-        <h2 class="tis-title" id="infoTitleHeader">${title}</h2>
+        <h2 class="tis-title" id="infoTitleHeader"><span id="infoTitleText">${title}</span>${
+          this.isGeneric && this.params.deviceTooltips
+            ? `<span class="tis-tooltip tis-tooltip-trigger tis-title-info" data-tip="${SUMMARY_KEY}" role="button" tabindex="0" aria-label="Resumo">ℹ️</span>`
+            : ''
+        }</h2>
         ${
           this.params.showExpandButton !== false
             ? `
@@ -1098,12 +1104,44 @@ export class TelemetryInfoShoppingView {
     return this.breakdownResult?.entries.find((e) => e.key === key);
   }
 
+  /** (i) beside the panel title: one row per column (value, share, devices) and the total. */
+  private buildSummaryTooltip(): { icon: string; title: string; content: string } {
+    const fmt = (v: number) => this.formatGeneric(v);
+    const cols = this.params.columns || [];
+    const rows: Array<[string, string]> = [];
+    let devices = 0;
+    if (this.isInstant) {
+      for (const c of cols) {
+        const s = this.instantStats(c.key);
+        devices += s.count;
+        rows.push([c.label, `${s.mean === null ? '—' : fmt(s.mean)} · ${this.countLabel(s.count)}`]);
+      }
+    } else {
+      for (const e of this.breakdownResult?.entries || []) {
+        const count = e.role === 'residual' ? 0 : this.devicesOf(e.key).length;
+        devices += count;
+        const share = e.perc == null ? '' : ` (${formatPercentage(e.perc)})`;
+        rows.push([e.label, `${fmt(e.total)}${share}${count ? ` · ${this.countLabel(count)}` : ''}`]);
+      }
+      rows.push([this.totalCardTitle(), fmt(this.breakdownResult?.activeTotal || 0)]);
+    }
+    rows.push(['Dispositivos', String(devices)]);
+    const title = this.root.querySelector('#infoTitleText')?.textContent?.trim() || '';
+    return {
+      icon: '📊',
+      title: title ? `Resumo — ${title}` : 'Resumo',
+      content: buildInfoGroupTooltipContent({ rows, formatValue: fmt }),
+    };
+  }
+
   /** InfoTooltip options for the (i) of one card. */
   private buildTooltip(key: string): { icon: string; title: string; content: string } {
     const devices = key === INFO_RESIDUAL_KEY ? [] : this.devicesOf(key);
     const footer = devices.length ? buildInfoExportFooter(this.uid, key) : '';
     const fmt = (v: number) => this.formatGeneric(v);
     const rule = this.boundBreakdown;
+
+    if (key === SUMMARY_KEY) return this.buildSummaryTooltip();
 
     if (this.isInstant) {
       const stats =
@@ -1533,7 +1571,7 @@ export class TelemetryInfoShoppingView {
   }
 
   setLabel(label: string): void {
-    const titleEl = this.root.querySelector('#infoTitleHeader');
+    const titleEl = this.root.querySelector('#infoTitleText') || this.root.querySelector('#infoTitleHeader');
     if (titleEl) {
       titleEl.textContent = label;
     }
@@ -1629,6 +1667,33 @@ export class TelemetryInfoShoppingView {
       this.maximizeBtnEl.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18">${icon}</svg>`;
     }
 
+    this.syncMainChartSize();
     this.params.onExpandClick?.();
+  }
+
+  /**
+   * Maximized: the canvas fills the chart area, so the chart must be drawn at that exact size
+   * (no fixed aspect ratio) — otherwise its drawing buffer and its box differ and the pie is
+   * squeezed. Back in the panel the fixed square canvas and the default ratio apply again.
+   */
+  private syncMainChartSize(): void {
+    const apply = () => {
+      const chart = this.mainChart as unknown as {
+        options?: { maintainAspectRatio?: boolean };
+        resize?: () => void;
+        update?: () => void;
+      } | null;
+      if (!chart) return;
+      try {
+        if (chart.options) chart.options.maintainAspectRatio = !this.isMaximized;
+        chart.resize?.();
+        chart.update?.();
+      } catch (err) {
+        this.log('chart resize failed:', err);
+      }
+    };
+    // After the layout of the new mode (and once more after the maximize animation).
+    requestAnimationFrame(apply);
+    setTimeout(apply, 350);
   }
 }

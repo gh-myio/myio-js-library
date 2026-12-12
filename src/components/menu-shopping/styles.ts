@@ -211,9 +211,9 @@ export const MENU_SHOPPING_STYLES = `
 .${PREFIX}-tab {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 12px 16px;
+  padding: 10px 14px;
   color: var(--text);
   text-decoration: none;
   border: none;
@@ -221,7 +221,7 @@ export const MENU_SHOPPING_STYLES = `
   border-radius: 0;
   background: transparent;
   cursor: pointer;
-  font-size: 16px;
+  font-size: 14px;
   font-family: inherit;
   text-align: left;
   transition: background 0.2s ease, color 0.2s ease;
@@ -244,10 +244,10 @@ export const MENU_SHOPPING_STYLES = `
 }
 
 .${PREFIX}-tab-icon {
-  font-size: 20px;
+  font-size: 17px;
   display: inline-block;
   flex-shrink: 0;
-  width: 24px;
+  width: 22px;
   text-align: center;
 }
 
@@ -259,11 +259,11 @@ export const MENU_SHOPPING_STYLES = `
 /* ===== Footer Section ===== */
 .${PREFIX}-footer {
   margin-top: auto;
-  padding: 16px;
+  padding: 12px;
   border-top: 1px solid var(--divider);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .${PREFIX}-footer-btn {
@@ -272,11 +272,11 @@ export const MENU_SHOPPING_STYLES = `
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 8px 12px;
   border: none;
   border-radius: var(--radius);
   background: transparent;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;

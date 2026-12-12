@@ -364,8 +364,9 @@
   route('POST', 'data', /\/auth$/, () =>
     json({ access_token: 'mock-ingestion-token', token_type: 'Bearer', expires_in: 3600 })
   );
-  route('GET', 'data', /\/telemetry\/customers\/([^/]+)\/([^/]+)\/devices\/totals$/, async (c) => {
-    const code = decodeURIComponent(c.m[2]);
+  // Rota /summary (a mesma da v-5.2.0): uma página com todos os devices do domínio.
+  route('GET', 'data', /\/telemetry\/customers\/([^/]+)\/summary$/, async (c) => {
+    const code = c.q.get('readingType') || '';
     const gate = await domainGate(code);
     if (gate) return gate;
     const rows = state.devices
@@ -375,12 +376,16 @@
       .map((d) => ({
         id: d.ingestionId,
         name: d.name,
-        deviceType: d.deviceProfile,
         slaveId: d.slaveId,
         gatewayId: d.centralId,
-        total_value: D.periodTotal(d, c.q.get('startTime'), c.q.get('endTime')),
+        total: D.periodTotal(d, c.q.get('startTime'), c.q.get('endTime')),
       }));
-    return json({ data: rows });
+    return json({
+      devices: rows,
+      pagination: { total: rows.length },
+      period: { start: c.q.get('startTime'), end: c.q.get('endTime') },
+      summary: null,
+    });
   });
   route('GET', 'data', /\/telemetry\/devices\/([^/]+)\/([^/]+)$/, async (c) => {
     const code = decodeURIComponent(c.m[2]);

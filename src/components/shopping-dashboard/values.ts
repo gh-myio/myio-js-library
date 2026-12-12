@@ -5,8 +5,9 @@
  * API and joined into the classified devices. Two strategies exist, selected per domain by the
  * domain descriptor's `valueSource` (never by comparing a domain code):
  *
- *  - `customer-totals` — one call per domain:
- *      GET {dataApiHost}/telemetry/customers/{ingestionCustomerId}/{domainCode}/devices/totals
+ *  - `customer-totals` — the customer summary route, paginated (200 devices per page):
+ *      GET {dataApiHost}/telemetry/customers/{ingestionCustomerId}/summary?readingType={domainCode}
+ *    (same route v-5.2.0 uses; the old `/{domain}/devices/totals` takes tens of seconds)
  *  - `device-latest`   — one call per device, latest point of the series:
  *      GET {dataApiHost}/telemetry/devices/{ingestionId}/{domainCode}
  *
@@ -14,6 +15,8 @@
  */
 
 import type { ShoppingDeviceMeta } from './engine';
+import { fetchCustomerSummary } from '../../services/ingestion/customerSummary';
+import type { SummaryReadingType } from '../../services/ingestion/customerSummary';
 
 /** How a domain's values are obtained. */
 export type DomainValueSource = 'customer-totals' | 'device-latest';
@@ -111,24 +114,32 @@ export interface FetchDomainTotalsParams {
   fetchImpl?: FetchLike;
 }
 
-/** `customer-totals` strategy: one call for the whole domain. Throws on HTTP / config errors. */
+/**
+ * `customer-totals` strategy: the customer `/summary` route for the domain (all pages).
+ * A device with `total: null` (no data in the period) gets no row, so its card shows "no value"
+ * instead of 0. Throws on HTTP / config errors.
+ */
 export async function fetchDomainTotalsResolver(params: FetchDomainTotalsParams): Promise<ValueResolver> {
   const { dataApiHost, ingestionCustomerId, domainCode, period, token } = params;
   if (!ingestionCustomerId) {
     throw new Error('ingestionCustomerId ausente (customer.metadata.ingestionId não resolvido)');
   }
-  const url = new URL(
-    `${dataApiHost}/telemetry/customers/${encodeURIComponent(ingestionCustomerId)}/${encodeURIComponent(domainCode)}/devices/totals`
-  );
-  url.searchParams.set('startTime', period.startISO);
-  url.searchParams.set('endTime', period.endISO);
-  url.searchParams.set('deep', '1');
-  url.searchParams.set('granularity', '1d');
-  const resp = await resolveFetch(params.fetchImpl)(url.toString(), {
-    headers: { Authorization: `Bearer ${token}` },
+  const result = await fetchCustomerSummary({
+    dataApiHost,
+    token,
+    customerId: ingestionCustomerId,
+    readingType: domainCode as SummaryReadingType,
+    deep: true,
+    granularity: '1d',
+    includeSeries: false,
+    startTime: period.startISO,
+    endTime: period.endISO,
+    fetchImpl: resolveFetch(params.fetchImpl) as unknown as typeof fetch,
   });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return createTotalsValueResolver(rowsOf(await resp.json()));
+  const rows = (result.devices || [])
+    .filter((d) => d && d.total !== null && d.total !== undefined)
+    .map((d) => ({ id: d.id, slaveId: d.slaveId ?? null, gatewayId: d.gatewayId ?? null, total_value: d.total }));
+  return createTotalsValueResolver(rows);
 }
 
 export interface FetchLatestReadingParams {

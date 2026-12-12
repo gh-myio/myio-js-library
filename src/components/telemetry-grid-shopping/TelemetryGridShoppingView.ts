@@ -37,6 +37,8 @@ import {
   quickFilterTags,
 } from './gridFilters';
 import { injectEnhancedFilterStyles } from './enhancedFilterStyles';
+import { ColumnSummaryTooltip } from '../../utils/tooltips/ColumnSummaryTooltip';
+import type { ColumnSummaryData } from '../../utils/tooltips/ColumnSummaryTooltip';
 import { isOfflineAlarm } from '../../services/alarm/AlarmServiceOrchestrator';
 import { setAnnotationBadges } from '../card-badges';
 import type { AnnotationBadgeOptions, CardAnnotation } from '../card-badges';
@@ -66,6 +68,7 @@ export class TelemetryGridShoppingView {
   // DOM references
   private shopsListEl: HTMLElement | null = null;
   private shopsCountEl: HTMLElement | null = null;
+  private columnSummaryCleanups: Array<() => void> = [];
   private shopsTotalEl: HTMLElement | null = null;
   private searchWrapEl: HTMLElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
@@ -145,6 +148,72 @@ export class TelemetryGridShoppingView {
   /** Header / export unit: the descriptor's when given, else the fixed domain config. */
   private unitText(): string {
     return this.descriptor?.unit ?? DOMAIN_CONFIG[this.params.domain]?.unit ?? '';
+  }
+
+  /** Payload of the (i) "Resumo — <coluna>" tooltip, rebuilt at every hover. */
+  private buildColumnSummaryData(): ColumnSummaryData {
+    const instant = isInstantDomain(this.descriptor);
+    const devices = this.groupActive ? this.controller.getFilteredDevices() : [];
+    const fixed = DOMAIN_CONFIG[this.controller.getDomain()];
+    const unit = this.unitText();
+    const period = this.params.getExportPeriod?.();
+    // Local calendar day: the period end is 23:59 local, already the next day in UTC.
+    const day = (iso?: string | null) => {
+      const d = iso ? new Date(iso) : null;
+      return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('pt-BR') : '';
+    };
+    const start = day(period?.startISO);
+    const end = day(period?.endISO);
+    return {
+      title: this.params.labelWidget || CONTEXT_CONFIG[this.params.context]?.headerLabel || '',
+      periodLabel: start && end ? `${start} — ${end}` : start || end,
+      unit,
+      devices: devices.map((d) => ({
+        name: d.labelOrName || d.name || d.deviceIdentifier || d.entityId || 'Sem nome',
+        value: Number(d.val) || 0,
+        ...(instant ? { offline: d.val === null || d.val === undefined || !Number.isFinite(Number(d.val)) } : {}),
+      })),
+      formatValue: (v: number) => {
+        const text =
+          this.descriptor || !fixed ? formatDomainValue(v, this.descriptor, { withUnit: false }) : fixed.formatValue(v);
+        return unit ? `${text} ${unit}` : text;
+      },
+      ...(instant ? { mode: 'average' as const, measureLabel: this.descriptor?.name || undefined } : {}),
+    };
+  }
+
+  private attachColumnSummary(el: HTMLElement | null): void {
+    if (!el) return;
+    this.columnSummaryCleanups.push(ColumnSummaryTooltip.attach(el, () => this.buildColumnSummaryData()));
+  }
+
+  /** Pipe-delimited map of every device of this grid (support export, gated by `canExportDeviceMap`). */
+  private downloadDeviceMap(): void {
+    const cols = [
+      'tbId', 'deviceName', 'label', 'identifier', 'deviceType', 'deviceProfile', 'slaveId', 'centralId',
+      'gcdrCustomerId', 'gcdrAssetId', 'gcdrDeviceId', 'gcdrSyncAt',
+    ];
+    const clean = (v: unknown) => String(v ?? '').replace(/[|\r\n]+/g, ' ').trim();
+    const rows = this.controller.getDevices().map((d) => {
+      const x = d as TelemetryDevice & Record<string, unknown>;
+      return [
+        x.entityId, x.name || x.entityName, x.labelOrName, x.identifier || x.deviceIdentifier, x.deviceType,
+        x.deviceProfile, x.slaveId, x.centralId, x.gcdrCustomerId || x.customerId, x.gcdrAssetId, x.gcdrDeviceId,
+        x.gcdrSyncAt,
+      ].map(clean).join('|');
+    });
+    if (!rows.length) return;
+    const slug = (v: string) => v.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const group = slug(String(this.params.groupKey || this.params.labelWidget || this.params.context || 'grid'));
+    const blob = new Blob([`${cols.join('|')}\n${rows.join('\n')}`], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `device-map-${this.controller.getDomain()}-${new Date().toISOString().slice(0, 10)}-${group}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 
   private log(...args: unknown[]): void {
@@ -231,7 +300,10 @@ export class TelemetryGridShoppingView {
         <div class="shops-header-info">
           <div class="shops-header-left">
             <h2 class="shops-title" id="labelWidgetId">${labelWidget}</h2>
-            <span class="shops-count" id="shopsCount">(0)</span>
+            <span class="shops-count-wrap">
+              <span class="shops-count" id="shopsCount">(0)</span>
+              <span class="shops-col-info" id="shopsColInfo" role="button" tabindex="0" aria-label="Resumo da coluna">ℹ️</span>
+            </span>
           </div>
           <a class="shops-total" id="shopsTotal">0,00</a>
         </div>
@@ -260,7 +332,10 @@ export class TelemetryGridShoppingView {
       <div id="filterModal" class="shops-modal shops-modal--enhanced hidden" role="dialog" aria-modal="true" aria-labelledby="filterTitle">
         <div class="shops-modal-card">
           <header class="shops-modal-header">
-            <h3 id="filterTitle">Filtros & Ordenação</h3>
+            <div class="shops-modal-title-wrap">
+              <h3 id="filterTitle">Filtros & Ordenação</h3>
+              <span class="shops-col-info" id="filterColInfo" role="button" tabindex="0" aria-label="Resumo da coluna">ℹ️</span>
+            </div>
             <button class="icon-btn" id="closeFilter" aria-label="Fechar">${closeIcon.replace(/14/g, '18')}</button>
           </header>
 
@@ -316,6 +391,7 @@ export class TelemetryGridShoppingView {
           <footer class="shops-modal-footer">
             <button id="applyFilters" class="btn primary">Aplicar</button>
             <button id="resetFilters" class="btn">Resetar</button>
+            <button id="btnDownloadDeviceMap" class="btn btn-device-map" style="display:none" title="Download do mapeamento dos dispositivos">⬇ Device Map</button>
           </footer>
         </div>
       </div>
@@ -382,6 +458,7 @@ export class TelemetryGridShoppingView {
   private cacheElements(): void {
     this.shopsListEl = this.root.querySelector('#shopsList');
     this.shopsCountEl = this.root.querySelector('#shopsCount');
+    this.attachColumnSummary(this.root.querySelector<HTMLElement>('#shopsColInfo'));
     this.shopsTotalEl = this.root.querySelector('#shopsTotal');
     this.searchWrapEl = this.root.querySelector('#searchWrap');
     this.searchInputEl = this.root.querySelector('#shopsSearch');
@@ -550,6 +627,13 @@ export class TelemetryGridShoppingView {
     });
 
     if (this.params.enhancedFilters) this.bindEnhancedFilterEvents();
+    this.attachColumnSummary(this.filterModalEl.querySelector<HTMLElement>('#filterColInfo'));
+    this.filterModalEl
+      .querySelector('#btnDownloadDeviceMap')
+      ?.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.downloadDeviceMap();
+      });
   }
 
   /** Quick-filter tabs, value range and the (+) device list of the enhanced modal. */
@@ -791,6 +875,9 @@ export class TelemetryGridShoppingView {
 
     const devices = this.controller.getDevices();
     this.log('populateDeviceChecklist: found', devices.length, 'devices');
+    // Evaluated at every open: the permission may be resolved after the grid was created.
+    const mapBtn = this.filterModalEl?.querySelector<HTMLElement>('#btnDownloadDeviceMap');
+    if (mapBtn) mapBtn.style.display = this.params.canExportDeviceMap?.() ? '' : 'none';
     const filterState = this.controller.getFilterState();
     const selectedIds = new Set(filterState.selectedDeviceIds);
 
@@ -1321,6 +1408,7 @@ export class TelemetryGridShoppingView {
 
   destroy(): void {
     this.log('destroy');
+    for (const off of this.columnSummaryCleanups.splice(0)) off();
     window.removeEventListener('myio:theme-change', this.onThemeChange);
     window.removeEventListener('myio:tickets-ready', this.onTicketsReady);
     window.removeEventListener('myio:alarms-updated', this.onAlarmsUpdated);

@@ -57,6 +57,12 @@ export interface DomainDescriptor {
    * Lets the controller pick the fetch strategy without comparing domain codes.
    */
   valueSource?: 'customer-totals' | 'device-latest';
+  /**
+   * Classification-tree column keys a dashboard shows stacked in ONE layout column, top to
+   * bottom (each inner list = one stack). Columns not listed keep a column of their own; a key
+   * absent from the customer's tree is ignored. The stack sits where its first tree column was.
+   */
+  columnStacks?: string[][];
 
   // --- Card / grid binding (what a device card of this domain shows and opens) ---
   /**

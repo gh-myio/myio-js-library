@@ -26,6 +26,8 @@ export const Energy: EnergyType = {
   measureLabel: 'Consumo',
   cardType: '3F_MEDIDOR',
   deviceKinds: { default: 'meter' },
+  // v-5.2.0 layout: entry meters on top, transformers below, in a single column.
+  columnStacks: [['energy-entry', 'energy-transformers']],
   // The entry meters measure the whole building; what the other columns do not explain is
   // the unmapped residual (v-5.2.0: Entrada − Σ consumidores, validated at ±2 %).
   breakdown: {

@@ -24,6 +24,8 @@ import { clearMenuDeepLinkHash, parseMenuDeepLinkHash, setMenuDeepLinkHash } fro
 import type { MenuDeepLink } from './deepLink';
 import { performMenuShoppingLogout } from './logout';
 import { storeMenuThemeMode } from './theme';
+import { createMenuCollapseArrow } from './collapseArrow';
+import type { MenuCollapseArrow } from './collapseArrow';
 
 // Type-safe window access helpers to avoid global declaration conflicts
 const getWindow = (): any => window;
@@ -54,6 +56,7 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
     onShoppingSelectorClick,
     onLogoutClick,
     onToggleCollapse,
+    collapseArrowAnchor,
     onReportsClick,
     onGoalsClick,
     onThemeToggle,
@@ -78,6 +81,24 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
   // Render view into container
   const element = view.render();
   container.appendChild(element);
+
+  // Collapse: one path for the hamburger and the floating handle.
+  let collapseArrow: MenuCollapseArrow | null = null;
+  function toggleCollapse(): void {
+    collapsed = !collapsed;
+    view.setCollapsed(collapsed);
+    collapseArrow?.setCollapsed(collapsed);
+    emitEvent('collapse-toggle', collapsed);
+    onToggleCollapse?.(collapsed);
+  }
+  if (config.showCollapseArrow) {
+    collapseArrow = createMenuCollapseArrow({
+      anchor: collapseArrowAnchor || container,
+      collapsed,
+      theme: themeMode,
+      onToggle: toggleCollapse,
+    });
+  }
 
   // Set initial user info if provided
   if (userInfo) {
@@ -284,12 +305,7 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
     });
 
     // Hamburger click
-    view.on('hamburger-click', () => {
-      collapsed = !collapsed;
-      view.setCollapsed(collapsed);
-      emitEvent('collapse-toggle', collapsed);
-      onToggleCollapse?.(collapsed);
-    });
+    view.on('hamburger-click', toggleCollapse);
 
     // Settings click
     view.on('settings-click', () => {
@@ -352,6 +368,7 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
       themeMode = theme;
       element.setAttribute('data-theme', theme);
       view.setThemeMode(theme);
+      collapseArrow?.setTheme(theme);
       // Also update version checker theme
       if (versionCheckerInstance?.setTheme) {
         versionCheckerInstance.setTheme(theme);
@@ -413,6 +430,8 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
       versionCheckerInstance.destroy();
       versionCheckerInstance = null;
     }
+    collapseArrow?.destroy();
+    collapseArrow = null;
     view.destroy();
   }
 
@@ -448,6 +467,7 @@ export function createMenuShoppingComponent(params: MenuShoppingParams): MenuSho
     setCollapsed(isCollapsed: boolean): void {
       collapsed = isCollapsed;
       view.setCollapsed(isCollapsed);
+      collapseArrow?.setCollapsed(isCollapsed);
     },
 
     isCollapsed(): boolean {

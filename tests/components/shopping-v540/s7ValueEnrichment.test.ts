@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadController, type Harness } from './harness';
+import { loadController, summaryBody, type Harness } from './harness';
 
 const DOMAIN_A = 'energy'; // g-1 (energy-stores), g-2 (energy-commonarea)
 const DOMAIN_B = 'water'; // g-3 (water-stores)
@@ -31,22 +31,25 @@ interface PendingTotals {
   reject(err: Error): void;
 }
 
-/** Hold every `/devices/totals` request open; everything else keeps the harness fixture. */
+/** Hold every customer `/summary` request open; everything else keeps the harness fixture. */
+const isSummary = (url: string) => url.includes('/telemetry/customers/') && url.includes('/summary');
+const isSummaryOf = (url: string, code: string) => isSummary(url) && url.includes(`readingType=${code}`);
+
 function holdTotals(h: Harness): PendingTotals[] {
   const pending: PendingTotals[] = [];
   const base = h.fetchMock.getMockImplementation()!;
   h.fetchMock.mockImplementation((input: unknown, init?: unknown) => {
     const url = String(input);
-    if (!url.includes('/devices/totals')) return base(input, init);
+    if (!isSummary(url)) return base(input, init);
     return new Promise((resolve, reject) => {
       const u = new URL(url);
       const entry: PendingTotals = {
-        code: u.pathname.split('/customers/')[1].split('/')[1],
+        code: u.searchParams.get('readingType') || '',
         startTime: u.searchParams.get('startTime'),
         settled: false,
         resolve: (rows) => {
           entry.settled = true;
-          resolve({ ok: true, status: 200, json: async () => ({ data: rows }) });
+          resolve({ ok: true, status: 200, json: async () => summaryBody(rows) });
         },
         reject: (err) => {
           entry.settled = true;
@@ -172,11 +175,11 @@ describe('S7 — enrichDomainValues fetches the domains in parallel', () => {
     const base = harness.fetchMock.getMockImplementation()!;
     harness.fetchMock.mockImplementation((input: unknown, init?: unknown) => {
       const url = String(input);
-      if (url.includes(`/${DOMAIN_A}/devices/totals`)) {
+      if (isSummaryOf(url, DOMAIN_A)) {
         return Promise.resolve({ ok: false, status: 500, json: async () => ({}) }) as any;
       }
-      if (url.includes(`/${DOMAIN_B}/devices/totals`)) {
-        return Promise.resolve({ ok: true, status: 200, json: async () => ({ data: rowsB(3) }) }) as any;
+      if (isSummaryOf(url, DOMAIN_B)) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => summaryBody(rowsB(3)) }) as any;
       }
       return base(input, init);
     });

@@ -93,6 +93,37 @@ Object.assign(window.MyIOUtils, {
 });
 
 // ============================================================================
+// Entry busy — "Carregando dados..." while onInit resolves credentials, tree, devices and the
+// first values. Without it the widget is a blank area for several seconds (parity v-5.2.0).
+// ============================================================================
+let _initBusy = null;
+function showInitBusy() {
+  const create = window.MyIOLibrary?.createLoadingSpinner;
+  if (typeof create !== 'function' || _initBusy) return;
+  try {
+    _initBusy = create({
+      message: 'Carregando dados...',
+      minDisplayTime: 300,
+      maxTimeout: 30000, // safety net: an onInit that throws must not leave the page covered
+      theme: window.MyIOUtils?.currentTheme === 'dark' ? 'dark' : 'light',
+    });
+    _initBusy.show();
+  } catch (err) {
+    _initBusy = null;
+    LogHelper.warn('[busy] spinner de entrada indisponível:', err);
+  }
+}
+function hideInitBusy() {
+  const busy = _initBusy;
+  _initBusy = null;
+  try {
+    busy?.hide?.();
+  } catch (err) {
+    LogHelper.warn('[busy] falha ao esconder o spinner de entrada:', err);
+  }
+}
+
+// ============================================================================
 // Module State
 // ============================================================================
 let _headerInstance = null;
@@ -700,6 +731,8 @@ function gridCardWiring(code, col) {
       window.MyIOLibrary.resolveDomainIdealRange?.(window.MyIOUtils?.customerAttrs, DOMAIN[code]) || null,
     // Filter modal: quick filters by profile, value range, alarm filter, summary.
     enhancedFilters: true,
+    // Support export in the filter modal footer (MyIO users only, as in v-5.2.0).
+    canExportDeviceMap: () => window.MyIOUtils?.SuperAdmin === true,
     getExportPeriod: () => _currentPeriod,
     getCustomerName: () => resolveShoppingName() || null,
     respectOfflineAlarmRule: true,
@@ -887,9 +920,9 @@ function ensureInfoInstance(code) {
 // ----------------------------------------------------------------------------
 // The GCDR /devices registry carries NO telemetry value (gcdrDeviceToMeta sets value:null).
 // Real consumption is fetched separately from the Data Apps API and joined by ingestionId:
-//   - valueSource 'customer-totals' (default) → GET /telemetry/customers/{custId}/{domain}/devices/totals  (one call/domain)
+//   - valueSource 'customer-totals' (default) → GET /telemetry/customers/{custId}/summary?readingType={domain}  (paginated)
 //   - valueSource 'device-latest'             → GET /telemetry/devices/{ingestionId}/{domain}              (per device, latest)
-// Mirrors the v-5.2.0 fetchEnergyDayConsumption / fetchGoalsTemperature behavior.
+// Same route v-5.2.0 uses (fetchCustomerSummary); the old /{domain}/devices/totals takes tens of seconds.
 // ============================================================================
 
 /** Current-month period (1st 00:00 → now), parity with the v-5.2.0 default. */
@@ -1664,6 +1697,8 @@ function createComponents() {
   if (menuContainer && lib.createMenuShoppingComponent) {
     _menuInstance = lib.createMenuShoppingComponent({
       container: menuContainer,
+      // The floating collapse handle straddles the edge of the whole sidebar panel (v-5.2.0).
+      collapseArrowAnchor: menuContainer.closest('.myio-sidebar') || menuContainer,
       themeMode: _currentThemeMode,
       // RFC-0047: menu tabs driven by the GCDR tree (ACTIVE domains only — the adapter already
       // dropped isActive:false roots). No hard-coded energy/water/temperature.
@@ -1829,6 +1864,26 @@ function createComponents() {
  * Create all domain sections + grids dynamically from the GCDR classification tree.
  * No fixed domains/columns — one <section> per domain, one grid per column.
  */
+// Tree columns → layout tracks. A stack (list of column keys, top to bottom) takes the place of
+// its first column in tree order; keys the tree does not have are ignored.
+function layoutTracks(columns, stacks) {
+  const byKey = new Map((columns || []).map((c) => [c.key, c]));
+  const stackOf = new Map();
+  for (const keys of Array.isArray(stacks) ? stacks : []) {
+    const members = (Array.isArray(keys) ? keys : []).map((k) => byKey.get(k)).filter(Boolean);
+    if (members.length > 1) members.forEach((c) => stackOf.set(c.key, members));
+  }
+  const tracks = [];
+  const placed = new Set();
+  for (const col of columns || []) {
+    if (placed.has(col.key)) continue;
+    const members = stackOf.get(col.key) || [col];
+    members.forEach((c) => placed.add(c.key));
+    tracks.push(members);
+  }
+  return tracks;
+}
+
 function createDomainSectionsAndGrids(lib) {
   const root = document.getElementById('domainContentRoot');
   if (!root) return;
@@ -1843,13 +1898,32 @@ function createDomainSectionsAndGrids(lib) {
     section.setAttribute('data-content-state', `${code}_content`);
     section.className = 'myio-content-4col';
     section.style.display = 'none';
+    // One track per layout column + the info panel. A fixed count in the stylesheet would push
+    // the info panel to a second row, out of sight, for a domain with another number of columns.
+    // Columns the domain descriptor stacks (DOMAIN[code].columnStacks) share one track.
+    const tracks = layoutTracks(d.columns, DOMAIN[code]?.columnStacks);
+    // The track count goes to the stylesheet as a variable (the template itself stays in CSS, so
+    // the responsive rules keep working).
+    section.style.setProperty('--myio-cols', String(tracks.length || 1));
+    if (!lib.createTelemetryInfoShoppingComponent) section.classList.add('myio-no-info');
     root.appendChild(section);
 
-    for (const col of d.columns) {
+    const hostOf = new Map();
+    for (const track of tracks) {
+      let host = section;
+      if (track.length > 1) {
+        host = document.createElement('div');
+        host.className = 'myio-grid-stack';
+        section.appendChild(host);
+      }
+      track.forEach((col) => hostOf.set(col.key, host));
+    }
+
+    for (const col of tracks.flat()) {
       const colEl = document.createElement('section');
       colEl.className = 'myio-grid-column';
       colEl.dataset.column = col.key;
-      section.appendChild(colEl);
+      hostOf.get(col.key).appendChild(colEl);
       if (lib.createTelemetryGridShoppingComponent) {
         _grids.set(
           `${code}::${col.key}`,
@@ -2328,6 +2402,7 @@ self.onInit = async function () {
     return;
   }
   LogHelper.log('customerTB_ID resolvido:', customerTbId);
+  showInitBusy();
 
   // RFC-0122: upgrade LogHelper to the lib's contextual logger; console LogHelper stays as fallback.
   if (window.MyIOLibrary?.createLogHelper) {
@@ -2591,9 +2666,9 @@ self.onInit = async function () {
   // Fetch real consumption (Data Apps API) for the default period (current month) and join
   // it into the cards. Non-blocking: cards render immediately (value 0), then fill in.
   _currentPeriod = defaultMonthPeriod();
-  enrichDomainValues(_currentPeriod).catch((err) =>
-    LogHelper.error('[consumption] enrichment inicial falhou:', err)
-  );
+  enrichDomainValues(_currentPeriod)
+    .catch((err) => LogHelper.error('[consumption] enrichment inicial falhou:', err))
+    .finally(hideInitBusy);
 
   // Fetch user info and update menu; then build the RBAC context (RFC-0199) — it needs the
   // resolved e-mail / SuperAdmin flag, which fetchAndUpdateUserInfo refines. Non-blocking.
@@ -2640,6 +2715,7 @@ self.onResize = function () {
 
 self.onDestroy = function () {
   LogHelper.log('onDestroy');
+  hideInitBusy();
 
   // Destroy main components
   _headerNotifTooltips?.destroy?.();

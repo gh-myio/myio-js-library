@@ -121,6 +121,18 @@ const TRACKED_EVENTS = [
   'myio:theme-change',
 ];
 
+/** Totals-style rows (`total_value`) → body of the customer `/summary` route (single page). */
+export function summaryBody(rows: Array<Record<string, unknown>>): Record<string, unknown> {
+  const devices = rows.map((r) => ({
+    id: r.id ?? null,
+    name: r.name ?? '',
+    slaveId: r.slaveId ?? null,
+    gatewayId: r.gatewayId ?? null,
+    total: r.total_value ?? r.total ?? null,
+  }));
+  return { devices, pagination: { total: devices.length }, period: {}, summary: null };
+}
+
 export function loadController(options: HarnessOptions = {}): Harness {
   const alarms = options.alarms ? [...options.alarms] : [];
   const devices = options.devices ?? DEFAULT_DEVICES;
@@ -155,9 +167,9 @@ export function loadController(options: HarnessOptions = {}): Harness {
     if (url.includes('/api/auth/user')) {
       return json(options.tbUser ?? { id: { id: 'tb-user-1' }, email: 'ops@cliente.com', authority: 'CUSTOMER_USER', firstName: 'Ops' });
     }
-    if (url.includes('/devices/totals')) {
-      const code = url.split('/customers/')[1]?.split('/')[1] || '';
-      return json({ data: options.totals?.[code] ?? [] });
+    if (url.includes('/telemetry/customers/') && url.includes('/summary')) {
+      const code = new URL(url).searchParams.get('readingType') || '';
+      return json(summaryBody(options.totals?.[code] ?? []));
     }
     return json({}, 404);
   });

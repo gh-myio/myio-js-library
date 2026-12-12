@@ -94,6 +94,8 @@ export interface MenuShoppingConfigTemplate {
   showLibraryVersion?: boolean;
   /** Show hamburger toggle for collapse */
   showHamburgerToggle?: boolean;
+  /** Show the floating collapse handle on the panel's right edge (default true) */
+  showCollapseArrow?: boolean;
   /** Show the "Relatórios" entry (default false) */
   showReportsButton?: boolean;
   /** Show the "Metas" entry (default false) */
@@ -118,6 +120,7 @@ export const DEFAULT_MENU_SHOPPING_CONFIG: Required<MenuShoppingConfigTemplate> 
   showLogoutButton: true,
   showLibraryVersion: true,
   showHamburgerToggle: true,
+  showCollapseArrow: true,
   showReportsButton: false,
   showGoalsButton: false,
   showThemeToggle: false,
@@ -156,6 +159,8 @@ export interface MenuShoppingParams {
   onLogoutClick?: () => void;
   /** Callback when hamburger toggle clicked */
   onToggleCollapse?: (collapsed: boolean) => void;
+  /** Panel whose right edge the collapse handle straddles (default: `container`). */
+  collapseArrowAnchor?: HTMLElement;
   /** Callback when the "Relatórios" entry is clicked (needs `showReportsButton`) */
   onReportsClick?: () => void;
   /** Callback when the "Metas" entry is clicked (needs `showGoalsButton`) */
