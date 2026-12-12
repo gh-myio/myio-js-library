@@ -1,0 +1,155 @@
+/**
+ * RFC-0244 — Shopping Add-Device Wizard ("+" da coluna Lojas de energia, Shopping v-5.2.0).
+ */
+export { openAddDeviceWizard, DEVICES_PROVISIONED_EVENT } from './AddDeviceWizard';
+export type { OpenAddDeviceWizardParams, AddDeviceWizardInstance } from './AddDeviceWizard';
+
+export { pickCentral, shortCentralId, centralRoleLabel, NO_CENTRAL_MESSAGE } from './centralRouting';
+export type { PickCentralResult } from './centralRouting';
+
+export {
+  deviceNameFor,
+  assetNameFor,
+  assetNameToken,
+  nextNameSuffix,
+  isValidNamePrefix,
+  identifierError,
+  namePrefixError,
+  normalizeIdentifier,
+  normalizeLabel,
+  isTechnicalAsset,
+  distinctCandidateValues,
+  candidateLabel,
+  identifierUsedByOtherAsset,
+  findOwnAssetByName,
+  WIZARD_DEVICE_PROFILE,
+  IDENTIFIER_PATTERN,
+  IDENTIFIER_MAX,
+  ASSET_TOKEN_ORIGIN_LABEL,
+} from './naming';
+export type { DeviceNameBase, DeviceNameOrigin } from './naming';
+
+export {
+  ADDR_LOW_MIN,
+  ADDR_LOW_MAX,
+  MAX_SLAVE_ID,
+  parseAddress,
+  addrLowError,
+  addrHighError,
+  addrHighOptionsFromSlaves,
+  validateAddresses,
+  allocateSlaveIds,
+  capacityBlocker,
+} from './modbus';
+export type { CentralSlave, AddressItem, SlaveAllocation } from './modbus';
+
+export {
+  classifyTransport,
+  classifyLookup,
+  resolveResourceState,
+  itemHasEffects,
+  itemReadyForCentral,
+  isItemDone,
+  deriveItemStatus,
+  emptyItemJournal,
+  isOperationComplete,
+  operationHasEffects,
+  operationBadge,
+  replannableItemKeys,
+} from './classify';
+export type { TransportOutcome, TransportResult, LookupResult } from './classify';
+
+export {
+  createWizardStorage,
+  createMemoryStorageBackend,
+  exportOperationJson,
+  findSecretKeys,
+  WizardStorageError,
+  STORAGE_PREFIX,
+  DRAFT_CAP,
+  DRAFT_TTL_MS,
+  LOCK_HEARTBEAT_MS,
+  LOCK_TTL_MS,
+  PLAN_NOT_SAVED_MESSAGE,
+} from './storage';
+export type { WizardStorage, LockInfo, LockAttempt } from './storage';
+
+export {
+  wizardReducer,
+  initialWizardState,
+  dotStates,
+  stepsOfItem,
+  validateItem,
+  preliminaryRows,
+  effectivePrefix,
+  routingOf,
+  identifierModeOf,
+  reconfirmReason,
+  selectableAssets,
+  itemsForPlan,
+  buildDraft,
+  buildOperation,
+  diffPlans,
+  applyReplan,
+  inputFromFrozen,
+  blankItem,
+  itemTitle,
+  hasUnsentInput,
+  MIN_BATCH,
+  MAX_BATCH,
+  DRAFT_SAVED_MESSAGE,
+} from './wizardState';
+export type { WizardState, WizardAction, WizardPhase, WizardField, DotState, PlanChange, PreliminaryRow } from './wizardState';
+
+export {
+  createSimulatedAddDeviceProvisioner,
+  createSimWorld,
+  countMutations,
+  SimHalt,
+  DRY_RUN_ALLOWLIST,
+} from './simulatedProvisioner';
+export type {
+  SimWorld,
+  SimWorldSeed,
+  SimCentral,
+  SimFailure,
+  SimFailureMode,
+  SimOp,
+  SimulatedProvisionerOptions,
+  SimulatedAddDeviceProvisioner,
+} from './simulatedProvisioner';
+
+export type {
+  AddDeviceProvisioner,
+  AddDeviceWizardContext,
+  AddDeviceItemInput,
+  AddDeviceBatchPlan,
+  AddDeviceBatchResult,
+  FrozenItemPlan,
+  PlannedItem,
+  PlanBlocker,
+  PlanBlockerKind,
+  PlanWarning,
+  OperationRecord,
+  DraftRecord,
+  ItemJournal,
+  AssetJournal,
+  CentralJournal,
+  SystemJournal,
+  ResourceState,
+  ItemStatus,
+  TbCompletion,
+  WizardStepEvent,
+  BatchOutcome,
+  ProvisionedDevice,
+  WizardCentral,
+  WizardAsset,
+  IdentifierCandidate,
+  IdentifierOrigin,
+  CentralRole,
+  CommercialKey,
+  CommercialData,
+  MqttStatus,
+  NamePrefixOrigin,
+  WizardStorageBackend,
+} from './types';

@@ -97,7 +97,16 @@ export interface OpenManualDeviceModalParams extends Omit<CreateManualDevicePara
   deviceProfiles?: string[];
   /** 'standard': profile pré-selecionado */
   defaultDeviceProfile?: string;
+  /**
+   * RFC-0244: aviso do fluxo anterior no formulário 'standard' aberto de um widget normal
+   * (`true` = texto padrão `LEGACY_STANDARD_NOTICE`; string = texto próprio).
+   */
+  legacyNotice?: boolean | string;
 }
+
+/** RFC-0244: o fluxo legado ACEITA central offline — o aviso diz isso. */
+export const LEGACY_STANDARD_NOTICE =
+  'Cadastro simples (fluxo anterior): se a central estiver inacessível, o dispositivo é criado no GCDR, Ingestion e ThingsBoard e a central fica pendente.';
 
 type DomainText = { title: string; icon: string; noun: string; hint: string };
 const MANUAL_HINT = 'Cadastre um ponto de leitura manual. Ele aparece nesta lista e não entra nos totais nem nos relatórios.';
@@ -124,6 +133,8 @@ interface FormState {
   profiles: string[];
   /** null = carregando; [] ou 1 = sem select */
   centrals: ManualProvisionOptions['centrals'] | null;
+  /** RFC-0244: aviso do fluxo anterior ('' = sem aviso) */
+  notice: string;
 }
 
 const STYLE_ID = 'myio-manualdev-styles';
@@ -235,6 +246,7 @@ function formHtml(s: FormState, error?: string, detail?: string): string {
   return `
     <form class="myio-manualdev" novalidate>
       <p class="myio-manualdev__hint">${escapeHtml(t.hint)}</p>
+      ${s.notice ? `<p class="myio-manualdev__note myio-manualdev__note--warn" data-legacy-notice>ℹ️ ${escapeHtml(s.notice)}</p>` : ''}
       <span class="myio-manualdev__type">${t.icon} ${escapeHtml(t.noun)}${s.kind === 'manual' ? ' manual' : ''}</span>
       <label class="myio-manualdev__field">
         <span class="myio-manualdev__label">Etiqueta</span>
@@ -358,6 +370,12 @@ function initialState(params: OpenManualDeviceModalParams, kind: ManualDeviceKin
     centralId: '',
     profiles,
     centrals: loadsCentrals ? null : [],
+    notice:
+      kind === 'standard' && params.legacyNotice
+        ? typeof params.legacyNotice === 'string'
+          ? params.legacyNotice
+          : LEGACY_STANDARD_NOTICE
+        : '',
   };
 }
 

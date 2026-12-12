@@ -476,6 +476,7 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'indicatorsFromModalData',
     'openDashboardPopupAllReport',
     'openManualDeviceModal', // devices *_MANUAL: "+" da aba Disp. Manuais
+    'openAddDeviceWizard', // RFC-0244 — wizard do "+" da coluna Lojas (energia)
     'openStandardModal', // shell padrão (ModalHeader + footer) — ex.: Configuração do Gateway
     'openTelemetryImportModal', // "Importar dados" dos widgets de dispositivos manuais
     'openDashboardPopupReport',

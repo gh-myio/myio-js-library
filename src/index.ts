@@ -1612,6 +1612,8 @@ export type {
 export {
   openManualDeviceModal,
   createManualDevice,
+  completeManualDevice,
+  LEGACY_STANDARD_NOTICE,
   resolveManualDeviceName,
   manualDeviceName,
   siglaFromManualAsset,
@@ -1638,7 +1640,41 @@ export type {
   ManualProvisionPlan,
   ManualProvisionStep,
   ManualProvisionResult,
+  CompleteManualDeviceParams,
+  ManualDeviceCompensation,
+  ManualDeviceCompletionStep,
 } from './components/premium-modals/manual-device';
+// RFC-0244 — Shopping Add-Device Wizard ("+" da coluna Lojas de energia, v-5.2.0)
+export {
+  openAddDeviceWizard,
+  DEVICES_PROVISIONED_EVENT,
+  pickCentral as pickAddDeviceCentral,
+  deviceNameFor as addDeviceNameFor,
+  assetNameFor as addDeviceAssetNameFor,
+  nextNameSuffix as nextDeviceNameSuffix,
+  classifyTransport as classifyAddDeviceTransport,
+  // Slice B: provisioner SIMULADO (showcase e testes) — não fala com nenhum sistema real
+  createSimulatedAddDeviceProvisioner,
+  createSimWorld as createAddDeviceSimWorld,
+  createMemoryStorageBackend as createAddDeviceMemoryStorage,
+} from './components/premium-modals/add-device-wizard';
+export type {
+  OpenAddDeviceWizardParams,
+  AddDeviceWizardInstance,
+  AddDeviceProvisioner,
+  AddDeviceWizardContext,
+  AddDeviceItemInput,
+  AddDeviceBatchPlan,
+  AddDeviceBatchResult,
+  FrozenItemPlan as AddDeviceFrozenItemPlan,
+  OperationRecord as AddDeviceOperationRecord,
+  DraftRecord as AddDeviceDraftRecord,
+  ItemJournal as AddDeviceItemJournal,
+  WizardStepEvent as AddDeviceWizardStepEvent,
+  ResourceState as AddDeviceResourceState,
+  SimWorldSeed as AddDeviceSimWorldSeed,
+  SimFailure as AddDeviceSimFailure,
+} from './components/premium-modals/add-device-wizard';
 export type {
   ConfirmDialogParams,
   MessageDialogParams,
