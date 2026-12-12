@@ -3,7 +3,7 @@
     "central": "Praia da Costa L3 (Soul Malls)",
     "table": "slaves",
     "rowCount": 223,
-    "capturedAt": "2026-11-30 20:59 UTC",
+    "capturedAt": "2026-12-12 15:55 UTC",
     "source": "dump-cadastro.py → ssh root@200:af84:3511:6645:d746:a980:dc50:c849 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -29,7 +29,7 @@
     {"id": 20, "type": "three_phase_sensor", "addr_low": 192, "addr_high": 249, "channels": 3, "name": "Casa & Video ", "color": null, "code": "002-002-002-015", "clamp_type": 0, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2025-03-19T03:08:53.526604+00:00", "updated_at": "2025-03-19T03:09:21.906+00:00"},
     {"id": 21, "type": "three_phase_sensor", "addr_low": 230, "addr_high": 248, "channels": 3, "name": "Mundo Geer", "color": null, "code": "002-002-002-015", "clamp_type": 0, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2025-03-19T03:31:31.285393+00:00", "updated_at": "2025-03-19T03:32:03.671+00:00"},
     {"id": 22, "type": "three_phase_sensor", "addr_low": 49, "addr_high": 248, "channels": 3, "name": "Leitura ", "color": null, "code": "002-002-002-015", "clamp_type": 1, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2025-03-19T03:41:18.143795+00:00", "updated_at": "2025-03-19T03:41:46.477+00:00"},
-    {"id": 23, "type": "three_phase_sensor", "addr_low": 101, "addr_high": 248, "channels": 3, "name": "Loja 215 AB", "color": null, "code": "002-002-002-015", "clamp_type": 0, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"config_clamp": {"confirmed": true, "value": 0}}, "created_at": "2025-03-19T03:48:58.405303+00:00", "updated_at": "2026-02-01T00:38:59.028+00:00"},
+    {"id": 23, "type": "three_phase_sensor", "addr_low": 101, "addr_high": 248, "channels": 3, "name": "Loja 215 AB", "color": null, "code": "002-002-002-015", "clamp_type": 0, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"config_clamp": {"confirmed": true, "value": 0}}, "created_at": "2025-03-19T03:48:58.405303+00:00", "updated_at": "2026-12-07T13:37:01.473+00:00"},
     {"id": 24, "type": "three_phase_sensor", "addr_low": 192, "addr_high": 248, "channels": 3, "name": "Espaço Laser ", "color": null, "code": "002-002-002-015", "clamp_type": 0, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2025-03-19T04:08:37.307547+00:00", "updated_at": "2025-03-19T04:09:11.685+00:00"},
     {"id": 25, "type": "three_phase_sensor", "addr_low": 226, "addr_high": 249, "channels": 3, "name": "Rihappy", "color": null, "code": "002-002-002-015", "clamp_type": 1, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"config_clamp": {"confirmed": true, "value": 1}}, "created_at": "2025-03-19T04:11:29.965591+00:00", "updated_at": "2025-03-26T16:38:01.402+00:00"},
     {"id": 26, "type": "three_phase_sensor", "addr_low": 48, "addr_high": 249, "channels": 3, "name": "Cia Do Terno ", "color": null, "code": "002-002-002-015", "clamp_type": 0, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2025-03-19T04:23:14.454831+00:00", "updated_at": "2025-03-19T04:23:42.126+00:00"},

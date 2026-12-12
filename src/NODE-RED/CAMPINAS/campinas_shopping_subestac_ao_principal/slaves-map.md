@@ -2,21 +2,21 @@
 
 > Central: **Campinas Shopping — Subestação Principal (Argo Plan)** · Gateway `c248c77f-da23-4247-a06b-cf371a82f4d9` · Central ID `13.14.15.20` · Frequência `97`
 > IPv6: `202:7cde:b52f:7210:12a5:91d6:1fe5:4d6e`
-> Total slaves: **239** · channels: **223** · ambients: **189** · `ambients_rfir_slaves_rel`: **255** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **239** · channels: **224** · ambients: **189** · `ambients_rfir_slaves_rel`: **255** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-01 12:35 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-12 15:56 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
-> Tipos de slave: `outlet` 124 · `three_phase_sensor` 114 · `infrared` 1
+> Tipos de slave: `three_phase_sensor` 114 · `outlet` 114 · `infrared` 11
 
 ## Environment
 
 | chave esperada | estado |
 |---|---|
-| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_UUID` | ✅ `c248c77f-da23-4247-a06b-cf371a82f4d9` |
 | `CENTRAL_ID` | ✅ `[13,14,15,20]` |
 | `FREQUENCY` | ✅ `97` |
 | `CENTRAL_API_KEY` | ❌ ausente |
-| `CENTRAL_INITIAL_API_KEY` | ❌ ausente |
+| `CENTRAL_INITIAL_API_KEY` | ✅ preenchida |
 
 > Valores de chaves sensíveis mascarados na central (`<set len=N>`). `CENTRAL_API_KEY` preenchida = X-API-Key LIGADA nas rotas do myio-api-flows.
 
@@ -24,15 +24,15 @@
 
 | id | addr_low | addr_high | type | name | ch | clamp | ambients | channels (nº · type · name) |
 |---:|---:|---:|---|---|---:|---:|---|---|
-| 22 | 25 | 248 | three_phase_sensor | 3F Bombas Secundária  x80 x80A | 3 | 0 | 12 Todos, 15 Todos, 8 Chiller | — |
-| 23 | 14 | 249 | three_phase_sensor | 3F SCP0LXXX Outback | 3 | 2 | 12 Todos, 15 Todos, 7 `Outback ` ⚠ espaço | — |
-| 24 | 142 | 249 | three_phase_sensor | 3F Chiller x700 x700A | 3 | 0 | 12 Todos, 15 Todos, 8 Chiller | — |
-| 25 | 113 | 249 | three_phase_sensor | 3F ADM 1 x120 x120A | 3 | 0 | 12 Todos, 15 Todos, 9 `ADM ` ⚠ espaço | — |
-| 26 | 53 | 249 | three_phase_sensor | 3F ADM 2 x120 x120A | 3 | 0 | 12 Todos, 15 Todos, 9 `ADM ` ⚠ espaço | — |
-| 27 | 175 | 249 | three_phase_sensor | 3F Trafo Outback | 3 | — | 12 Todos, 15 Todos, 7 `Outback ` ⚠ espaço | — |
-| 28 | 250 | 248 | three_phase_sensor | Entrada_Subestação_01 x2072.8 x40A x51.82V | 3 | 0 | 12 Todos, 15 Todos, 10 `Trafo ` ⚠ espaço | — |
-| 36 | 194 | 249 | outlet | Hidr. Torre Resfriamento | 2 | — | 13 `Torre Resfriamento ` ⚠ espaço, 15 Todos | 0 · presence_sensor · `Energia ` ⚠ espaço<br>1 · flow_sensor · Hidr. Torre Resfriamento x100 |
-| 37 | 67 | 249 | three_phase_sensor | 3F Coco Bambu | 3 | 2 | 14 Coco Bambu, 15 Todos | — |
+| 22 | 25 | 248 | three_phase_sensor | 3F SCP_BOMBAS_SECUNDARIAS x80 x80A | 3 | 0 | 12 Todos, 15 Todos, 8 Chiller | — |
+| 23 | 14 | 249 | three_phase_sensor | 3F SCP00480 | 3 | 2 | 12 Todos, 15 Todos, 7 `Outback ` ⚠ espaço | — |
+| 24 | 142 | 249 | three_phase_sensor | 3F CHILLER SCP_CHILLER_01 x700 x700A | 3 | 0 | 12 Todos, 15 Todos, 8 Chiller | — |
+| 25 | 113 | 249 | three_phase_sensor | 3F SCP_ADM_1 x120 x120A | 3 | 0 | 12 Todos, 15 Todos, 9 `ADM ` ⚠ espaço | — |
+| 26 | 53 | 249 | three_phase_sensor | 3F SCP_ADM_2 x120 x120A | 3 | 0 | 12 Todos, 15 Todos, 9 `ADM ` ⚠ espaço | — |
+| 27 | 175 | 249 | three_phase_sensor | 3F TRAFO SCP_TRAFO_OUTBACK | 3 | — | 12 Todos, 15 Todos, 7 `Outback ` ⚠ espaço | — |
+| 28 | 250 | 248 | three_phase_sensor | 3F ENTRADA SCP_SUBESTACAO_01 x2072.8 x40A x51.82V | 3 | 0 | 12 Todos, 15 Todos, 10 `Trafo ` ⚠ espaço | — |
+| 36 | 194 | 249 | outlet | HIDR. SCP_TORRE_RESFRIAMENTO | 2 | — | 13 `Torre Resfriamento ` ⚠ espaço, 15 Todos | 0 · presence_sensor · `Energia ` ⚠ espaço<br>1 · flow_sensor · HIDR. SCP_TORRE_RESFRIAMENTO x100 |
+| 37 | 67 | 249 | three_phase_sensor | 3F SCP00013 | 3 | 2 | 14 Coco Bambu, 15 Todos | — |
 | 38 | 27 | 249 | outlet | MQTT Sync - c248c77f-da23-4247-a06b-cf371a82f4d9 | 1 | — | 199 MQTT Sync - c248c77f-da23-4247-a06b-cf371a82f4d9 | 0 · plug · MQTT Sync - c248c77f-da23-4247-a06b-cf371a82f4d9 |
 | 49 | 49 | 248 | three_phase_sensor | 3F SCP00434 | 0 | 2 | 24 SCP00434 | — |
 | 50 | 50 | 248 | three_phase_sensor | 3F SCP00307 | 0 | 2 | 25 SCP00307 | — |
@@ -69,7 +69,7 @@
 | 81 | 81 | 248 | three_phase_sensor | 3F SCP0Q011 | 0 | 0 | 55 SCP0Q011 | — |
 | 82 | 82 | 248 | three_phase_sensor | 3F SCP0Q147 | 0 | — | 56 SCP0Q147 | — |
 | 83 | 83 | 248 | three_phase_sensor | 3F SCP0Q043 | 0 | 0 | 57 SCP0Q043 | — |
-| 84 | 84 | 248 | three_phase_sensor | 3F SCP_DOCE_MIMO_SEM_LISTA | 0 | 1 | 58 SCP_DOCE_MIMO_SEM_LISTA | — |
+| 84 | 84 | 248 | three_phase_sensor | 3F SCP0Q014 | 0 | 1 | 58 SCP_DOCE_MIMO_SEM_LISTA | — |
 | 85 | 85 | 248 | three_phase_sensor | 3F SCP0Q024_1 | 0 | 0 | 59 SCP0Q024 | — |
 | 86 | 86 | 248 | three_phase_sensor | 3F SCP0Q039 | 0 | 1 | 60 SCP0Q039 | — |
 | 87 | 87 | 248 | three_phase_sensor | 3F SCP0Q022 | 0 | 1 | 61 SCP0Q022 | — |
@@ -80,13 +80,13 @@
 | 92 | 92 | 248 | three_phase_sensor | 3F SCP0Q243 | 0 | 1 | 66 SCP0Q243 | — |
 | 93 | 93 | 248 | three_phase_sensor | 3F SCP0Q113 | 0 | 0 | 67 SCP0Q113 | — |
 | 94 | 94 | 248 | three_phase_sensor | 3F SCP0Q252 | 0 | 0 | 68 SCP0Q252 | — |
-| 95 | 95 | 248 | three_phase_sensor | 3F SCPREL_RELOGIO_40094488_LAJE_EXPANSAO | 0 | 2 | 69 ASSET_SCP_RELOGIO | — |
-| 96 | 96 | 248 | three_phase_sensor | 3F SCPREL_RELOGIO_303587911_POSTINHO_EXPANSAO | 0 | 1 | 69 ASSET_SCP_RELOGIO | — |
-| 97 | 97 | 248 | three_phase_sensor | 3F ENTRADA SCPENT_SUB2 x1600 x10A x160V | 0 | 0 | 21 ASSET_SCP_ENTRADA_ENERGIA | — |
+| 95 | 95 | 248 | three_phase_sensor | 3F RELOGIO SCP_40094488_LAJE_EXPANSAO | 0 | 2 | 69 ASSET_SCP_RELOGIO | — |
+| 96 | 96 | 248 | three_phase_sensor | 3F RELOGIO SCP_303587911_POSTINHO_EXPANSAO | 0 | 1 | 69 ASSET_SCP_RELOGIO | — |
+| 97 | 97 | 248 | three_phase_sensor | 3F ENTRADA SCP_SUBESTACAO_02 x1600 x10A x160V | 0 | 0 | 21 ASSET_SCP_ENTRADA_ENERGIA | — |
 | 98 | 98 | 248 | three_phase_sensor | 3F SCP00061 | 0 | 1 | 70 SCP00061 | — |
 | 99 | 99 | 248 | outlet | HIDR. SCP00480 | 2 | — | 17 SCP00480 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00480 |
 | 100 | 100 | 248 | outlet | SCD SCP_INFERIOR_B 132 235 x1.9 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel |
-| 101 | 101 | 248 | outlet | SCD SCP_INFERIOR_A 132 216 x1.9 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel |
+| 101 | 101 | 248 | outlet | SCD SCP_INFERIOR_A 132 216 x1.9 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel<br>0 · lamp · Test |
 | 102 | 102 | 248 | outlet | SCD SCP_INFERIOR_D 132 414 x3.9 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel |
 | 103 | 103 | 248 | outlet | SCD SCP_SUPERIOR_E 132 720 x3.9 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel |
 | 104 | 104 | 248 | outlet | SCD SCP_SUPERIOR_C 132 750 x3.9 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel |
@@ -94,11 +94,11 @@
 | 106 | 106 | 248 | infrared | RM SCP_REPETIDOR_NIVEIS | 1 | — | 72 ASSET_SCP_REPETIDORES | 1 · infrared · RM SCP_REPETIDOR_NIVEIS |
 | 107 | 107 | 248 | outlet | SCD SCP_NIVEL_TERRACO 132 168 x1.95 | 2 | — | 71 ASSET_SCP_CAIXA_DAGUA | 0 · presence_sensor · Nivel |
 | 108 | 108 | 248 | three_phase_sensor | 3F SCP0Q189 | 0 | 0 | 73 SCP0Q189 | — |
-| 109 | 109 | 248 | three_phase_sensor | 3F SCP_QUIOSQUE_BOBS_G0 | 0 | 0 | 74 SCP_QUIOSQUE_BOBS_G0 | — |
+| 109 | 109 | 248 | three_phase_sensor | 3F SCP0Q009 | 0 | 0 | 74 SCP_QUIOSQUE_BOBS_G0 | — |
 | 110 | 110 | 248 | three_phase_sensor | 3F SCP0Q027_2 | 0 | 0 | 45 SCP0Q027 | — |
 | 111 | 111 | 248 | three_phase_sensor | 3F SCP0Q024_2 | 0 | 0 | 59 SCP0Q024 | — |
 | 112 | 112 | 248 | three_phase_sensor | 3F SCP0Q032 | 0 | — | 75 SCP0Q032 | — |
-| 113 | 113 | 248 | three_phase_sensor | 3F SCP_HOPE | 0 | 0 | 76 SCP_HOPE | — |
+| 113 | 113 | 248 | three_phase_sensor | 3F SCP00426 | 0 | 0 | 76 SCP_HOPE | — |
 | 114 | 114 | 248 | outlet | SW SCP_REPETIDOR_1 | 2 | — | 72 ASSET_SCP_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW SCP_REPETIDOR_1 |
 | 115 | 115 | 248 | three_phase_sensor | 3F SCP_QUIOSQUE_K_HOT | 0 | 1 | 77 SCP_QUIOSQUE_K_HOT | — |
 | 116 | 116 | 248 | outlet | HIDR. SCPAGU_SANASA x100 | 2 | — | 22 ASSET_SCP_AGUA_AREA_COMUM | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCPAGU_SANASA x100 |
@@ -110,7 +110,7 @@
 | 122 | 122 | 248 | three_phase_sensor | 3F SCP0Q026 | 0 | 0 | 83 SCP0Q026 | — |
 | 123 | 123 | 248 | three_phase_sensor | 3F SCP0Q041 | 0 | 0 | 84 SCP0Q041 | — |
 | 124 | 124 | 248 | three_phase_sensor | 3F SCP0Q044 | 0 | 0 | 85 SCP0Q044 | — |
-| 125 | 125 | 248 | three_phase_sensor | 3F SCP_KEYMASTER | 0 | 0 | 86 SCP_KEYMASTER | — |
+| 125 | 125 | 248 | three_phase_sensor | 3F SCP0Q047 | 0 | 0 | 86 SCP_KEYMASTER | — |
 | 126 | 126 | 248 | three_phase_sensor | 3F SCP0Q250 | 0 | 0 | 87 SCP0Q250 | — |
 | 127 | 127 | 248 | three_phase_sensor | 3F SCP0Q241 | 0 | 0 | 88 SCP0Q241 | — |
 | 128 | 128 | 248 | three_phase_sensor | 3F SCP0Q259 | 0 | 0 | 89 SCP0Q259 | — |
@@ -122,26 +122,26 @@
 | 134 | 134 | 248 | three_phase_sensor | 3F SCP0D008 | 0 | 0 | 95 SCP0D008 | — |
 | 135 | 135 | 248 | three_phase_sensor | 3F SCP0D009 | 0 | 0 | 96 SCP0D009 | — |
 | 136 | 136 | 248 | three_phase_sensor | 3F SCP0D002 | 0 | 0 | 97 SCP0D002 | — |
-| 137 | 137 | 248 | three_phase_sensor | 3F SCP_KOPENHAGEN | 0 | 0 | 98 SCP_KOPENHAGEN | — |
+| 137 | 137 | 248 | three_phase_sensor | 3F SCP0Q243_2 | 0 | 0 | 98 SCP_KOPENHAGEN | — |
 | 138 | 138 | 248 | three_phase_sensor | 3F SCP0D003_1 | 0 | 0 | 99 SCP0D003 | — |
 | 139 | 139 | 248 | three_phase_sensor | 3F SCP0D010 | 0 | 0 | 100 SCP0D010 | — |
 | 140 | 140 | 248 | three_phase_sensor | 3F SCP_GLOBAL8_GLOBAL_ENTRETENIMENTO | 0 | 0 | 101 SCP_GLOBAL8_GLOBAL_ENTRETENIMENTO | — |
 | 141 | 141 | 248 | three_phase_sensor | 3F SCP0Q268_1 | 0 | 0 | 102 SCP0Q268 | — |
-| 142 | 142 | 248 | three_phase_sensor | 3F SCP_KEYMASTER_G2 | 0 | 0 | 103 SCP_KEYMASTER_G2 | — |
+| 142 | 142 | 248 | three_phase_sensor | 3F SCP0Q256 | 0 | 0 | 103 SCP_KEYMASTER_G2 | — |
 | 143 | 143 | 248 | three_phase_sensor | 3F SCP0506B | 0 | 0 | 104 SCP0506B | — |
 | 144 | 144 | 248 | three_phase_sensor | 3F SCP0L0261A | 0 | 1 | 105 SCP0L0261A | — |
 | 145 | 145 | 248 | three_phase_sensor | 3F SCP0L0508B | 0 | 0 | 106 SCP0L0508B | — |
 | 146 | 146 | 248 | three_phase_sensor | 3F SCP0L00243 | 0 | 0 | 107 SCP0L00243 | — |
-| 147 | 147 | 248 | three_phase_sensor | 3F SCP_M840 | 0 | 0 | 108 SCP_M840_ENTRADA | — |
+| 147 | 147 | 248 | three_phase_sensor | 3F SCP0Q259_2 | 0 | 0 | 108 SCP_M840_ENTRADA | — |
 | 148 | 148 | 248 | three_phase_sensor | 3F SCP0L00262A | 0 | 1 | 109 SCP0L00262A | — |
 | 149 | 149 | 248 | three_phase_sensor | 3F SCP0Q005 | 0 | 1 | 110 SCP0Q005 | — |
 | 150 | 150 | 248 | three_phase_sensor | 3F SCP0Q212_2 | 0 | 1 | 52 SCP0Q212 | — |
-| 151 | 151 | 248 | three_phase_sensor | 3F SCP_GLOBAL_5 | 0 | 0 | 111 SCP_GLOBAL_5 | — |
+| 151 | 151 | 248 | three_phase_sensor | 3F SCP0Q257 | 0 | 0 | 111 SCP_GLOBAL_5 | — |
 | 152 | 152 | 248 | three_phase_sensor | 3F SCP0Q117 | 0 | 1 | 112 SCP0Q117 | — |
 | 153 | 153 | 248 | three_phase_sensor | 3F SCP0Q008 | 0 | 0 | 113 SCP0Q008 | — |
 | 154 | 154 | 248 | three_phase_sensor | 3F SCP0Q034 | 0 | 0 | 114 SCP0Q034 | — |
 | 155 | 155 | 248 | three_phase_sensor | 3F SCP00240 | 0 | 1 | 115 SCP00240 | — |
-| 156 | 156 | 248 | three_phase_sensor | 3F SCPREL_RELOGIO_303055170_QUADRO_DE_MADEIRA_G2 | 0 | 1 | 69 ASSET_SCP_RELOGIO | — |
+| 156 | 156 | 248 | three_phase_sensor | 3F RELOGIO SCP_303055170_QUADRO_DE_MADEIRA_G2 | 0 | 1 | 69 ASSET_SCP_RELOGIO | — |
 | 157 | 157 | 248 | outlet | HIDR. SCP00502 x100 | 2 | — | 116 SCP00502 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00502 x100 |
 | 158 | 158 | 248 | outlet | HIDR. SCP00259 | 2 | — | 117 SCP00259 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00259 |
 | 159 | 159 | 248 | outlet | HIDR. SCP0262A | 2 | — | 118 SCP0262A | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP0262A |
@@ -156,8 +156,8 @@
 | 168 | 168 | 248 | outlet | HIDR. SCP00204 | 2 | — | 125 SCP00204 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00204 |
 | 169 | 169 | 248 | outlet | SW SCP_REPETIDOR_2 | 2 | — | 72 ASSET_SCP_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW SCP_REPETIDOR_2 |
 | 170 | 170 | 248 | outlet | HIDR. SCP_DEPOSITO_DOCE_MIMO | 2 | — | 126 SCP_DEPOSITO_DOCE_MIMO | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP_DEPOSITO_DOCE_MIMO |
-| 171 | 171 | 248 | three_phase_sensor | 3F SCPREL_RELOGIO_DETRAN_EMPLACAMENTO | 0 | 1 | 69 ASSET_SCP_RELOGIO | — |
-| 172 | 172 | 248 | three_phase_sensor | 3F SCP_DEPOSITO_REAL_VISTORIA | 0 | 0 | 127 SCP_DEPOSITO_REAL_VISTORIA | — |
+| 171 | 171 | 248 | three_phase_sensor | 3F RELOGIO SCP_DETRAN_EMPLACAMENTO | 0 | 1 | 69 ASSET_SCP_RELOGIO | — |
+| 172 | 172 | 248 | three_phase_sensor | 3F SCP00175 | 0 | 0 | 127 SCP_DEPOSITO_REAL_VISTORIA | — |
 | 173 | 173 | 248 | three_phase_sensor | 3F SCP0Q268_2 | 0 | 0 | 102 SCP0Q268 | — |
 | 174 | 174 | 248 | three_phase_sensor | 3F SCP0D003_2 | 0 | 0 | 99 SCP0D003 | — |
 | 175 | 175 | 248 | outlet | HIDR. SCP0Q031_1 | 2 | — | 128 SCP0Q031 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP0Q031_1 |
@@ -241,16 +241,16 @@
 | 254 | 1 | 249 | outlet | HIDR. SCP0Q007 x10 | 2 | — | 53 SCP0Q007 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP0Q007 x10 |
 | 255 | 2 | 249 | outlet | HIDR. SCP_BAKED_POTATO | 2 | — | 190 SCP_BAKED_POTATO | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP_BAKED_POTATO |
 | 256 | 3 | 249 | outlet | HIDR. SCP00314 | 2 | — | 191 SCP00314 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00314 |
-| 257 | 4 | 249 | outlet | TEMP. SCP_PONTO_02 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 258 | 5 | 249 | outlet | TEMP. SCP_PONTO_01 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 259 | 6 | 249 | outlet | TEMP. SCP_PONTO_03 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 260 | 7 | 249 | outlet | TEMP. SCP_PONTO_10 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 261 | 8 | 249 | outlet | TEMP. SCP_PONTO_04 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 262 | 9 | 249 | outlet | TEMP. SCP_PONTO_06 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 263 | 10 | 249 | outlet | TEMP. SCP_PONTO_05 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 264 | 11 | 249 | outlet | TEMP. SCP_PONTO_07 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 265 | 12 | 249 | outlet | TEMP. SCP_PONTO_09 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
-| 266 | 13 | 249 | outlet | TEMP. SCP_PONTO_08 | 2 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 257 | 4 | 249 | infrared | TEMP. SCP_PONTO_02 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 258 | 5 | 249 | infrared | TEMP. SCP_PONTO_01 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 259 | 6 | 249 | infrared | TEMP. SCP_PONTO_03 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 260 | 7 | 249 | infrared | TEMP. SCP_PONTO_10 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 261 | 8 | 249 | infrared | TEMP. SCP_PONTO_04 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 262 | 9 | 249 | infrared | TEMP. SCP_PONTO_06 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 263 | 10 | 249 | infrared | TEMP. SCP_PONTO_05 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 264 | 11 | 249 | infrared | TEMP. SCP_PONTO_07 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 265 | 12 | 249 | infrared | TEMP. SCP_PONTO_09 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
+| 266 | 13 | 249 | infrared | TEMP. SCP_PONTO_08 | 1 | — | 192 ASSET_SCP_TEMPERATURA | — |
 | 268 | 15 | 249 | outlet | HIDR. SCP00300 x0.2 | 2 | — | 26 SCP00300 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP00300 x0.2 |
 | 269 | 16 | 249 | outlet | HIDR. SCP_CREPFY_G1 | 2 | — | 193 SCP_CREPFY_G1 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP_CREPFY_G1 |
 | 270 | 17 | 249 | outlet | HIDR. SCP_YOUBELLA | 2 | — | 194 SCP_YOUBELLA | 0 · presence_sensor · Fonte<br>1 · flow_sensor · HIDR. SCP_YOUBELLA |

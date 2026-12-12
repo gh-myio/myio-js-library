@@ -1,10 +1,10 @@
 # Slaves Map — Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)
 
-> Central: **Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)** · Gateway `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` · Central ID `—` · Frequência `—`
+> Central: **Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)** · Gateway `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` · Central ID `137.177.27.19` · Frequência `121`
 > IPv6: `201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097`
-> Total slaves: **350** · channels: **195** · ambients: **260** · `ambients_rfir_slaves_rel`: **382** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **350** · channels: **194** · ambients: **260** · `ambients_rfir_slaves_rel`: **382** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-30 21:00 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-12 15:54 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 244 · `outlet` 106
 
@@ -12,7 +12,7 @@
 
 | chave esperada | estado |
 |---|---|
-| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_UUID` | ✅ `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` |
 | `CENTRAL_ID` | ✅ `[137,177,27,19]` |
 | `FREQUENCY` | ✅ `121` |
 | `CENTRAL_API_KEY` | ❌ ausente |
@@ -371,7 +371,7 @@
 | 348 | 170 | 249 | outlet | 314D Nova | 2 | — | 96 314D_L3 | 0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA314DL3 x10 |
 | 349 | 234 | 249 | three_phase_sensor | 3F SCMOXUARAQ216_L2 | 3 | — | 259 Q216_L2 | — |
 | 350 | 147 | 249 | three_phase_sensor | 3F SCMOXUARA103ABCDL1 x80 x80A | 3 | — | 260 Loja 103 ABCD | — |
-| 351 | 55 | 249 | outlet | HIDR. SCMOXUARA103ABCL1 | 2 | — | 260 Loja 103 ABCD | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA103ABCL1<br>1 · lamp · Teste |
+| 351 | 55 | 249 | outlet | HIDR. SCMOXUARA103ABCL1 | 2 | — | 260 Loja 103 ABCD | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA103ABCL1 |
 | 352 | 227 | 249 | three_phase_sensor |  | 3 | — | ⚠ sem ambient | — |
 | 353 | 249 | 249 | outlet | Repetidor G1 Mahai | 2 | — | 261 Repetido G1 (Mahai) | 0 · lamp · Teste |
 

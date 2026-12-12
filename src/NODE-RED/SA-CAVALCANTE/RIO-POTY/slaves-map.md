@@ -4,7 +4,7 @@
 > IPv6: `203:bdfb:8fda:634d:c846:1404:f319:718c`
 > Total slaves: **406** · channels: **214** · ambients: **329** · `ambients_rfir_slaves_rel`: **432** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-30 21:01 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-12 15:55 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 283 · `outlet` 123
 
@@ -12,7 +12,7 @@
 
 | chave esperada | estado |
 |---|---|
-| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_UUID` | ✅ `c0af8288-7b13-4024-bc11-df5017fef656` |
 | `CENTRAL_ID` | ✅ `[222,34,181,60]` |
 | `FREQUENCY` | ✅ `109` |
 | `CENTRAL_API_KEY` | ❌ ausente |
@@ -174,7 +174,7 @@
 | 148 | 148 | 248 | three_phase_sensor | 3F SCRP404G | 3 | 0 | 149 404G | — |
 | 149 | 149 | 248 | three_phase_sensor | 3F SCRP417AB | 3 | 0 | 335 417AB | — |
 | 150 | 150 | 248 | three_phase_sensor | 3F SCRP406A/B x30 x30A | 3 | 0 | 151 406A/B | — |
-| 151 | 151 | 248 | three_phase_sensor | 3F SCRP409D | 3 | 0 | 152 406C | — |
+| 151 | 151 | 248 | three_phase_sensor | 3F SCRP409D.old | 3 | 0 | 331 409D | — |
 | 152 | 152 | 248 | three_phase_sensor | 3F SCRP406D | 3 | 0 | 153 406D | — |
 | 153 | 153 | 248 | three_phase_sensor | 3F SCRP406F | 3 | 1 | 154 406F | — |
 | 154 | 154 | 248 | three_phase_sensor | 3F SCRP407A | 3 | 0 | 155 407A | — |
@@ -411,7 +411,7 @@
 | 417 | 95 | 249 | outlet | HIDR. SCRP412-G6 | 2 | — | ⚠ sem ambient | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCRP412-G6 x10 |
 | 418 | 99 | 249 | outlet | HIDR. SCRP412-SALA11 | 2 | — | 1 412 | — |
 | 419 | 229 | 249 | three_phase_sensor | 3F SCRP419F | 3 | — | 316 419F | — |
-| 420 | 135 | 249 | three_phase_sensor | 3F SCRP415CDE | 3 | — | 314 418F | — |
+| 420 | 135 | 249 | three_phase_sensor | 3F SCRP415CDE | 3 | — | 330 415CDE | — |
 | 421 | 97 | 249 | three_phase_sensor | 3F SCRP418E | 3 | — | 313 418E | — |
 | 422 | 186 | 249 | three_phase_sensor | 3F SCRP418D | 3 | — | 317 418D | — |
 | 423 | 115 | 249 | three_phase_sensor | `3F SCRPPOLÍCIAFEDERAL ` ⚠ espaço | 3 | — | 318 `POLÍCIA FEDERAL ` ⚠ espaço | — |
@@ -585,7 +585,7 @@
 | 149 | 404G | 148, 301 |
 | 150 | Q404F | 302 |
 | 151 | 406A/B | 150, 303 |
-| 152 | 406C | 151, 304 |
+| 152 | 406C | 304 |
 | 153 | 406D | 152, 305 |
 | 154 | 406F | 153, 306 |
 | 155 | 407A | 154, 307 |
@@ -742,7 +742,7 @@
 | 311 | BUSWAY3.1-L3 | 409 |
 | 312 | BUSWAY4.2-L4 | 410 |
 | 313 | 418E | 414, 421, 424 |
-| 314 | 418F | 415, 420 |
+| 314 | 418F | 415 |
 | 315 | 300ABCDEFG | 416 |
 | 316 | 419F | 419 |
 | 317 | 418D | 422 |
@@ -758,8 +758,8 @@
 | 327 | Teste | 430, 431 |
 | 328 | escadas Rolantes Geral | ⚠ vazio |
 | 329 | 417B | 44 |
-| 330 | 415CDE | ⚠ vazio |
-| 331 | 409D | 438 |
+| 330 | 415CDE | 420 |
+| 331 | 409D | 151, 438 |
 | 332 | MQTT Sync - c0af8288-7b13-4024-bc11-df5017fef656 | 439 |
 | 333 | 411ABC | 73 |
 | 334 | 206B | 20, 43 |
