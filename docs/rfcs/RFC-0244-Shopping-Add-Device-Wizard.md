@@ -2,8 +2,12 @@
 - Start Date: 2026-12-04
 - RFC PR: none yet
 - Tracking Issue: none yet (one Jira ticket per slice, to be created; see [Delivery slices](#delivery-slices))
-- Status: **Draft rev. 4 (2026-12-12)**, approved by Rodrigo for implementation planning. No wizard code yet;
-  Slice A data is partly written in production GCDR (see [Slice A — status](#slice-a--status-rev-3)).
+- Status: **Draft rev. 5 (2026-12-12)**, approved by Rodrigo for implementation planning. **Slice B is merged**
+  (PR #195, simulated provisioner only); Slice A data is partly written in production GCDR (see
+  [Slice A — status](#slice-a--status-rev-3)); Slice C not started.
+  - **Rev. 5** records Rodrigo's later decisions of 2026-12-12 and the GCDR read of the same day: the pilot mall is
+    **Moxuara** (it replaces Campinas); Q-17 is closed (typed prefix: batch only); a central is either `entrada` or
+    everything that is not entrada; the 15 prefixes are confirmed by read. See [Rev. 5 update](#rev-5-update-2026-12-12).
   - **Rev. 4** records Rodrigo's decisions of 2026-12-12: the pilot mall is **Campinas Shopping**; a missing
     `namePrefix` is no longer a blocker (the operator types it); `namePrefix` is reported written for 15 customers.
     It opens Q-17 and Q-18. See [Rev. 4 update](#rev-4-update-2026-12-12).
@@ -16,8 +20,8 @@
 - Scope:
   - **Pilot:** Shopping dashboard **v-5.2.0**, **energy / Lojas** column only, `TELEMETRY` + `MAIN_VIEW`.
     - **MYIO users only.**
-    - Real writes run first on the pilot mall, **Campinas Shopping** (rev. 4; it was "an internal shopping" until
-      rev. 3 — see Q-18 for what that changes).
+    - Real writes run first on the pilot mall, **Moxuara** (rev. 5; Campinas Shopping in rev. 4, "an internal
+      shopping" until rev. 3 — see Q-18 for what that changes).
   - **Not in the pilot:** the other columns keep the legacy flow (see the [rollout matrix](#rollout-matrix)).
   - **Out of scope:**
     - v-5.4.0, which follows RFC-0201;
@@ -1180,6 +1184,47 @@ written.
 **Still open in Slice A (rev. 4):** the `centralRole` writes (Campinas first, if it has 2+ centrals), the two
 checks on the Campinas dashboard, Q-11, Q-14, Q-17 and Q-18.
 
+### Rev. 5 update (2026-12-12)
+[rev-5-update]: #rev-5-update-2026-12-12
+
+Rodrigo's decisions after rev. 4, plus a read of production GCDR by the GCDR session on 2026-12-12 (read-only SQL;
+nothing written).
+
+- **Slice B merged** (PR #195): the wizard, drafts/operations, the simulated provisioner and the showcase. Nothing in
+  it writes to production.
+- **`namePrefix` — 15 customers, confirmed by read**, exactly the expected set: Campinas Shopping `SCP`, Goiabeiras
+  Shopping `GSC`, Mestre Álvaro `SCMAL`, Metrópole Ananindeua `SCMP`, Mogi Shopping `HBSMG`, Montserrat `SCMS`,
+  Moxuara `SCMOXUARA`, Praia da Costa `SPC`, Rio Poty `SCRP`, Shopping Capim Dourado `SMCD`, Shopping Contagem `SCO`,
+  Shopping da Ilha `SCSDI`, Shopping Plaza Macaé `SPM`, Shopping Taboão `STB`, West Plaza `SMWP`.
+- **Q-17 closed:** a typed prefix is used for that batch only and is never saved to GCDR. This is what Slice B
+  implements.
+- **Pilot mall: Moxuara** (`SCMOXUARA`), replacing Campinas. Campinas has a single central today (Subestação
+  Principal), as does Montserrat; single-central customers need no `centralRole`.
+  - Moxuara centrals in GCDR (both `GATEWAY`, both with empty `metadata`):
+    `6d7cd66a-…` "Central Moxuara 2.0 - ENTRADA - TRAFO - 2026-07-13" (2 devices) and `e982edf9-…` "Central Shopping
+    Moxuara" (339 devices).
+  - **Not reconciled:** an earlier note of this project (2026-07-13) has `e982edf9` as the old, inactivated central
+    and a second 2.0 central `6e88d9be` as the main one; GCDR shows `e982edf9` active with 339 devices and no
+    `6e88d9be`. To be settled before the `centralRole` write.
+  - **Not verified:** the Moxuara dashboard in use is v-5.4.0, which has no "+" button; the wizard entry point exists
+    only in v-5.2.0 `TELEMETRY`. Either the pilot runs on a v-5.2.0 Moxuara dashboard or the "+" is ported.
+- **`centralRole` semantics (Rodrigo):** a central is either the entrada central or the one holding everything that
+  is not entrada. The two values stay `entrada` | `lojas`; `lojas` now reads "everything but entrada". Still **0 of
+  380** centrals carry the key.
+  - Customers with 2+ centrals (GCDR, 2026-12-12): Mestre Álvaro (1 entrada + L1, L2, L3-L4), Metrópole Ananindeua
+    (entrada + main), Moxuara (entrada + main), Shopping da Ilha (main + entrada), Praia da Costa (L1, L2-L3, no
+    entrada), plus non-mall customers (Supervia Eng. de Dentro, Tecon Imbituba, Park Lagos, Ilha Plaza).
+  - **Limit of the binary role:** where a customer has 2+ non-entrada centrals (Mestre Álvaro, Praia da Costa) the
+    role does not pick one; the operator chooses (routing rows 3–4 already cover this).
+- **Read contract:** `GET /api/v1/customers/:id/tree?deep=1` returns `tree.customer` and each `tree.centrals[]` item
+  with `metadata` — confirmed **by reading the deployed code** (API at `b7c87f7`), not by an HTTP call. MAIN_VIEW
+  v-5.2.0 already calls it with `deep=1`.
+- **Q-11, GCDR half:** all 237 Moxuara assets are `type = OTHER`; no `STORE`. Other malls and the ThingsBoard asset
+  type were not checked.
+
+**Still open in Slice A (rev. 5):** the `centralRole` writes for Moxuara (after the central ids are reconciled), the
+ThingsBoard half of Q-11, Q-14, Q-18, and the dashboard version for the pilot.
+
 ## Test plan
 
 - **Vitest, pure rules:**
@@ -1386,8 +1431,8 @@ dots `:466-471`.
 | **Q-14** (new) | Address ranges per equipment/protocol (pilot proposal `addr_low` 1–247, `addr_high` limited to the central's existing values), and does the central accept an address **not derived** from `slave_id`? | Open — **gate for Slice C**. |
 | ~~Q-15~~ | GCDR: a specific device/asset lookup by name within the customer (beyond the 1000-capped tree), and does `POST /devices` / `POST /assets` keep the free `metadata` markers? | **Resolved (2026-12-10, GCDR session, production API `4106c8b`):** devices — `GET /devices?customerId=&search=` (ILIKE over name, displayName, label, code, serialNumber, externalId, identifier; paginated, no 1000 cap) and `GET /devices/exists?name=&customerId=[&caseSensitive=]` → `{ exists, count }` (uniqueness is tenant + customer + name). Assets — `GET /assets?customerId=&search=` (paginated); `GET /assets/exists` is by `code`, **not by name**, so an asset name check uses the search. `POST /devices` and `POST /assets` keep free `metadata` keys (`z.record(z.unknown())`, stored as sent). **Not verified:** the API-key scope (`deepCustomers`) on these endpoints for the key the wizard will use, and the maximum `limit`. |
 | ~~Q-16~~ | Centrals whose MQTT Sync is normally off. | **Dropped (2026-12-04, Rodrigo):** out of scope; no special handling. |
-| **Q-17** (new, rev. 4) | A prefix typed by the operator for a customer without `namePrefix`: used for that batch only, or saved to GCDR (`PUT /customers/{id}` with `{ "metadata": { "namePrefix": … } }`)? | Open. Recommendation: save it, so that every operator gets the same prefix; it makes the wizard a writer of customer metadata, which rev. 3 excluded. |
-| **Q-18** (new, rev. 4) | The pilot is now a client mall (Campinas). G13, the review v1 authorization row and R-1 allow the pilot **only on internal dashboards with restricted access**, because the provisioner's admin credentials are readable in the widget code by any dashboard user. Keep that rule (pilot on a restricted copy of the Campinas dashboard) or change it? | Open — **gate for Slice C**. |
+| **Q-17** (new, rev. 4) | A prefix typed by the operator for a customer without `namePrefix`: used for that batch only, or saved to GCDR (`PUT /customers/{id}` with `{ "metadata": { "namePrefix": … } }`)? | **Closed (rev. 5): batch only**, never saved to GCDR (Rodrigo, 2026-12-12). |
+| **Q-18** (new, rev. 4) | The pilot is now a client mall (Moxuara in rev. 5; Campinas in rev. 4). G13, the review v1 authorization row and R-1 allow the pilot **only on internal dashboards with restricted access**, because the provisioner's admin credentials are readable in the widget code by any dashboard user. Keep that rule (pilot on a restricted copy of the pilot mall's dashboard) or change it? | Open — **gate for Slice C**. |
 
 # Future possibilities
 [future-possibilities]: #future-possibilities
