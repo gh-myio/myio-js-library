@@ -1,10 +1,13 @@
 - Feature Name: `shopping_add_device_wizard`
 - Start Date: 2026-12-04
-- RFC PR: none yet
+- RFC PR: gh-myio/myio-js-library #195 (Slice B) and #196 (Slice C), both merged in `desenv`
 - Tracking Issue: none yet (one Jira ticket per slice, to be created; see [Delivery slices](#delivery-slices))
-- Status: **Draft rev. 5 (2026-12-12)**, approved by Rodrigo for implementation planning. **Slice B is merged**
-  (PR #195, simulated provisioner only); Slice A data is partly written in production GCDR (see
-  [Slice A — status](#slice-a--status-rev-3)); Slice C not started.
+- Status: **Draft rev. 6 (2026-12-12)**. **Slices B and C are merged** in `desenv` (PRs #195 and #196); the real
+  write path has **never run against a real system**. Slice A data is partly written in production GCDR (see
+  [Slice A — status](#slice-a--status-rev-3)); Slice D not started.
+  - **Rev. 6** records that the Modbus address is **always computed, never typed** (Rodrigo, 2026-12-12), the rule
+    confirmed in the presetup code, the read of the Moxuara central, and closes Q-11 and Q-14. See
+    [Rev. 6 update](#rev-6-update-2026-12-12).
   - **Rev. 5** records Rodrigo's later decisions of 2026-12-12 and the GCDR read of the same day: the pilot mall is
     **Moxuara** (it replaces Campinas); Q-17 is closed (typed prefix: batch only); a central is either `entrada` or
     everything that is not entrada; the 15 prefixes are confirmed by read. See [Rev. 5 update](#rev-5-update-2026-12-12).
@@ -122,7 +125,7 @@ Rev. 2 applies the review with Rodrigo's decisions, which take precedence where 
 | **Blocker 1** — a retry may create a second meter for the same item (siblings `_2`/`_3`/`_4`, recomputed names, a pair taken by the item itself) | **Frozen per-item plan.** At plan acceptance, each item gets a stable `itemKey`. The final name (with `_n`), asset identity, central, slaveId, Modbus address, `ingestionId` and `batchId` are persisted **before the first mutation**. Retry and resume replay it and never recompute. `itemKey` + `batchId` travel to every system that accepts them. Only items **without** external effects can be re-planned. The decisive test: three siblings with the same LUC, resumed after a lost create response. | [Frozen plan](#frozen-plan-and-markers), AC-23, AC-35 |
 | **Blocker 2** — TB window between the device POST and the marker; `createManualDevice` swallows a DELETE failure | The TB device POST carries the marker in `additionalInfo` (atomic with creation). The wizard calls the helper with `compensateOnError: false` and records the device ID as soon as the POST returns. Recovery: lookup by **frozen name + customer + marker**. The compensation result is exposed. Confirmed failure is distinguished from lost response for **every** POST. | [Resource classification](#resource-classification), [TB device window](#thingsboard-device-window), AC-34, AC-36 |
 | **Blocker 3** — race between read and write; two batches overlapping on the MQTT pause | **Simplified.** No distributed coordination in the pilot. Operational restriction: **one batch per central at a time, no parallel Pre-Setup run on that central.** The central's MQTT Sync pause acts as a semaphore: already paused by someone else ⇒ refuse to start (recoverable conflict state). A frozen slave taken at apply time ⇒ conflict, never silent reallocation of items with effects. Full coordination is deferred to Slice D (backend). | [Concurrency](#concurrency-pilot-restriction), AC-38, R-7, Q-13 |
-| **Blocker 4** — physical address decided before the first batch; GCDR `slaveId ≤ 999`; capacity | **Q-1 resolved.** The Modbus address is **read from the installed meter and typed by the operator**. The wizard does **not** auto-assign addresses. Before any write it validates: ranges per equipment/protocol, uniqueness, capacity (`slaveId ≤ 999`). Changing an address already shown requires reconfirmation. TC/multiplier and first-reading scale check are **field acceptance criteria** in the pilot validation, not wizard rules. | [Modbus address and slaveId](#modbus-address-and-slaveid), AC-18–AC-20, [Pilot validation](#pilot-validation) |
+| **Blocker 4** — physical address decided before the first batch; GCDR `slaveId ≤ 999`; capacity | **Q-1 resolved, changed in rev. 6.** The Modbus address is **always computed from the slaveId**; the operator never types it (rev. 2–5 said the opposite). Before any write the plan validates: uniqueness of the computed pair against the central, capacity (`slaveId ≤ 506`). An address already shown that changes on re-validation requires reconfirmation. TC/multiplier and first-reading scale check are **field acceptance criteria** in the pilot validation, not wizard rules. | [Modbus address and slaveId](#modbus-address-and-slaveid), AC-18–AC-20, [Pilot validation](#pilot-validation) |
 | **Blocker 5** — the journal is essential to resume (storage failure, 10-draft cap, expiry, lock, MQTT `finally` dies with the tab) | **Draft vs operation split.** Operations are never expired, evicted or discarded. Rows with effects are resume-only. Storage is **required**: if the plan cannot be persisted, there are zero writes (reverses rev. 1 R-8). A storage failure during apply stops before the next mutation. The MQTT state per central and the obligation to restore it are recorded, and reconciled on resume even if all devices exist. The lock has a heartbeat. Each record has its own key, so there is no shared list. | [Drafts and operations](#drafts-and-operations), AC-26, AC-27, AC-29, AC-37 |
 | **Blocker 6** — "Desfazer lote" needs per-resource ownership and central verification | **Undo removed from Slice C, moved to Slice D.** The pilot uses **guided manual recovery by ID**. Reason: a safe undo needs per-resource ownership and a verified central-first removal, so a device never keeps publishing without a destination, and a late compensation never hits a re-assigned slave. | [Partial failure](#partial-failure-and-recovery), D-5, Slice D |
 | Contract — Q-5 / GCDR context (`tree.customer`, role dropped by `_manualCentralsOf`, 1000 cap) | Read `tree.customer.metadata.namePrefix` (`CustomerService.ts:414`). The wizard's projection **keeps** central `metadata` (role). Before declaring a name or asset free, use **pagination or a specific lookup**, never the capped tree alone. Q-5 is closed; the deployed version is checked in Slice A. | [Wizard context](#wizard-context), AC-24 |
@@ -224,8 +227,8 @@ concluídos"**, has two groups:
 
 - **Etiqueta** is forced to uppercase.
 - **Identificador / LUC / SUC** is typed for a new asset.
-- **Endereço Modbus**: the operator **reads the address configured on the installed meter** and types it. The
-  wizard never invents one.
+- **Endereço Modbus**: not a field (rev. 6). It is computed with the slaveId and shown in Review; the installer
+  configures the meter with it.
 - The type `3F_MEDIDOR` is shown locked.
 - Optional "Dados de cadastro".
 - The device name is read-only.
@@ -542,7 +545,6 @@ Rev. 1 noted that the request said "3F <identifier>", while the real Pre-Setup u
 [⚡ Medidor de energia] [🔒 3F_MEDIDOR] [🏬 SMG_L501]          ← chips, read-only
 Etiqueta *                 [ LOJA OUTBACK ]   (uppercase)
 Identificador / LUC / SUC *  [ L501 ]  (🔒 or candidate picker; typed only for new asset / no candidate)
-Endereço Modbus do medidor instalado *  addr_low [ 17 ]  addr_high [ 248 ▾ ]
 Nome do dispositivo        3F SMG_L501_2   (preliminar)   ← read-only
 ▸ Dados de cadastro (opcional) — ABL · Contrato · Segmento → Atividade
 ```
@@ -559,19 +561,25 @@ Nome do dispositivo        3F SMG_L501_2   (preliminar)   ← read-only
 
 ## Modbus address and slaveId
 
-**Q-1 is resolved for the pilot.** The address comes from the **installed meter**. The operator reads it on site and
-types it. The wizard **does not auto-assign addresses**, and `_manualModbusAddr` is not used.
+**Rev. 6: the address is always computed; the operator never types it** (Rodrigo, 2026-12-12). This replaces the
+rev. 2–5 text, in which the operator typed `addr_low` and chose `addr_high`.
 
-| Value | Source | Validation (before any write) |
+| Value | Source | Rule |
 |---|---|---|
-| `addr_low` | typed by the operator (the meter's configured Modbus id) | integer in the range for the equipment/protocol. Pilot `3F_MEDIDOR` (Modbus RTU): **1–247**, to confirm (Q-14). |
-| `addr_high` | select: the values already in use on that central's buses (`GET /api/state`), default the most used | must be one of the central's existing values; a new bus value is not offered in the pilot (Q-14) |
-| pair `(addr_low, addr_high)` | — | **unique on the central**: no existing slave in `/api/state` and no other item in the batch uses it |
-| `slaveId` | allocated by the plan: `max(slaveIds used in GCDR for the central, central row ids) + 1 … + N` | **≤ 999** (GCDR DTO limit). If `max + N > 999` ⇒ **capacity blocker** before any write, naming the first item that does not fit. |
+| `slaveId` | allocated by the plan: `max(slaveIds used in GCDR for the central, central row ids) + 1 … + N` | sequential, never resets |
+| `addr_low` | computed | `((slaveId − 1) % 253) + 1` |
+| `addr_high` | computed | `248 + floor((slaveId − 1) / 253)` — `248` for slaveId 1–253, `249` for 254–506 |
+| pair `(addr_low, addr_high)` | — | **unique on the central**, checked against the central's real rows (`GET /api/state`) and the batch. On a collision the plan **skips to the next slaveId whose computed pair is free** and says so. |
+| capacity | — | **slaveId ≤ 506** (2 × 253; owner's rule: `249` is the last `addr_high`). No free slaveId up to 506 ⇒ **capacity blocker** before any write. |
 
-- **slaveId vs address.** The slaveId is the logical id (the central's row id). The address is physical. They are
-  now **decoupled**: RFC-0240 derived one from the other. Q-14 asks to confirm that the central accepts an address
-  that is not derived from `slave_id`.
+- Reference cases: 253 → 253/248; 254 → 1/249; 506 → 253/249. Implemented in one function,
+  `modbusAddressFor(slaveId)` (`add-device-wizard/modbus.ts`), with the ceiling, the two `addr_high` values and the
+  limit as named constants.
+- The formula is the presetup's (`data-ingestion`, `packages/presetup-nextjs/src/lib/utils.ts`, reported by the
+  Ingestion session). The presetup itself does not stop at 249; the 506 limit is the owner's rule. Whether a central
+  accepts `addr_high` above 249 is not confirmed anywhere.
+- Existing centrals hold rows that do **not** follow the formula (see [Rev. 6 update](#rev-6-update-2026-12-12)),
+  which is why the collision check against the real rows is mandatory.
 - **Reconfirmation.** The address is part of the plan that the installer relies on. If an address already shown in
   the definitive plan changes, the plan must be **accepted again**, with the changed addresses highlighted. This
   covers an operator edit, and a re-plan after a conflict that changes a slaveId of an item without effects.
@@ -610,7 +618,7 @@ failure (AC-21).
 | 2 | GCDR | tree readable; `gcdrCustomerId`; central belongs to the customer; `namePrefix` if a new asset is needed | infrastructure / fixable blocker |
 | 3 | **Central (each one in the batch)** | `GET /api/state` answers, returns valid JSON with the expected shape (`slaves[]`); `GET /api/mqttSyncStatus` returns `enable` or `disable` | **any central unreachable, malformed, or with unknown MQTT status ⇒ blocker; nothing is written** → draft |
 | 4 | Central | MQTT Sync already `disable` ⇒ **warning** that apply will refuse unless the operator confirms the override (Q-16) | — |
-| 5 | Central + GCDR | address ranges, address uniqueness, slaveId allocation, capacity ≤ 999 | fixable / capacity blocker |
+| 5 | Central + GCDR | slaveId allocation, computed address, address uniqueness (skip on collision), capacity ≤ 506 | fixable / capacity blocker |
 | 6 | Ingestion | credential; customer `ingestionId`; gateway = central uuid; asset by confirmed id; `/devices/lookup` with the N pairs free | infrastructure blocker |
 | 7 | TB | existing asset by id + customer; new asset name free (specific lookup); **device names free in the tenant** (specific lookup) | name taken ⇒ next `_n` in the **preliminary** name + warning |
 | 8 | Batch | identifier conflicts, duplicate new assets, duplicate addresses | fixable blocker |
@@ -1049,8 +1057,8 @@ The column "rev. 1" gives traceability. Rev. 1 AC-30 (other groups) moved to
 | AC-15 | AC-15 | B | Commercial fields are optional, use the Settings catalog, and are written as `abl` / `contract` / `segment` / `activity`. |
 | AC-16 | AC-16 | B | Review labels name and slaveId "preliminar". Edit/remove exist only on items without external effects. |
 | AC-17 | new | B | A legacy existing asset with no candidate requires a typed identifier with reconfirmation. An unresolved identifier blocks apply. Choosing an identifier that is already the LUC of another asset of the customer asks for reconfirmation. |
-| AC-18 | new | B | The Modbus address is typed per item and never auto-assigned. Out-of-range `addr_low`, an `addr_high` not used on the central, or a pair duplicated in the batch or on the central (`/api/state`) ⇒ blocker before any write. |
-| AC-19 | new | B+C | Capacity: if `max + N > 999`, the dry run blocks, naming the first item that does not fit; zero writes. Tested with the last item of the batch exceeding. |
+| AC-18 | new, rewritten rev. 6 | B+C | The Modbus address is **computed** per item from the slaveId (`modbusAddressFor`) and never typed. A computed pair already used on the central (`/api/state`) or in the batch makes the plan skip to the next free slaveId and say so. |
+| AC-19 | new, rewritten rev. 6 | B+C | Capacity: if no slaveId up to **506** is free for an item, the dry run blocks, naming the first item that does not fit; zero writes. Tested with the last item of the batch exceeding. |
 | AC-20 | new | B | Changing an address already shown in the definitive plan, or a re-plan that changes a slaveId, requires accepting the plan again, with the changes highlighted. |
 | AC-21 | AC-17 | C | Dry run: **no business mutations**. With a simulated transport, every non-GET request is in the allowlist (Ingestion auth, TB token refresh, Ingestion `/devices/lookup`). |
 | AC-22 | AC-18 | C | Any central of the batch unreachable, with a malformed `/api/state`, or with unknown MQTT status ⇒ zero writes; a draft with the reason; "Nada foi gravado". |
@@ -1077,11 +1085,15 @@ The column "rev. 1" gives traceability. Rev. 1 AC-30 (other groups) moved to
 
 ## Delivery slices
 
+**Status on 2026-12-12 (rev. 6):** A — partly done (15 `namePrefix` written and confirmed; no `centralRole`); B —
+**merged** (PR #195); C — **merged** (PR #196), never run against a real system; D — not started. No Jira tickets
+were created. The "+" for the v-5.4.0 dashboard is being developed and is not merged.
+
 | Slice | Content | ACs |
 |---|---|---|
 | **A — GCDR `namePrefix` and `centralRole`** | register `customer.metadata.namePrefix` for the pilot malls; `centrals.metadata.centralRole` where a customer has 2+ centrals; check that the deployed GCDR returns `tree.customer.metadata` and central metadata; confirm the specific lookups (Q-15); close Q-11 and Q-14 | 5–7 (data), 10–11 (data) |
 | **B — wizard UI, drafts, Review with the frozen plan, simulated provisioner** | `add-device-wizard/` (view, reducer, routing, naming, Modbus validation, storage, classification); the `createManualDevice` options + `completeManualDevice`; export + `LIB_SYMBOLS`; rollout routing + legacy notice; drafts/operations panel; a **simulated provisioner with failure injection**; showcase. **Required failure-injection tests:** lost response after commit; tab closed after the MQTT pause; storage full (at acceptance and mid-apply); three siblings with the same LUC resumed after a lost create response. | 1–20, 23, 25–29, 35, 37, 42 (simulated) |
-| **C — real write, Campinas pilot** | `_wizardContext`, `_wizardPlan`, `_wizardEnsureAsset`, `_wizardApply`, `_wizardLookup*` in MAIN; transport classification; the MQTT guard; customer revalidation; events; guided recovery. Run on the pilot mall (Campinas Shopping, rev. 4) with the [pilot validation](#pilot-validation). | 19, 21–24, 29–41 |
+| **C — real write, pilot** | `_wizardContext`, `_wizardPlan`, `_wizardEnsureAsset`, `_wizardApply`, `_wizardLookup*` in MAIN; transport classification; the MQTT guard; customer revalidation; events; guided recovery. Run on the pilot mall (Moxuara, rev. 5) with the [pilot validation](#pilot-validation). | 19, 21–24, 29–41 |
 | **D — undo, operator coordination, client release** | "Desfazer lote" with per-resource ownership and central-first verified removal; coordination per central between writers (backend); credentials and authorization moved to a backend endpoint (RFC-0240 §7); release to client users | — |
 
 ### Slice A — status (rev. 3)
@@ -1225,12 +1237,69 @@ nothing written).
 **Still open in Slice A (rev. 5):** the `centralRole` writes for Moxuara (after the central ids are reconciled), the
 ThingsBoard half of Q-11, Q-14, Q-18, and the dashboard version for the pilot.
 
+### Rev. 6 update (2026-12-12)
+[rev-6-update]: #rev-6-update-2026-12-12
+
+- **Slice C merged** (PR #196): the real provisioner published as `MyIOOrchestrator.addDeviceProvisioner` from
+  v-5.2.0 `MAIN_VIEW`. Tested only against in-memory fake systems. After the widgets are published, the energy/Lojas
+  "+" writes to production for SuperAdmin users.
+- **Address always computed** — see [Modbus address and slaveId](#modbus-address-and-slaveid). AC-18 and AC-20 are
+  superseded accordingly (no typed address; a planned address changes only on re-validation). **Q-14 closed.**
+- **Q-11 closed:** GCDR asset type `OTHER` (what Moxuara's 237 assets use); ThingsBoard asset type `default` — the
+  field is not used for anything today (Rodrigo).
+- **Moxuara main central, read on 2026-12-12** (read-only SQL on central `201:bc00:…`, the 2.0 central
+  `6e88d9be-…`): 350 slaves, ids 1–353 (247, 306 and 328 unused), 350 distinct address pairs.
+  - ids 1–253: `addr_low = id`, `addr_high = 248` (252 rows).
+  - ids 254–307: follow the formula (1/249 … 54/249), except id 269 (90/249).
+  - ids 308–353: `addr_high = 249` with an `addr_low` that does **not** follow the formula (45 rows in total,
+    counting 269), scattered between 55 and 252.
+  - Consequence: the next slaveId is 354 → 101/249, which is free; some later ones collide with the scattered rows
+    (e.g. 356 → 103/249 is taken) and are skipped by the plan. Roughly 120 of the 153 remaining slaveIds are usable
+    under the skip rule.
+- **GCDR is stale for Moxuara:** its 339 devices point to central `e982edf9-…`, which the centrals manual records as
+  inactivated on 2026-07-13 and replaced by `6e88d9be-…`; that central does not exist in GCDR. The wizard routes by
+  the GCDR central, so this must be fixed in GCDR before the pilot.
+- **Outside this repo (Ingestion session, 2026-12-12):** the Ingestion dashboard's "Verificar na Central" only
+  recognises a slave at `(slaveId, 248)`, so slaves on `addr_high` 249 show as "ausente" there (diagnostic only; 769
+  active devices with slaveId > 253 across 11 centrals).
+
+- **Fleet check, 2026-12-12** (read-only SQL on 11 centrals; cadastro dumps committed in `desenv` at `b06e8dae`,
+  under `src/NODE-RED/`). Slaves with id > 253, and how many follow the formula:
+
+  | Central | Slaves | id > 253 | Formula | Other |
+  |---|---|---|---|---|
+  | Moxuara 2.0 | 350 | 98 | 53 | 45 |
+  | Shopping da Ilha | 429 | 176 | 0 | 176 (shifted by one: 254/248, then 255 → 1/249 …) |
+  | Rio Poty | 406 | 153 | 89 | 64 |
+  | Ananindeua | 361 | 118 | 98 | 20 |
+  | Taboão | 340 | 88 | 88 | 0 |
+  | Contagem | 274 | 77 | 0 | 77 |
+  | Campinas Subestação Principal | 239 | 25 | 25 | 0 |
+  | Praia da Costa L3 | 223 | 21 | 0 | 21 |
+  | Praia da Costa L1 | 122 | 0 | — | — |
+  | West Plaza (new) | 244 | 16 | 0 | 16 |
+  | Capim Dourado 2.0 | 249 | 7 | 0 | 7 |
+
+  - The formula does not describe the fleet: only Taboão and Campinas follow it fully above 253. `addr_high` 249
+    holds real devices on every central read, also for ids ≤ 253 (Contagem, Praia da Costa).
+  - Real duplicated pairs on a central: Praia da Costa L1 `116/249` (slaves 24 and 71); West Plaza `229/248`
+    (slaves 1 and 229).
+  - Dimension was not read (SSH timeout).
+  - For the wizard this changes nothing in the code: it computes by the formula and checks against the central's
+    real rows; on a central with scattered addresses it skips more slaveIds.
+
+**Still open (rev. 6):** the GCDR central fix for Moxuara, then its `centralRole` writes; Q-18 (where the pilot
+runs); the "+" on the v-5.4.0 dashboard (in development, not merged); the real format of the central's MQTT sync
+status (the code accepts only `enable` / `disable`); the first real batch (pilot validation). Known gaps in the
+merged code: the preliminary slaveId/address in Review ignores the skip on collision (the definitive plan is
+authoritative); the simulated and the real provisioner duplicate logic.
+
 ## Test plan
 
 - **Vitest, pure rules:**
   - `pickCentral` (the precedence table, including `entrada` + unknown);
   - `deviceNameFor` / `nextNameSuffix` (tenant collision, in-batch collision, Outback, no-prefix asset token);
-  - Modbus validation (ranges, uniqueness, capacity 999 with the last item exceeding);
+  - Modbus address computation (formula, wrap at 253, skip on collision, capacity 506 with the last item exceeding);
   - storage (per-record keys, read-back verify, cap/expiry for drafts only, lock heartbeat/takeover, quota failure);
   - transport classification (2xx / 4xx / 409 / 408 / 5xx / network → outcome);
   - `ResourceState` decisions.
@@ -1286,7 +1355,7 @@ These are the four steps from review v1, plus the field criteria:
    - Provoke name and slave contention at the pre-flight re-read, and a partial central response.
    - Expected evidence: no duplication, no overwrite, no removal of a foreign resource, and an explicit recovery
      state for every pending item.
-4. **Acceptance on the pilot mall (Campinas Shopping)**, per item:
+4. **Acceptance on the pilot mall (Moxuara)**, per item:
    - check customer, asset, ingestion UUID, TB relation, name, gateway/slave pair and the **address actually installed
      on the meter**;
    - after the reload, check the column and the **first reading**;
@@ -1425,10 +1494,10 @@ dots `:466-471`.
 | **Q-8** | Live card insertion through `myio:devices-provisioned` + the RFC-0243 overlay. | Open (NG5). |
 | ~~Q-9~~ | Multipliers / CT / clamp | **Converted:** field acceptance criteria in the pilot validation (eligibility + first-reading unit/scale); not wizard code. |
 | **Q-10** | Audit: a GCDR `system` annotation "Dispositivo criado pelo wizard por <email>" (ED-1413 queue)? | Open; not in the pilot. |
-| **Q-11** | LUC asset type in GCDR (`STORE`? `OTHER`?) and TB (`default`? `LOJA`?). | Open — **gate for Slice C** (affects reports). |
+| **Q-11** | LUC asset type in GCDR (`STORE`? `OTHER`?) and TB (`default`? `LOJA`?). | **Closed (rev. 6):** GCDR `OTHER`, ThingsBoard `default`. |
 | **Q-12** | Is N ≤ 20 right? | Open. |
 | **Q-13** (new) | Which system enforces `(gateway, slaveId)` uniqueness **at write time** (Ingestion `POST /devices`? the central `/api/provision`?), and which response tells a conflict from the item's own repeat? | **Answered (2026-12-04, Pre-Setup/Ingestion session, data-ingestion-prod.git `dev` efe38c0):** only the **Ingestion** enforces it — `UNIQUE(gateway_id, slave_id)` (`packages/backend/migrations/1747494184002-AddDeviceTable.ts:20`, constraint `devices_gateway_id_slave_id_key`, confirmed in prod), raised by Postgres on `repository.save` (`DeviceService.ts:357-358`) and returned as **HTTP 400** `{ error: "<pg message>", code: "VALIDATION_ERROR" }` (`device.management.routes.ts:80-98`) — not 409; detect by matching `devices_gateway_id_slave_id_key`. The constraint also covers **soft-deleted** devices while `/devices/lookup` ignores them (`DeviceService.ts:657`); the Pre-Setup reactivates them (`ingestion-api.ts:384-389`). No id/idempotency key in the POST schema (`management.schemas.ts:48-59`). The **central `/api/provision` overwrites**: an explicit `slave_id` that exists with another name is UPDATEd (renamed + channels replaced), reported as `slaves_renamed` (vs `slaves_created` / `slaves_reused`), so detection is only after the fact (`central-sync-planner.ts:737-743`). The **Pre-Setup has no per-central lock**; MQTT pause failure does not abort (`run-all-sync.ts:347`). **Decision pending (gate for Slice C):** (a) reserve the slave in Ingestion **before** GCDR, treating the duplicate-key 400 as "taken" (lookup + name compare to tell own repeat vs conflict), and/or (b) re-read the central `/api/state` immediately before `/api/provision` and abort if the `slave_id` has another name. |
-| **Q-14** (new) | Address ranges per equipment/protocol (pilot proposal `addr_low` 1–247, `addr_high` limited to the central's existing values), and does the central accept an address **not derived** from `slave_id`? | Open — **gate for Slice C**. |
+| **Q-14** (new) | Address ranges per equipment/protocol (pilot proposal `addr_low` 1–247, `addr_high` limited to the central's existing values), and does the central accept an address **not derived** from `slave_id`? | **Closed (rev. 6):** the address is always computed; see [Modbus address and slaveId](#modbus-address-and-slaveid). |
 | ~~Q-15~~ | GCDR: a specific device/asset lookup by name within the customer (beyond the 1000-capped tree), and does `POST /devices` / `POST /assets` keep the free `metadata` markers? | **Resolved (2026-12-10, GCDR session, production API `4106c8b`):** devices — `GET /devices?customerId=&search=` (ILIKE over name, displayName, label, code, serialNumber, externalId, identifier; paginated, no 1000 cap) and `GET /devices/exists?name=&customerId=[&caseSensitive=]` → `{ exists, count }` (uniqueness is tenant + customer + name). Assets — `GET /assets?customerId=&search=` (paginated); `GET /assets/exists` is by `code`, **not by name**, so an asset name check uses the search. `POST /devices` and `POST /assets` keep free `metadata` keys (`z.record(z.unknown())`, stored as sent). **Not verified:** the API-key scope (`deepCustomers`) on these endpoints for the key the wizard will use, and the maximum `limit`. |
 | ~~Q-16~~ | Centrals whose MQTT Sync is normally off. | **Dropped (2026-12-04, Rodrigo):** out of scope; no special handling. |
 | **Q-17** (new, rev. 4) | A prefix typed by the operator for a customer without `namePrefix`: used for that batch only, or saved to GCDR (`PUT /customers/{id}` with `{ "metadata": { "namePrefix": … } }`)? | **Closed (rev. 5): batch only**, never saved to GCDR (Rodrigo, 2026-12-12). |
