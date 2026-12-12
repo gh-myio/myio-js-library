@@ -691,6 +691,79 @@ function _onChartTypeClick(type) {
   if (changed) _renderDistributionChart();
 }
 
+// ===== Zoom no hover do card do gráfico (pizza ou barras) =====
+// O card já ocupa a largura toda do widget e o ThingsBoard corta o que sai dele (overflow
+// hidden). Para o zoom aparecer, os contêineres do widget são abertos só enquanto o card está
+// ampliado e restaurados ao sair. O card cresce para o lado onde há espaço na tela.
+const CHART_ZOOM_MAX = 1.6;
+const CHART_ZOOM_DELAY_MS = 220;
+let _chartZoomTimer = null;
+let _chartZoomState = null; // { card, restore: [[el, prop, valorAnterior]] }
+
+function _openChartZoom(card) {
+  if (!card || _chartZoomState) return;
+  try {
+    const r = card.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const host = card.closest('gridster') || document.documentElement;
+    const hr = host === document.documentElement
+      ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+      : host.getBoundingClientRect();
+    const M = 8;
+    const left = Math.max(hr.left, 0) + M;
+    const top = Math.max(hr.top, 0) + M;
+    const right = Math.min(hr.right, window.innerWidth) - M;
+    const bottom = Math.min(hr.bottom, window.innerHeight) - M;
+    // Cresce para o lado com mais espaço
+    const growLeft = r.left - left > right - r.right;
+    const growUp = r.top - top > bottom - r.bottom;
+    const roomX = growLeft ? r.right - left : right - r.left;
+    const roomY = growUp ? r.bottom - top : bottom - r.top;
+    const scale = Math.min(CHART_ZOOM_MAX, roomX / r.width, roomY / r.height);
+    if (!(scale > 1.05)) return; // sem espaço: não amplia
+
+    const restore = [];
+    const set = (el, prop, value) => {
+      restore.push([el, prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
+      el.style.setProperty(prop, value, 'important');
+    };
+    // Abre os contêineres que cortam o card, até o item do grid do dashboard
+    let p = card.parentElement;
+    for (let i = 0; p && p !== document.body && i < 14; i++, p = p.parentElement) {
+      const tag = p.tagName;
+      if (tag === 'GRIDSTER') break;
+      if (tag === 'GRIDSTER-ITEM') {
+        set(p, 'z-index', '50');
+        set(p, 'overflow', 'visible');
+        break;
+      }
+      const cs = window.getComputedStyle(p);
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') set(p, 'overflow', 'visible');
+    }
+    card.style.transformOrigin = `${growLeft ? 'right' : 'left'} ${growUp ? 'bottom' : 'top'}`;
+    card.style.setProperty('--chart-zoom', String(Math.round(scale * 100) / 100));
+    card.classList.add('chart-card--zoomed');
+    _chartZoomState = { card, restore };
+  } catch (_e) {
+    /* sem medida: fica sem zoom */
+  }
+}
+
+function _closeChartZoom() {
+  const s = _chartZoomState;
+  if (!s) return;
+  _chartZoomState = null;
+  s.card.classList.remove('chart-card--zoomed');
+  // Restaura os contêineres depois da animação de volta, para o card não ser cortado no caminho
+  setTimeout(() => {
+    if (_chartZoomState) return; // ampliou de novo nesse meio-tempo
+    s.restore.forEach(([el, prop, value, priority]) => {
+      if (value) el.style.setProperty(prop, value, priority);
+      else el.style.removeProperty(prop);
+    });
+  }, 200);
+}
+
 // Fim de um ciclo da barrinha: troca a visão (só quando não há preferência fixada).
 function _onChartCountdownCycle() {
   if (_chartPref) return;
@@ -5691,6 +5764,21 @@ self.onInit = async function () {
     } catch (_e) {
       /* sem medida: usa a origem padrão do CSS */
     }
+  });
+
+  // Zoom do card do gráfico (pizza ou barras): só dispara com o mouse parado sobre a área do
+  // gráfico — não sobre o título/seletor, para o seletor não "fugir" do cursor.
+  $container.on('mouseenter', '.chart-card .chart-container', function () {
+    const card = this.closest('.chart-card');
+    clearTimeout(_chartZoomTimer);
+    _chartZoomTimer = setTimeout(() => _openChartZoom(card), CHART_ZOOM_DELAY_MS);
+  });
+  $container.on('mouseleave', '.chart-card .chart-container', function () {
+    clearTimeout(_chartZoomTimer);
+  });
+  $container.on('mouseleave', '.chart-card', function () {
+    clearTimeout(_chartZoomTimer);
+    _closeChartZoom();
   });
 
   // Expand button - use delegation on container (PRIMARY)
