@@ -2,8 +2,13 @@
 - Start Date: 2026-12-04
 - RFC PR: none yet
 - Tracking Issue: none yet (one Jira ticket per slice, to be created; see [Delivery slices](#delivery-slices))
-- Status: **Draft rev. 2 (2026-12-04)**, approved by Rodrigo for implementation planning. Document only; nothing
-  implemented yet.
+- Status: **Draft rev. 4 (2026-12-12)**, approved by Rodrigo for implementation planning. No wizard code yet;
+  Slice A data is partly written in production GCDR (see [Slice A — status](#slice-a--status-rev-3)).
+  - **Rev. 4** records Rodrigo's decisions of 2026-12-12: the pilot mall is **Campinas Shopping**; a missing
+    `namePrefix` is no longer a blocker (the operator types it); `namePrefix` is reported written for 15 customers.
+    It opens Q-17 and Q-18. See [Rev. 4 update](#rev-4-update-2026-12-12).
+  - **Rev. 3** records the GCDR answers for Slice A, the `namePrefix` written for 11 customers, the `centralRole`
+    proposal, and closes Q-15.
   - **Rev. 2** applies the review v1 (2026-12-04) together with Rodrigo's decisions. See
     [Review v1 resolution](#review-v1-resolution).
   - **Rev. 1** (2026-12-04) was the first draft.
@@ -11,7 +16,8 @@
 - Scope:
   - **Pilot:** Shopping dashboard **v-5.2.0**, **energy / Lojas** column only, `TELEMETRY` + `MAIN_VIEW`.
     - **MYIO users only.**
-    - Real writes run on an **internal shopping** first.
+    - Real writes run first on the pilot mall, **Campinas Shopping** (rev. 4; it was "an internal shopping" until
+      rev. 3 — see Q-18 for what that changes).
   - **Not in the pilot:** the other columns keep the legacy flow (see the [rollout matrix](#rollout-matrix)).
   - **Out of scope:**
     - v-5.4.0, which follows RFC-0201;
@@ -490,8 +496,15 @@ in rev. 2):**
   - No database change.
   - Not `customer.code`.
 - **Validation:** `^[A-Z0-9]{2,10}$`, uppercase.
-- **Slice A subtask:** register `namePrefix` for the pilot malls (spreadsheet → Pre-Setup EditItemModal or a GCDR
-  `PATCH`). The wizard never writes it.
+- **Slice A subtask:** register `namePrefix` for the pilot malls.
+- **Missing prefix (rev. 4):** not a blocker. When the customer has no valid `namePrefix`, the wizard says so and
+  asks the operator to type one (same validation). Whether the typed value is saved to GCDR is Q-17; until that is
+  decided the wizard does not write it.
+  - Written with `PUT /api/v1/customers/{id}` and body `{ "metadata": { "namePrefix": "…" } }`. Customers and
+    centrals have **no `PATCH`**; `metadata` is shallow-merged, so other first-level keys are kept.
+  - Done for 11 customers on 2026-12-10 and reported for 4 more on 2026-12-12; see
+    [Slice A — status](#slice-a--status-rev-3).
+  - The examples in this document use `SMG`; the real Mogi prefix is `HBSMG`.
 
 ### Device name
 
@@ -1025,7 +1038,7 @@ The column "rev. 1" gives traceability. Rev. 1 AC-30 (other groups) moved to
 | AC-8 | AC-8 | B | Existing asset: flat list without technical assets; selection pins TB id + customer; identifier candidates are shown with their origin. One candidate ⇒ locked; several ⇒ pick one, no free text. |
 | AC-9 | AC-9 | B | Outback: an asset with `3F SMG_L501` + 3 new meters ⇒ the definitive plan freezes `3F SMG_L501_2`, `_3`, `_4`, all with `identifier = L501`. |
 | AC-10 | AC-10 | B | New asset `L501` with `namePrefix = SMG` ⇒ read-only chip `SMG_L501` next to "Medidor de energia"; preliminary name `3F SMG_L501`. |
-| AC-11 | AC-11 | B | Without `namePrefix`: "Novo asset" is disabled with the reason. An existing asset still works, and its name uses the asset token (e.g. `3F LOJA_112_OUTBACK`), with the origin shown. |
+| AC-11 | AC-11 | B | Without `namePrefix` (rev. 4): the wizard states that the customer has no prefix and asks the operator to type one (`^[A-Z0-9]{2,10}$`); with a valid typed prefix "Novo asset" works as usual and Review shows the prefix origin as "digitado". Until a prefix is typed "Novo asset" stays disabled with the reason; an existing asset still works, and its name uses the asset token (e.g. `3F LOJA_112_OUTBACK`), with the origin shown. |
 | AC-12 | AC-12 | B | `SMG_L501` existing in this customer ⇒ "Usar o asset existente". A name match in **another customer** ⇒ conflict, never accepted, never created. |
 | AC-13 | AC-13 | B | The type is not asked; `3F_MEDIDOR` is shown locked. |
 | AC-14 | AC-14 | B | The label is required and uppercase. The identifier is required for a new asset or when there is no candidate; max 20, uppercase. Errors are inline. |
@@ -1064,8 +1077,108 @@ The column "rev. 1" gives traceability. Rev. 1 AC-30 (other groups) moved to
 |---|---|---|
 | **A — GCDR `namePrefix` and `centralRole`** | register `customer.metadata.namePrefix` for the pilot malls; `centrals.metadata.centralRole` where a customer has 2+ centrals; check that the deployed GCDR returns `tree.customer.metadata` and central metadata; confirm the specific lookups (Q-15); close Q-11 and Q-14 | 5–7 (data), 10–11 (data) |
 | **B — wizard UI, drafts, Review with the frozen plan, simulated provisioner** | `add-device-wizard/` (view, reducer, routing, naming, Modbus validation, storage, classification); the `createManualDevice` options + `completeManualDevice`; export + `LIB_SYMBOLS`; rollout routing + legacy notice; drafts/operations panel; a **simulated provisioner with failure injection**; showcase. **Required failure-injection tests:** lost response after commit; tab closed after the MQTT pause; storage full (at acceptance and mid-apply); three siblings with the same LUC resumed after a lost create response. | 1–20, 23, 25–29, 35, 37, 42 (simulated) |
-| **C — real write, internal shopping pilot** | `_wizardContext`, `_wizardPlan`, `_wizardEnsureAsset`, `_wizardApply`, `_wizardLookup*` in MAIN; transport classification; the MQTT guard; customer revalidation; events; guided recovery. Run on an internal mall with the [pilot validation](#pilot-validation). | 19, 21–24, 29–41 |
+| **C — real write, Campinas pilot** | `_wizardContext`, `_wizardPlan`, `_wizardEnsureAsset`, `_wizardApply`, `_wizardLookup*` in MAIN; transport classification; the MQTT guard; customer revalidation; events; guided recovery. Run on the pilot mall (Campinas Shopping, rev. 4) with the [pilot validation](#pilot-validation). | 19, 21–24, 29–41 |
 | **D — undo, operator coordination, client release** | "Desfazer lote" with per-resource ownership and central-first verified removal; coordination per central between writers (backend); credentials and authorization moved to a backend endpoint (RFC-0240 §7); release to client users | — |
+
+### Slice A — status (rev. 3)
+[slice-a-status]: #slice-a--status-rev-3
+
+Checked against production GCDR on 2026-12-10 (GCDR session, read-only) and written by Rodrigo's session where noted.
+
+**Contract (confirmed).**
+
+- `GET /api/v1/customers/{id}/tree?deep=1` returns `tree.customer` with its full `metadata`, and `tree.centrals[]`
+  with each central's `metadata`. Both keys are readable as soon as they are written.
+- Neither key existed before: 0 of 49 active customers had `namePrefix`; 0 of 380 centrals had `centralRole`, and no
+  equivalent key exists in `centrals.metadata`. The GCDR backend does not reference either key (free metadata).
+- Write path: `PUT /customers/{id}` and `PUT /centrals/{id}` with only `metadata`. Shallow merge; a nested object
+  (e.g. customer `metadata.integrations`) is replaced whole; a key cannot be removed this way. `version` is not
+  required in the body (the repository increments it).
+- `devices.meter_role` is almost never filled (4 devices), so it is not a source for the central role.
+
+**`namePrefix` — written (2026-12-10).** Derived from the dominant prefix of the current device names and approved by
+Rodrigo. Each `PUT` returned 200, `version` + 1, and the name and the other `metadata` keys were compared equal
+before and after.
+
+| Customer | `namePrefix` |
+|---|---|
+| Mestre Álvaro | `SCMAL` |
+| Shopping da Ilha | `SCSDI` |
+| Rio Poty | `SCRP` |
+| Metrópole Ananindeua | `SCMP` |
+| Moxuara | `SCMOXUARA` |
+| Shopping Capim Dourado | `SMCD` |
+| Campinas Shopping | `SCP` |
+| West Plaza | `SMWP` |
+| Shopping Contagem | `SCO` |
+| Montserrat | `SCMS` |
+| Goiabeiras Shopping | `GSC` |
+
+**`namePrefix` — pending Rodrigo's decision.**
+
+| Customer | Proposed | Why it is pending |
+|---|---|---|
+| Shopping Taboão | `STB` | 30 devices named `3F RESERVA-nn` have no prefix |
+| Mogi Shopping | `HBSMG` | confirm `HBSMG`, not `SMG` (names are `3F HBSMG_0003 …`) |
+| Shopping Plaza Macaé | `SPM` | general meters, cisterns and water meters use `SMMACAE` |
+| Praia da Costa | `SPC` | weak: 18 of 303 devices; most names are free text |
+
+Not inferable (no devices or free names): Ilha Plaza, Park Lagos, Obramax Aricanduva, and the non-mall customers.
+
+**`centralRole` — proposed, nothing written.** Only customers with 2+ centrals need it (routing rows 3–4).
+
+| Customer | Central | Devices | Proposed role |
+|---|---|---|---|
+| Mestre Álvaro | Central Mestre Alvaro Entrada (`e6e9484d`) | 2 | `entrada` |
+| Mestre Álvaro | Central Mestre Álvaro L1 (`45250d44`) | 133 | `lojas` |
+| Mestre Álvaro | Central Mestre Álvaro L2 (`d3202744`) | 185 | **to decide** — stores plus common area (motors, escalators, repeaters) |
+| Mestre Álvaro | Central Mestre Álvaro L3-L4 (`fcb3ccd1`) | 109 | `lojas` |
+| Shopping da Ilha | Central Shopping da Ilha (`cb318f02`) | 419 | `lojas` |
+| Shopping da Ilha | Central Shopping da Ilha - ENTRADA (`e89e15f2`) | 2 | `entrada` |
+| Metrópole Ananindeua | Central Metrópole Ananindeua (`7ac0ac44`) | 352 | `lojas` |
+| Metrópole Ananindeua | Central Ananindeua Entrada de Energia (`6df15587`) | 0 | `entrada` |
+| Moxuara | Central Shopping Moxuara (`e982edf9`) | 342 | `lojas` |
+| Moxuara | Central Moxuara 2.0 - ENTRADA - TRAFO (`6d7cd66a`) | 2 | `entrada` |
+| Praia da Costa | Central Praia da Costa L1 (`ab589fee`) | 99 | **to decide** — stores plus substation and tower |
+| Praia da Costa | Central Praia da Costa L2-L3 (`f476d770`) | 196 | `lojas` |
+
+- Mestre Álvaro and (if L1 is `lojas`) Praia da Costa have **several** `lojas` centrals, so routing row 4 applies and
+  the operator always chooses the central there. That is the intended behaviour, not a gap.
+- Ilha Plaza (3 centrals) and Park Lagos (2) have no devices yet; no role proposed.
+
+**Pilot candidate.** "Citta Laboratório Homolog" (1 central online, 79 devices, names `3F CITTA_LAB_SALA_nn`) is the
+best internal candidate found in GCDR. **Not verified:** that it has a Shopping v-5.2.0 dashboard with an energy
+Lojas column, and its Ingestion / ThingsBoard pair. The QA customers have their central offline.
+
+**Related, not part of this RFC.** A `gcdr-frontend` worktree (`feat/customer-name-prefix`) has an uncommitted
+`namePrefix` field in the customer form and detail; no PR.
+
+**Still open in Slice A (rev. 3):** the 4 pending prefixes, the `centralRole` writes, the pilot mall, Q-11 and Q-14.
+Superseded in part by the rev. 4 update below.
+
+### Rev. 4 update (2026-12-12)
+[rev-4-update]: #rev-4-update-2026-12-12
+
+Decisions and reports from Rodrigo on 2026-12-12. Nothing in this block was re-checked against GCDR when it was
+written.
+
+- **`namePrefix` — 15 customers.** The four prefixes that were pending are reported as written in production GCDR:
+  Shopping Taboão `STB`, Mogi Shopping `HBSMG`, Shopping Plaza Macaé `SPM`, Praia da Costa `SPC`. The first 11 were
+  compared before and after the write; these four were confirmed **by read only**.
+- **Missing prefix is not a blocker.** The wizard falls back to a prefix typed by the operator (see
+  [Customer prefix](#customer-prefix), AC-11, R-10). Open point: Q-17.
+- **Pilot mall: Campinas Shopping** (`namePrefix` `SCP`). It replaces "Citta Laboratório Homolog" as the candidate.
+  - **Not verified:** how many centrals Campinas has in GCDR today. It is not in the `centralRole` table above
+    (customers with 2+ centrals as of 2026-12-10), but a Subestação Principal central was documented for it on
+    2026-12-07. With 2+ centrals, Campinas' `centralRole` is the first write Slice A needs.
+  - **Not verified:** the Shopping v-5.2.0 dashboard with an energy Lojas column and the Ingestion / ThingsBoard pair.
+  - Campinas is a client mall, not an internal one: see Q-18.
+- **`centralRole` — still nothing written.** It only saves the operator a choice: with exactly one `lojas` central the
+  step is skipped; otherwise the operator picks the central. Suggested for the two mixed centrals (Mestre Álvaro L2,
+  Praia da Costa L1): `lojas`, awaiting Rodrigo's confirmation.
+
+**Still open in Slice A (rev. 4):** the `centralRole` writes (Campinas first, if it has 2+ centrals), the two
+checks on the Campinas dashboard, Q-11, Q-14, Q-17 and Q-18.
 
 ## Test plan
 
@@ -1128,7 +1241,7 @@ These are the four steps from review v1, plus the field criteria:
    - Provoke name and slave contention at the pre-flight re-read, and a partial central response.
    - Expected evidence: no duplication, no overwrite, no removal of a foreign resource, and an explicit recovery
      state for every pending item.
-4. **Acceptance on the internal shopping**, per item:
+4. **Acceptance on the pilot mall (Campinas Shopping)**, per item:
    - check customer, asset, ingestion UUID, TB relation, name, gateway/slave pair and the **address actually installed
      on the meter**;
    - after the reload, check the column and the **first reading**;
@@ -1151,7 +1264,7 @@ These are the four steps from review v1, plus the field criteria:
 | R-7 | Concurrency: **no distributed coordination** in the pilot; a residual race between the pre-flight read and the POSTs | Operational restriction (one batch per central, no parallel Pre-Setup) + MQTT-pause semaphore guard (AC-38) + post-write verification on the central. Full coordination in Slice D; Q-13. |
 | R-8 | **Storage is now required** (reverses rev. 1): a browser without usable `localStorage` cannot write | That is the intended trade-off: zero writes without a persisted plan (AC-23). A failure mid-apply stops safely, with an export (AC-29). |
 | R-9 | Wrong or stale central role | Unknown role never auto-selected (AC-7); central name always in Review (AC-5/6). |
-| R-10 | `namePrefix` missing on pilot malls | Slice A subtask. Existing assets use the asset-token fallback (AC-11). |
+| R-10 | `namePrefix` missing on a customer | Not a blocker (rev. 4): the operator types the prefix (AC-11). Existing assets use the asset-token fallback. Operators typing different prefixes for the same customer is the residual risk (Q-17). |
 | R-11 | **No undo in the pilot.** Recovery of conflicts/inconclusive items is manual, by id, and costs operator time. | Guided recovery screen (AC-39). Safe undo in Slice D. |
 | R-12 | Changes to `createManualDevice` touch a helper used by the manual/legacy flows | New options default to the legacy behaviour; `compensation` is reported, not swallowed (AC-36); tests for both paths. |
 | R-13 | Centrals whose MQTT Sync is normally off are blocked by the guard | Explicit override with confirmation, recorded (Q-16). |
@@ -1271,8 +1384,10 @@ dots `:466-471`.
 | **Q-12** | Is N ≤ 20 right? | Open. |
 | **Q-13** (new) | Which system enforces `(gateway, slaveId)` uniqueness **at write time** (Ingestion `POST /devices`? the central `/api/provision`?), and which response tells a conflict from the item's own repeat? | **Answered (2026-12-04, Pre-Setup/Ingestion session, data-ingestion-prod.git `dev` efe38c0):** only the **Ingestion** enforces it — `UNIQUE(gateway_id, slave_id)` (`packages/backend/migrations/1747494184002-AddDeviceTable.ts:20`, constraint `devices_gateway_id_slave_id_key`, confirmed in prod), raised by Postgres on `repository.save` (`DeviceService.ts:357-358`) and returned as **HTTP 400** `{ error: "<pg message>", code: "VALIDATION_ERROR" }` (`device.management.routes.ts:80-98`) — not 409; detect by matching `devices_gateway_id_slave_id_key`. The constraint also covers **soft-deleted** devices while `/devices/lookup` ignores them (`DeviceService.ts:657`); the Pre-Setup reactivates them (`ingestion-api.ts:384-389`). No id/idempotency key in the POST schema (`management.schemas.ts:48-59`). The **central `/api/provision` overwrites**: an explicit `slave_id` that exists with another name is UPDATEd (renamed + channels replaced), reported as `slaves_renamed` (vs `slaves_created` / `slaves_reused`), so detection is only after the fact (`central-sync-planner.ts:737-743`). The **Pre-Setup has no per-central lock**; MQTT pause failure does not abort (`run-all-sync.ts:347`). **Decision pending (gate for Slice C):** (a) reserve the slave in Ingestion **before** GCDR, treating the duplicate-key 400 as "taken" (lookup + name compare to tell own repeat vs conflict), and/or (b) re-read the central `/api/state` immediately before `/api/provision` and abort if the `slave_id` has another name. |
 | **Q-14** (new) | Address ranges per equipment/protocol (pilot proposal `addr_low` 1–247, `addr_high` limited to the central's existing values), and does the central accept an address **not derived** from `slave_id`? | Open — **gate for Slice C**. |
-| **Q-15** (new) | GCDR: a specific device/asset lookup by name within the customer (beyond the 1000-capped tree), and does `POST /devices` / `POST /assets` keep the free `metadata` markers? | Open — Slice A. To be asked to the GCDR session. |
+| ~~Q-15~~ | GCDR: a specific device/asset lookup by name within the customer (beyond the 1000-capped tree), and does `POST /devices` / `POST /assets` keep the free `metadata` markers? | **Resolved (2026-12-10, GCDR session, production API `4106c8b`):** devices — `GET /devices?customerId=&search=` (ILIKE over name, displayName, label, code, serialNumber, externalId, identifier; paginated, no 1000 cap) and `GET /devices/exists?name=&customerId=[&caseSensitive=]` → `{ exists, count }` (uniqueness is tenant + customer + name). Assets — `GET /assets?customerId=&search=` (paginated); `GET /assets/exists` is by `code`, **not by name**, so an asset name check uses the search. `POST /devices` and `POST /assets` keep free `metadata` keys (`z.record(z.unknown())`, stored as sent). **Not verified:** the API-key scope (`deepCustomers`) on these endpoints for the key the wizard will use, and the maximum `limit`. |
 | ~~Q-16~~ | Centrals whose MQTT Sync is normally off. | **Dropped (2026-12-04, Rodrigo):** out of scope; no special handling. |
+| **Q-17** (new, rev. 4) | A prefix typed by the operator for a customer without `namePrefix`: used for that batch only, or saved to GCDR (`PUT /customers/{id}` with `{ "metadata": { "namePrefix": … } }`)? | Open. Recommendation: save it, so that every operator gets the same prefix; it makes the wizard a writer of customer metadata, which rev. 3 excluded. |
+| **Q-18** (new, rev. 4) | The pilot is now a client mall (Campinas). G13, the review v1 authorization row and R-1 allow the pilot **only on internal dashboards with restricted access**, because the provisioner's admin credentials are readable in the widget code by any dashboard user. Keep that rule (pilot on a restricted copy of the Campinas dashboard) or change it? | Open — **gate for Slice C**. |
 
 # Future possibilities
 [future-possibilities]: #future-possibilities
