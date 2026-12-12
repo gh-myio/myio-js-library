@@ -145,8 +145,10 @@ describe('TELEMETRY — matriz de rollout do "+" (RFC-0244)', () => {
     expect(legacy).toHaveBeenCalledWith('standard', { legacyNotice: true });
   });
 
-  it('MAIN_VIEW expõe openAddDeviceWizard pelo bridge (LIB_SYMBOLS) e ainda não publica o provisioner real (Slice C)', () => {
+  it('MAIN_VIEW expõe openAddDeviceWizard pelo bridge (LIB_SYMBOLS) e publica o provisioner real (Slice C)', () => {
     expect(MAIN_SRC).toMatch(/'openAddDeviceWizard',/);
-    expect(MAIN_SRC).not.toMatch(/addDeviceProvisioner/);
+    // nos dois pontos de publicação do orquestrador (stub do onInit e orquestrador definitivo)
+    expect(MAIN_SRC).toMatch(/get addDeviceProvisioner\(\) \{\s*return _wizardPublishedProvisioner\(\);/);
+    expect(MAIN_SRC).toMatch(/Object\.defineProperty\(window\.MyIOOrchestrator, 'addDeviceProvisioner'/);
   });
 });
