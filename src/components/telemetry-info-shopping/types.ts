@@ -7,6 +7,9 @@
 // DOMAIN TYPE
 // ============================================
 
+import type { InfoBreakdown, InfoBreakdownResult, InfoGroupFilter } from './breakdown';
+import type { InfoColumnDevice, InfoExportFormat, InfoExportRow } from './groupTooltip';
+
 export type TelemetryDomain = 'energy' | 'water';
 
 export type ThemeMode = 'dark' | 'light';
@@ -218,7 +221,65 @@ export interface TelemetryInfoShoppingParams {
   // Callbacks
   onCategoryClick?: (category: CategoryType) => void;
   onExpandClick?: () => void;
+
+  // ── v-5.2.0 TELEMETRY_INFO parity — agnostic (columns) mode only, every option opt-in ──
+  /** Reference / parts rule bound to the columns (`resolveInfoBreakdown`). Absent → plain shares. */
+  breakdown?: InfoBreakdown | null;
+  /** 'instant' = a reading (mean per column, no share); default 'accumulated'. */
+  measureKind?: 'accumulated' | 'instant';
+  /** Singular / plural device noun for an instant domain (default ['dispositivo', 'dispositivos']). */
+  deviceNoun?: [string, string];
+  /**
+   * RFC-0196: clicking a column card toggles its group and dispatches
+   * `myio:group-filter-changed { domain, groupFilter }` (group = column key).
+   */
+  enableGroupFilter?: boolean;
+  onGroupFilterChange?: (groupFilter: InfoGroupFilter, domain: string) => void;
+  /** (i) opens the library InfoTooltip with summary, device list and export footer. */
+  deviceTooltips?: boolean;
+  /** Tooltip implementation (default: the library InfoTooltip). */
+  infoTooltip?: InfoTooltipLike;
+  /** Column cards can be dragged onto the footer dock (`application/x-myio-group`). */
+  enableGroupDrag?: boolean;
+  /** Store the dragged devices are registered in (default: the dashboard MyIOSelectionStore). */
+  selectionStore?: {
+    registerEntity?: (entity: Record<string, unknown>) => void;
+    entities?: Map<string, unknown>;
+  } | null;
+  /** Shows a banner while a header / grid alarm filter is active. */
+  alarmFilterBanner?: boolean;
+  /** Export functions of the tooltip footer (default: the grid CSV / XLS / PDF exporters). */
+  exporters?: Partial<Record<InfoExportFormat, InfoExporter>>;
+  getExportPeriod?: () => { startISO?: string | null; endISO?: string | null } | null | undefined;
+  getCustomerName?: () => string | null | undefined;
 }
+
+export type InfoExporter = (
+  rows: InfoExportRow[],
+  label: string,
+  unit: string,
+  period?: { startISO?: string | null; endISO?: string | null } | null,
+  customerName?: string | null
+) => void;
+
+export interface InfoTooltipLike {
+  show: (trigger: HTMLElement, options: { icon: string; title: string; content: string }) => void;
+  startDelayedHide: () => void;
+}
+
+/** `detail.mode` of `myio:global-alarm-filter` / `myio:telemetry-alarm-filter-changed`. */
+export type InfoAlarmFilterMode = 'ativado' | 'apenas_ativados' | 'apenas_desativados' | string;
+
+/** Payload a dragged column card carries to the footer dock. */
+export interface InfoGroupDragPayload {
+  type: 'myio-group';
+  group: string;
+  label: string;
+  domain: string;
+  deviceIds: string[];
+}
+
+export const INFO_GROUP_DRAG_MIME = 'application/x-myio-group';
 
 // ============================================
 // GENERIC (agnostic) columns — driven by the GCDR tree
@@ -228,10 +289,15 @@ export interface GenericColumn {
   key: string;
   label: string;
   icon?: string;
+  /** deviceProfiles of the column (only needed to bind a breakdown rule). */
+  profiles?: string[];
 }
 
 /** Per-column totals: { [columnKey]: { total } } — exactly what the controller's updateOneInfo builds. */
-export type GenericColumnSummary = Record<string, { total: number }>;
+export type GenericColumnSummary = Record<string, { total: number; count?: number }>;
+
+/** Devices per column key (tooltips, drag, export). */
+export type GenericColumnDevices = Record<string, InfoColumnDevice[] | undefined>;
 
 // ============================================
 // ENERGY SUMMARY (from orchestrator)
@@ -266,8 +332,18 @@ export interface TelemetryInfoShoppingInstance {
   setEnergyData: (summary: EnergySummary) => void;
   setWaterData: (summary: WaterSummary) => void;
   /** Agnostic mode: per-column totals keyed by the tree column key (see params.columns). */
-  setColumnsData: (summary: GenericColumnSummary) => void;
+  setColumnsData: (summary: GenericColumnSummary, devicesByColumn?: GenericColumnDevices | null) => void;
   clearData: () => void;
+
+  // Agnostic mode — v-5.2.0 TELEMETRY_INFO parity
+  /** Current group filter `{ [columnKey]: active }`. */
+  getGroupFilter: () => InfoGroupFilter;
+  /** Replaces the group filter (missing keys = active) and announces it. */
+  setGroupFilter: (groupFilter: InfoGroupFilter | null) => void;
+  /** Last computed breakdown (totals, shares, validation); `null` before the first data. */
+  getBreakdown: () => InfoBreakdownResult | null;
+  /** Alarm-filter banner: 'ativado' (or empty) hides it. */
+  setAlarmFilterMode: (mode: InfoAlarmFilterMode | null | undefined) => void;
 
   // State
   getState: () => EnergyState | WaterState;

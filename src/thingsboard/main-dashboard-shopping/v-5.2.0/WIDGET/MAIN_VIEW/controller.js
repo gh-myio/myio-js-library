@@ -476,6 +476,7 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'indicatorsFromModalData',
     'openDashboardPopupAllReport',
     'openManualDeviceModal', // devices *_MANUAL: "+" da aba Disp. Manuais
+    'openAddDeviceWizard', // RFC-0244 — wizard do "+" da coluna Lojas (energia)
     'openStandardModal', // shell padrão (ModalHeader + footer) — ex.: Configuração do Gateway
     'openTelemetryImportModal', // "Importar dados" dos widgets de dispositivos manuais
     'openDashboardPopupReport',
@@ -3067,6 +3068,163 @@ async function _manualApply(plan, onStep) {
 
 const _manualDeviceProvisioner = { options: _manualOptions, plan: _manualPlan, apply: _manualApply };
 
+// ── RFC-0244 Slice C BEGIN — provisioner REAL do wizard "Novo medidor" (energia / Lojas) ────────
+// A ordem das escritas, a classificação de transporte, o diário e a retomada ficam na biblioteca
+// (`createAddDeviceProvisioner`, testável). Aqui fica só o que é do host: URLs, credenciais
+// (as constantes MANUAL_PROV_* do RFC-0240, referenciadas pelo nome) e a identidade do dashboard.
+// ATENÇÃO: com este bloco publicado, o "+" de energia/Lojas GRAVA em produção (usuários MYIO).
+const WIZARD_HTTP_TIMEOUT_MS = 60000;
+
+/**
+ * Como `_manualHttp`, mas NUNCA lança e devolve o status cru: a biblioteca precisa distinguir
+ * resposta REJEITADA (4xx com corpo) de resposta PERDIDA (rede, timeout, 5xx sem corpo).
+ */
+async function _wizardHttp(url, { method = 'GET', headers = {}, body } = {}) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false;
+  const timer = ctl
+    ? setTimeout(() => {
+        timedOut = true;
+        ctl.abort();
+      }, WIZARD_HTTP_TIMEOUT_MS)
+    : null;
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      ...(ctl ? { signal: ctl.signal } : {}),
+    });
+    let text;
+    try {
+      text = await res.text();
+    } catch {
+      // o status chegou, o corpo não: sem corpo interpretável ⇒ a biblioteca trata como resposta perdida
+      return { status: res.status, bodyParseable: false, error: 'corpo da resposta interrompido' };
+    }
+    if (!text) return { status: res.status, body: null, bodyParseable: false };
+    try {
+      return { status: res.status, body: JSON.parse(text), bodyParseable: true };
+    } catch {
+      return { status: res.status, body: text.slice(0, 500), bodyParseable: false };
+    }
+  } catch {
+    return timedOut
+      ? { status: null, timeout: true, error: 'tempo esgotado' }
+      : { status: null, networkError: true, error: 'falha de rede' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function _wizardGcdr(method, path, body) {
+  const o = window.MyIOOrchestrator || {};
+  const base = String(o.gcdrApiBaseUrl || 'https://gcdr-api.a.myio-bas.com').replace(/\/api\/v1\/?$/, '');
+  return _wizardHttp(`${base}/api/v1${path}`, {
+    method,
+    body,
+    headers: {
+      'X-API-Key': MANUAL_PROV_GCDR_API_KEY || o.gcdrApiKey || '',
+      'X-Tenant-ID': MANUAL_PROV_GCDR_TENANT_ID || o.gcdrTenantId || '',
+    },
+  });
+}
+
+async function _wizardIngestion(method, path, body) {
+  let token = null;
+  try {
+    // autenticação: pode emitir um POST com o cache frio (allowlist do dry run)
+    token = await _manualIngestionToken();
+  } catch {
+    return { status: null, networkError: true, error: 'falha na autenticação do Ingestion' };
+  }
+  if (!token) return { status: null, networkError: true, error: 'credencial admin do Ingestion não configurada no MAIN_VIEW' };
+  return _wizardHttp(`${MANUAL_PROV_INGESTION_API}${path}`, {
+    method,
+    body,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+function _wizardCentral(uuid, method, path, body) {
+  if (!MANUAL_PROV_UUID_RE.test(String(uuid || ''))) {
+    return Promise.resolve({ status: null, networkError: true, error: 'central sem uuid válido' });
+  }
+  return _wizardHttp(`${MANUAL_PROV_CENTRAL_HOST(uuid)}${path}`, { method, body });
+}
+
+async function _wizardTb(method, path, body) {
+  let token = null;
+  try {
+    token = (await window.MyIOUtils?.getFreshTbToken?.()) || localStorage.getItem('jwt_token');
+  } catch {
+    token = localStorage.getItem('jwt_token');
+  }
+  if (!token) return { status: null, networkError: true, error: 'sessão do ThingsBoard sem token' };
+  return _wizardHttp(path, { method, body, headers: { 'X-Authorization': `Bearer ${token}` } });
+}
+
+/** Identidade do dashboard ATIVO — relida pela biblioteca em todo plan/apply/lookup (revalidação). */
+function _wizardHost() {
+  const orch = window.MyIOOrchestrator || {};
+  return {
+    customerTB_ID: widgetSettings.customerTB_ID || orch.customerTB_ID || '',
+    gcdrCustomerId: orch.gcdrCustomerId || '',
+    ingestionCustomerId: orch.getCredentials?.()?.CUSTOMER_ING_ID || '',
+    customerName: window.MyIOUtils?.customerName || orch.customerName || '',
+  };
+}
+
+let _wizardCoreInstance = null;
+/** Núcleo da biblioteca. Só usuários MYIO (o gate do TELEMETRY é repetido aqui, a cada chamada). */
+function _wizardCore() {
+  if (window.MyIOUtils?.SuperAdmin !== true) throw new Error('Cadastro disponível apenas para usuários MYIO.');
+  const create = window.MyIOLibrary?.createAddDeviceProvisioner;
+  if (typeof create !== 'function') {
+    throw new Error('Biblioteca MyIO desatualizada (sem createAddDeviceProvisioner) — atualize a versão da lib.');
+  }
+  if (!_wizardCoreInstance) {
+    _wizardCoreInstance = create({
+      http: { gcdr: _wizardGcdr, ingestion: _wizardIngestion, tb: _wizardTb, central: _wizardCentral },
+      host: _wizardHost,
+    });
+  }
+  return _wizardCoreInstance;
+}
+
+/** Contexto: árvore do GCDR (prefixo, centrais com papel) + assets do customer no ThingsBoard. */
+async function _wizardContext() {
+  return _wizardCore().context();
+}
+/** Dry run: só leituras (+ autenticação e `/devices/lookup`). Sem blockers devolve o plano definitivo. */
+async function _wizardPlan(items, draftId) {
+  return _wizardCore().plan(items, draftId);
+}
+/** Gravação do plano congelado (assets → GCDR → Ingestion → TB → central), com o diário persistido. */
+async function _wizardApply(op, onEvent, persist) {
+  return _wizardCore().apply(op, onEvent, persist);
+}
+/** "Verificar de novo": refaz os lookups de identidade de um item, sem escrever. */
+async function _wizardLookup(op, itemKey) {
+  return _wizardCore().lookup(op, itemKey);
+}
+
+const _addDeviceProvisioner = {
+  context: _wizardContext,
+  plan: _wizardPlan,
+  apply: _wizardApply,
+  lookup: _wizardLookup,
+};
+/** Biblioteca antiga (sem o núcleo) ⇒ `undefined`: o TELEMETRY cai no modal anterior, com o aviso. */
+function _wizardPublishedProvisioner() {
+  return typeof window.MyIOLibrary?.createAddDeviceProvisioner === 'function' ? _addDeviceProvisioner : undefined;
+}
+// ── RFC-0244 Slice C END ─────────────────────────────────────────────────────────────────────────
+
 // RFC-0051.1: Global widget settings (will be populated in onInit)
 // IMPORTANT: customerTB_ID must NEVER be 'default' - it must always be a valid ThingsBoard ID
 let widgetSettings = {
@@ -3076,6 +3234,7 @@ let widgetSettings = {
   excludeDevicesAtCountSubtotalCAG: [], // Entity IDs to exclude from CAG subtotal calculation
   enableAnnotationsOnboarding: false, // RFC-0144: Enable/disable annotations onboarding in settings modal
   enableReportButton: false, // Enable/disable Report button in HEADER (default: disabled)
+  chartAutoRotateSeconds: 8, // TELEMETRY_INFO: segundos entre trocas automáticas pizza ↔ barras
   goalsJsonUrls: { energy: '', water: '', temperature: '' }, // URLs do JSON de metas por domínio
 };
 
@@ -4259,6 +4418,15 @@ Object.assign(window.MyIOUtils, {
     window.MyIOUtils.enableReportButton = widgetSettings.enableReportButton;
     LogHelper.log('[Orchestrator] enableReportButton:', widgetSettings.enableReportButton);
 
+    // TELEMETRY_INFO: tempo da alternância automática pizza ↔ barras (segundos).
+    // Setting ausente ou inválido ⇒ 8 s. Exposto via window.MyIOUtils para o TELEMETRY_INFO.
+    {
+      const raw = Number(self.ctx.settings?.chartAutoRotateSeconds);
+      widgetSettings.chartAutoRotateSeconds = Number.isFinite(raw) && raw >= 2 && raw <= 120 ? raw : 8;
+      window.MyIOUtils.chartAutoRotateSeconds = widgetSettings.chartAutoRotateSeconds;
+      LogHelper.log('[Orchestrator] chartAutoRotateSeconds:', widgetSettings.chartAutoRotateSeconds);
+    }
+
     // RFC-0182/0239: enabledReportItems goes to the MENU as the raw setting — the Reports Hub
     // (lib) resolves the defaults (only energy_lojas on) and ignores non-boolean values.
     window.MyIOUtils.enabledReportItems = self.ctx.settings?.enabledReportItems || {};
@@ -4425,6 +4593,10 @@ Object.assign(window.MyIOUtils, {
 
         // RFC-0240: "+" da aba Disp. Manuais cria o device em GCDR, Ingestion, TB e Central
         manualDeviceProvisioner: _manualDeviceProvisioner,
+        // RFC-0244 Slice C: "+" de energia/Lojas — provisioner REAL do wizard (undefined com biblioteca antiga)
+        get addDeviceProvisioner() {
+          return _wizardPublishedProvisioner();
+        },
 
         // Credential management (will be populated later)
         setCredentials: async (_customerId, _clientId, _clientSecret) => {
@@ -13286,6 +13458,12 @@ if (window.MyIOOrchestrator && !window.MyIOOrchestrator.isReady) {
 // RFC-0240: fora do if/else — no carregamento normal ainda não há stub (ele nasce no onInit),
 // então é o ramo "fallback" que publica o orquestrador.
 window.MyIOOrchestrator.manualDeviceProvisioner = _manualDeviceProvisioner;
+// RFC-0244 Slice C (idem, fora do if/else): provisioner REAL do wizard "Novo medidor"
+Object.defineProperty(window.MyIOOrchestrator, 'addDeviceProvisioner', {
+  configurable: true,
+  enumerable: true,
+  get: _wizardPublishedProvisioner,
+});
 // RFC-0241 Part B (idem, fora do if/else): params.money do relatório (Reports Hub) + estado R$
 window.MyIOOrchestrator.getReportMoney = (domain) => window.MyIOUtils.getReportMoney(domain);
 Object.defineProperty(window.MyIOOrchestrator, 'moneyState', {

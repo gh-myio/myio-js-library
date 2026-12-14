@@ -11,6 +11,7 @@ import {
   EnergySummary,
   WaterSummary,
   GenericColumnSummary,
+  GenericColumnDevices,
   EnergyState,
   WaterState,
 } from './types';
@@ -109,9 +110,9 @@ export function createTelemetryInfoShoppingComponent(
     view.setWaterData(summary);
   }
 
-  function setColumnsData(summary: GenericColumnSummary): void {
+  function setColumnsData(summary: GenericColumnSummary, devicesByColumn?: GenericColumnDevices | null): void {
     log('setColumnsData called');
-    view.setColumnsData(summary);
+    view.setColumnsData(summary, devicesByColumn);
   }
 
   function clearData(): void {
@@ -178,6 +179,12 @@ export function createTelemetryInfoShoppingComponent(
     setWaterData,
     setColumnsData,
     clearData,
+
+    // Agnostic mode — group filter, breakdown, alarm-filter banner
+    getGroupFilter: () => view.getGroupFilter(),
+    setGroupFilter: (groupFilter) => view.setGroupFilter(groupFilter),
+    getBreakdown: () => view.getBreakdown(),
+    setAlarmFilterMode: (mode) => view.setAlarmFilterMode(mode),
 
     // State
     getState,

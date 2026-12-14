@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)",
     "table": "channels",
-    "rowCount": 195,
-    "capturedAt": "2026-11-30 21:00 UTC",
+    "rowCount": 194,
+    "capturedAt": "2026-12-12 15:54 UTC",
     "source": "dump-cadastro.py → ssh root@201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -195,12 +195,11 @@
     {"id": 188, "type": "lamp", "channel": 0, "name": "Teste ", "channel_id": null, "slave_id": 261, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-10-15T15:52:13.863+00:00", "updated_at": "2026-10-15T15:52:13.863+00:00"},
     {"id": 189, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 261, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-10-15T15:53:11.184+00:00", "updated_at": "2026-10-15T15:53:11.184+00:00"},
     {"id": 190, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 261, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-10-15T15:53:32.727+00:00", "updated_at": "2026-10-15T15:53:32.727+00:00"},
-    {"id": 192, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA103ABCL1", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-11-13T19:47:52.633+00:00", "updated_at": "2026-11-25T20:40:03.241+00:00"},
-    {"id": 193, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-11-13T19:48:05.859+00:00", "updated_at": "2026-11-25T19:54:07.151+00:00"},
+    {"id": 192, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA103ABCL1", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"countingPulseOnPower": true, "pulses": 1}, "created_at": "2026-11-13T19:47:52.633+00:00", "updated_at": "2026-12-11T19:05:44.442577+00:00"},
+    {"id": 193, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"remoteInput": true, "pulses": 1}, "created_at": "2026-11-13T19:48:05.859+00:00", "updated_at": "2026-12-11T19:05:44.442577+00:00"},
     {"id": 194, "type": "lamp", "channel": 0, "name": "Teste ", "channel_id": null, "slave_id": 246, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-11-17T19:36:37.573+00:00", "updated_at": "2026-11-18T18:24:27.471+00:00"},
     {"id": 195, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 353, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-18T18:19:56.753+00:00", "updated_at": "2026-11-18T18:19:56.753+00:00"},
     {"id": 196, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 230, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-19T13:58:56.978+00:00", "updated_at": "2026-11-19T13:58:56.978+00:00"},
-    {"id": 197, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 243, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-19T14:39:17.197+00:00", "updated_at": "2026-11-19T14:39:17.197+00:00"},
-    {"id": 198, "type": "lamp", "channel": 1, "name": "Teste", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-11-25T20:18:38.826+00:00", "updated_at": "2026-11-25T20:31:41.931+00:00"}
+    {"id": 197, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 243, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-19T14:39:17.197+00:00", "updated_at": "2026-11-19T14:39:17.197+00:00"}
   ]
 }

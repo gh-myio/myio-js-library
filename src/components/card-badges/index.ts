@@ -375,3 +375,189 @@ export function refreshIncidentBadges(opts?: IncidentBadgeOptions): void {
     }
   });
 }
+
+// ============================================================================
+// RFC-0105 / RFC-0203: annotation indicator (one mini badge per annotation type)
+// ============================================================================
+
+const ANNOTATION_STYLES_ID = 'annotation-type-badges-styles';
+
+/** The fields of an annotation the indicator reads (RFC-0104 `Annotation` is a superset). */
+export interface CardAnnotation {
+  type?: string;
+  status?: string;
+  text?: string;
+  createdAt?: string;
+  dueDate?: string;
+  createdBy?: { name?: string } | null;
+}
+
+export interface AnnotationBadgeOptions {
+  /** Device label for the tooltip title. */
+  deviceLabel?: string;
+  /** Premium tooltip (the library `InfoTooltip`); without it the badge only carries a `title`. */
+  tooltip?: {
+    show: (trigger: HTMLElement, options: { icon: string; title: string; content: string }) => void;
+    startDelayedHide: () => void;
+  } | null;
+}
+
+const ANNOTATION_TYPE_ORDER = ['pending', 'maintenance', 'activity', 'observation'] as const;
+const ANNOTATION_TYPE_CONFIG: Record<string, { color: string; icon: string; label: string }> = {
+  pending: { color: '#d63031', icon: '⚠️', label: 'Pendência' },
+  maintenance: { color: '#e17055', icon: '🔧', label: 'Manutenção' },
+  activity: { color: '#00b894', icon: '✓', label: 'Atividade' },
+  observation: { color: '#0984e3', icon: '📝', label: 'Observação' },
+};
+
+function injectAnnotationBadgeStyles(): void {
+  if (document.getElementById(ANNOTATION_STYLES_ID)) return;
+  const s = document.createElement('style');
+  s.id = ANNOTATION_STYLES_ID;
+  s.textContent = `
+    .annotation-type-badges {
+      position: absolute;
+      top: 50%;
+      right: 6px;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 10;
+    }
+    .annotation-type-badge {
+      position: relative;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+    }
+    .annotation-type-badge:hover {
+      transform: scale(1.15);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    }
+    .annotation-type-badge__count {
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 3px;
+      background: #1a1a2e;
+      color: white;
+      border-radius: 7px;
+      font-size: 9px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+  `;
+  document.head.appendChild(s);
+}
+
+function escapeBadgeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function annotationDate(iso?: string): string {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('pt-BR') : '';
+}
+
+function annotationTooltipContent(
+  list: CardAnnotation[],
+  config: { color: string; label: string },
+): string {
+  const now = Date.now();
+  const overdue = list.filter((a) => a.dueDate && new Date(a.dueDate).getTime() < now).length;
+  const warning = overdue
+    ? `<div style="color:#d63031;padding:8px 12px;background:#fff5f5;border-radius:6px;margin-bottom:12px;font-size:11px;font-weight:500;">⚠️ ${overdue} anotação(ões) vencida(s)</div>`
+    : '';
+  const rows = list
+    .slice(0, 5)
+    .map((a) => {
+      const due = annotationDate(a.dueDate);
+      return `<div class="myio-info-tooltip__row" style="flex-direction:column;align-items:flex-start;gap:4px;padding:8px 0;border-bottom:1px solid #f1f5f9;">
+        <div style="font-weight:500;color:#1a1a2e;font-size:12px;line-height:1.4;">"${escapeBadgeHtml(a.text)}"</div>
+        <div style="font-size:10px;color:#868e96;">${escapeBadgeHtml(a.createdBy?.name || 'N/A')} • ${annotationDate(a.createdAt)}${due ? ` • Vence: ${due}` : ''}</div>
+      </div>`;
+    })
+    .join('');
+  const more =
+    list.length > 5
+      ? `<div style="font-size:11px;color:#6c757d;margin-top:8px;text-align:center;">+ ${list.length - 5} mais...</div>`
+      : '';
+  return `<div class="myio-info-tooltip__section">
+    <div class="myio-info-tooltip__section-title">
+      <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${config.color};"></span>
+      ${config.label} (${list.length})
+    </div>
+    ${warning}${rows}${more}
+  </div>`;
+}
+
+/**
+ * Replace a card's annotation indicator with one mini badge per annotation type that has at
+ * least one non-archived annotation (pending, maintenance, activity, observation — `system`
+ * annotations are not user-facing). Passing no active annotation removes the indicator, so the
+ * same call serves the first render and every later refresh. Returns the container, or null.
+ */
+export function setAnnotationBadges(
+  cardElement: HTMLElement | null | undefined,
+  annotations: CardAnnotation[] | null | undefined,
+  opts: AnnotationBadgeOptions = {},
+): HTMLElement | null {
+  if (!cardElement) return null;
+  cardElement.querySelector(':scope > .annotation-type-badges')?.remove();
+
+  const active = (annotations || []).filter((a) => a && a.status !== 'archived');
+  const byType: Record<string, CardAnnotation[]> = {};
+  for (const a of active) {
+    if (a.type && ANNOTATION_TYPE_CONFIG[a.type]) (byType[a.type] ||= []).push(a);
+  }
+  const types = ANNOTATION_TYPE_ORDER.filter((t) => byType[t]?.length);
+  if (!types.length) return null;
+
+  injectAnnotationBadgeStyles();
+  if (cardElement.style) cardElement.style.position = 'relative';
+
+  const container = document.createElement('div');
+  container.className = 'annotation-type-badges';
+  for (const type of types) {
+    const config = ANNOTATION_TYPE_CONFIG[type];
+    const list = byType[type];
+    const badge = document.createElement('div');
+    badge.className = 'annotation-type-badge';
+    badge.setAttribute('data-annotation-type', type);
+    badge.style.background = config.color;
+    badge.innerHTML = `<span>${config.icon}</span><span class="annotation-type-badge__count">${list.length}</span>`;
+    const tooltip = opts.tooltip;
+    if (tooltip) {
+      badge.addEventListener('mouseenter', () => {
+        tooltip.show(badge, {
+          icon: config.icon,
+          title: opts.deviceLabel ? `${config.label} - ${opts.deviceLabel}` : config.label,
+          content: annotationTooltipContent(list, config),
+        });
+      });
+      badge.addEventListener('mouseleave', () => tooltip.startDelayedHide());
+    } else {
+      badge.title = `${config.label} (${list.length})`;
+    }
+    container.appendChild(badge);
+  }
+  cardElement.appendChild(container);
+  return container;
+}

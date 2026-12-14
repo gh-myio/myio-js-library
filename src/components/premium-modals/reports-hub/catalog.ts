@@ -76,14 +76,18 @@ export const DEFAULT_ENABLED_REPORT_ITEMS: Readonly<Record<ReportItemKey, boolea
 export const itemKey = (domain: ReportDomain, itemId: string): ReportItemKey => `${domain}_${itemId}`;
 
 /**
- * Drops unknown domains, duplicate domains and duplicate item ids within a domain (first
+ * Drops unknown domains (not in `allowedDomains`; default: the four legacy ones), duplicate domains and duplicate item ids within a domain (first
  * occurrence kept). Order is preserved. `onDrop` receives a short description of each drop.
  */
-export function validateCatalog(catalog: ReportsCatalog, onDrop?: (what: string) => void): ReportsCatalog {
+export function validateCatalog(
+  catalog: ReportsCatalog,
+  onDrop?: (what: string) => void,
+  allowedDomains: readonly string[] = REPORT_DOMAINS,
+): ReportsCatalog {
   const seenDomains = new Set<string>();
   const out: ReportsCatalog = [];
   for (const d of catalog || []) {
-    if (!d || !REPORT_DOMAINS.includes(d.id)) {
+    if (!d || !allowedDomains.includes(d.id)) {
       onDrop?.(`unknown domain "${String(d?.id)}"`);
       continue;
     }

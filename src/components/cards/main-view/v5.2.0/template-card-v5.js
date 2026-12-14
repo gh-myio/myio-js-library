@@ -102,6 +102,10 @@ export function renderCardComponentV5({
     // o alias abaixo mantém o resto do template funcionando com o profile.
     deviceType: legacyDeviceType,
     deviceProfile,
+    // Opcional (aditivo): tipo de EXIBIÇÃO do card (ícone, unidade, formatação) quando o profile
+    // não consta na tabela do card — ex.: grid v-5.4.0 dirigido pela árvore de classificação.
+    // Ausente → comportamento inalterado (o profile decide).
+    cardType,
     slaveId,
     ingestionId,
     val,
@@ -145,7 +149,7 @@ export function renderCardComponentV5({
   } = entityObject;
   // deviceProfile é a autoridade; o campo legado deviceType (quando presente em
   // payloads antigos) serve só de último recurso de exibição.
-  const rawProfile = String(deviceProfile || legacyDeviceType || '');
+  const rawProfile = String(cardType || deviceProfile || legacyDeviceType || '');
   // Device "*_MANUAL" (ex.: 3F_MEDIDOR_MANUAL, HIDROMETRO_MANUAL): leitura lançada à mão, sem
   // telemetria de conexão → ignora as verificações de conectividade (nunca offline/sem info/
   // conexão fraca, sem piscar) e usa o tipo base p/ categoria, ícone e unidade.

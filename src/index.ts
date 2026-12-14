@@ -693,7 +693,13 @@ export type {
   FooterConfigTemplate,
   SelectedEntity as FooterSelectedEntity,
   UnitType as FooterUnitType,
+  FooterDeviceRecord,
+  FooterGroupDropPayload,
+  FooterGroupDropResult,
+  FooterDomainDescriptor,
+  DomainMeasureSetting,
 } from './components/footer';
+export { formatDomainMeasure, resolveMeasureSetting, FOOTER_GROUP_DROP_MIME } from './components/footer';
 export {
   DEFAULT_FOOTER_COLORS,
   DEFAULT_DARK_THEME as FOOTER_DEFAULT_DARK_THEME,
@@ -788,6 +794,18 @@ export {
   resolveReportItemStates,
   DEFAULT_REPORTS_CATALOG,
   DEFAULT_ENABLED_REPORT_ITEMS,
+  // Shopping v-5.4.0 S6 / RFC-0210 phase D — catalog driven by the classification tree
+  buildTreeReportCatalog,
+  openTreeReportsHub,
+  TREE_REPORT_KIND,
+  TREE_REPORT_ALL_ID,
+} from './components/premium-modals/reports-hub';
+export type {
+  TreeReportCatalog,
+  TreeReportCatalogOptions,
+  TreeReportClassified,
+  TreeReportDomainInfo,
+  OpenTreeReportsHubParams,
 } from './components/premium-modals/reports-hub';
 export type {
   ReportDomain,
@@ -1208,6 +1226,38 @@ export type {
   SettingsHubAction,
   SettingsHubHandlers,
   SettingsHubModalHandle,
+  SettingsHubThemeSource,
+} from './components/settings-hub';
+
+// S11 (v-5.4.0 migration): SuperAdmin settings modals opened from the hub — customer
+// SERVER_SCOPE attributes, ThingsBoard context injected by the caller.
+export {
+  openIntegrationSetupModal,
+  openDefaultDashboardModal,
+  openClientConfigModal,
+  createSettingsHubDomainHandlers,
+  INTEGRATION_SETUP_ATTRIBUTE,
+  INTEGRATION_SETUP_UPDATED_EVENT,
+  DEFAULT_DASHBOARD_ATTRIBUTE,
+  CLIENT_CONFIG_READ_KEYS,
+  TEMPERATURE_SETTINGS_UPDATED_EVENT,
+} from './components/settings-hub';
+export type {
+  SettingsModalContext,
+  SettingsModalHandle,
+  SettingsModalLogger,
+  SettingsModalUser,
+  OpenIntegrationSetupModalOptions,
+  IntegrationSetupPayload,
+  IntegrationGatewayKind,
+  IntegrationGatewayItem,
+  OpenDefaultDashboardModalOptions,
+  DefaultDashboardConfig,
+  DefaultDashboardChangelogEntry,
+  OpenClientConfigModalOptions,
+  ClientConfigPayload,
+  ClientConfigSavedInfo,
+  SettingsHubDomainHandlerOptions,
 } from './components/settings-hub';
 
 // RFC-0241: "🎯 Metas e Tarifas" area picker (Gestão de Metas · Metas × Consumo · Tarifas)
@@ -1515,8 +1565,15 @@ export {
   refreshTicketBadges,
   addIncidentBadge,
   refreshIncidentBadges,
+  setAnnotationBadges,
 } from './components/card-badges';
-export type { AlarmBadgeOptions, TicketBadgeOptions, IncidentBadgeOptions } from './components/card-badges';
+export type {
+  AlarmBadgeOptions,
+  TicketBadgeOptions,
+  IncidentBadgeOptions,
+  AnnotationBadgeOptions,
+  CardAnnotation,
+} from './components/card-badges';
 
 // RFC-0205: Premium Dialog — exported confirm/message modal + generic HTML modal
 export { openConfirmDialog, openMessageDialog, openGenericModal } from './components/premium-modals/dialog';
@@ -1555,6 +1612,8 @@ export type {
 export {
   openManualDeviceModal,
   createManualDevice,
+  completeManualDevice,
+  LEGACY_STANDARD_NOTICE,
   resolveManualDeviceName,
   manualDeviceName,
   siglaFromManualAsset,
@@ -1581,7 +1640,49 @@ export type {
   ManualProvisionPlan,
   ManualProvisionStep,
   ManualProvisionResult,
+  CompleteManualDeviceParams,
+  ManualDeviceCompensation,
+  ManualDeviceCompletionStep,
 } from './components/premium-modals/manual-device';
+// RFC-0244 — Shopping Add-Device Wizard ("+" da coluna Lojas de energia, v-5.2.0)
+export {
+  openAddDeviceWizard,
+  DEVICES_PROVISIONED_EVENT,
+  pickCentral as pickAddDeviceCentral,
+  deviceNameFor as addDeviceNameFor,
+  assetNameFor as addDeviceAssetNameFor,
+  nextNameSuffix as nextDeviceNameSuffix,
+  classifyTransport as classifyAddDeviceTransport,
+  // Slice B: provisioner SIMULADO (showcase e testes) — não fala com nenhum sistema real
+  createSimulatedAddDeviceProvisioner,
+  createSimWorld as createAddDeviceSimWorld,
+  createMemoryStorageBackend as createAddDeviceMemoryStorage,
+  // Slice C: provisioner REAL — o transporte (URLs, tokens) é injetado pelo MAIN_VIEW
+  createAddDeviceProvisioner,
+  modbusAddressFor as addDeviceModbusAddressFor,
+} from './components/premium-modals/add-device-wizard';
+export type {
+  OpenAddDeviceWizardParams,
+  AddDeviceWizardInstance,
+  AddDeviceProvisioner,
+  AddDeviceWizardContext,
+  AddDeviceItemInput,
+  AddDeviceBatchPlan,
+  AddDeviceBatchResult,
+  FrozenItemPlan as AddDeviceFrozenItemPlan,
+  OperationRecord as AddDeviceOperationRecord,
+  DraftRecord as AddDeviceDraftRecord,
+  ItemJournal as AddDeviceItemJournal,
+  WizardStepEvent as AddDeviceWizardStepEvent,
+  ResourceState as AddDeviceResourceState,
+  SimWorldSeed as AddDeviceSimWorldSeed,
+  SimFailure as AddDeviceSimFailure,
+  RealProvisionerOptions as AddDeviceRealProvisionerOptions,
+  RealProvisionerHost as AddDeviceRealProvisionerHost,
+  WizardHttp as AddDeviceWizardHttp,
+  WizardHttpResponse as AddDeviceWizardHttpResponse,
+  WizardHttpSystems as AddDeviceWizardHttpSystems,
+} from './components/premium-modals/add-device-wizard';
 export type {
   ConfirmDialogParams,
   MessageDialogParams,
@@ -1648,6 +1749,10 @@ export type {
 
 // RFC-0199: GCDR Auth Context
 export { MyIOAuthContext, initMyIOAuthContext, PERM } from './components/gcdr-auth';
+// RFC-0199: dashboard bootstrap (TB user lookup + admin bypass + GCDR init), ported from the
+// Shopping v-5.2.0 MAIN_VIEW widget; used by the v-5.4.0 controller.
+export { bootstrapMyIOAuthContext } from './components/gcdr-auth';
+export type { BootstrapAuthContextConfig, BootstrapAuthLogger } from './components/gcdr-auth';
 export type { AuthConfig, AuthContextSnapshot, Permission } from './components/gcdr-auth';
 
 export type {
@@ -1875,6 +1980,40 @@ export type {
 // RFC-0139: HeaderShopping Component (Shopping Dashboard toolbar)
 export { createHeaderShoppingComponent } from './components/header-shopping';
 export { HeaderShoppingView, injectHeaderShoppingStyles } from './components/header-shopping';
+// RFC-0214: hover panels for the header notification buttons (moved out of the v-5.4.0 controller)
+export {
+  attachHeaderShoppingNotifTooltips,
+  buildHeaderAlarmSummaryHtml,
+  buildHeaderTicketSummaryHtml,
+  HEADER_NOTIF_TOOLTIP_ID,
+} from './components/header-shopping';
+export type {
+  HeaderShoppingNotifTooltipsParams,
+  HeaderShoppingNotifTooltipsInstance,
+  HeaderNotifTicket,
+  HeaderAlarmTooltipLike,
+  HeaderAnnotationsPanelLike,
+  HeaderAlarmSettingKey,
+} from './components/header-shopping';
+// S7 (v-5.4.0 header parity): taxonomy indicator list, tickets gate, loadable-domain default
+export {
+  openHeaderTaxonomyIssuesModal,
+  sortTaxonomyProfiles,
+  HEADER_TAXONOMY_MODAL_ID,
+  resolveTicketsGate,
+  DEFAULT_HEADER_LOADABLE_DOMAINS,
+} from './components/header-shopping';
+export type {
+  HeaderTaxonomyModalHandle,
+  TicketsGateInput,
+  TicketsGateResult,
+  HeaderNotifButtonKind,
+  HeaderDeviceStatusValue,
+  HeaderDeviceStatusOptions,
+  HeaderTaxonomyDevice,
+  HeaderTaxonomyIssues,
+  HeaderGlobalFiltersConfig,
+} from './components/header-shopping';
 
 export type {
   HeaderShoppingDomainType,
@@ -1908,6 +2047,28 @@ export type {
 
 export { MENU_SHOPPING_CSS_PREFIX, DEFAULT_MENU_SHOPPING_CONFIG } from './components/menu-shopping';
 
+// Shopping v-5.4.0 S6 — menu parity: deep links (ED-1400), logout, stored theme (RFC-0139)
+export {
+  parseMenuDeepLinkHash,
+  buildMenuDeepLinkHash,
+  setMenuDeepLinkHash,
+  clearMenuDeepLinkHash,
+  performMenuShoppingLogout,
+  readStoredMenuThemeMode,
+  storeMenuThemeMode,
+  MENU_THEME_STORAGE_KEY,
+} from './components/menu-shopping';
+export type {
+  MenuDeepLink,
+  MenuDeepLinkOptions,
+  MenuDeepLinkEnv,
+  MenuShoppingLogoutOptions,
+  MenuShoppingLogoutResult,
+  MenuShoppingEntry,
+  MenuShoppingFeatureResolver,
+  MenuShoppingDeepLinkOptions,
+} from './components/menu-shopping';
+
 // RFC-0145: TelemetryGridShopping Component (Shopping Dashboard device grid)
 export {
   createTelemetryGridShoppingComponent,
@@ -1929,6 +2090,38 @@ export type {
   CardAction as TelemetryGridShoppingCardAction,
 } from './components/telemetry-grid-shopping';
 
+// Shopping grid: profile-driven card entity + filter-modal logic (v-5.2.0 TELEMETRY parity)
+export {
+  resolveDeviceKind,
+  findDeviceKindRule,
+  isInstantDomain,
+  resolveDomainIdealRange,
+  isReadingMissing,
+  summarizeReadings,
+  formatDomainValue,
+  formatGridTotal,
+  buildGridCardEntity,
+  ALARM_FILTER_MODES,
+  normalizeAlarmFilterMode,
+  profileFilterId,
+  quickFilterTags,
+  buildQuickFilterGroups,
+  matchesValueRange,
+  buildFilterStats,
+  filterValueLabels,
+  countVisibleDeviceAlarms,
+} from './components/telemetry-grid-shopping';
+export type {
+  DomainDescriptorMap,
+  GridCardEntity,
+  GridCardEntityContext,
+  AlarmFilterMode,
+  QuickFilterGroup,
+  QuickFilterTab,
+  FilterStats,
+  FilterStatsRow,
+} from './components/telemetry-grid-shopping';
+
 export {
   DOMAIN_CONFIG as TELEMETRY_GRID_SHOPPING_DOMAIN_CONFIG,
   CONTEXT_CONFIG as TELEMETRY_GRID_SHOPPING_CONTEXT_CONFIG,
@@ -1939,7 +2132,79 @@ export {
 } from './components/telemetry-grid-shopping';
 
 // RFC-0148: TelemetryInfoShopping Component (Shopping Dashboard info panel)
+// Shopping dashboard (v-5.4.0) — tree-driven data engine: GCDR device → item, classification
+// through the RFC-0047 tree, summaries, STATE.itemsBase / gcdrDeviceNameMap, value enrichment.
+export {
+  gcdrDeviceToMeta,
+  classifyGcdrDevices,
+  toTelemetryDevice,
+  summarizeDomainDevices,
+  summarizeColumns,
+  domainDevices,
+  buildItemsBase,
+  buildGcdrDeviceNameMap,
+  resolveGcdrDeviceStatus,
+  filterDashboardDevices,
+  buildDeviceStatusOptions,
+  DEVICE_STATUS_FILTER_VALUES,
+  createTotalsValueResolver,
+  createLatestReadingResolver,
+  fetchDomainTotalsResolver,
+  fetchLatestReadingResolver,
+  applyResolvedValues,
+  defaultMonthPeriod,
+  // Card action routing by device profile (v-5.2.0 TELEMETRY card handlers)
+  resolveCardAction,
+  openShoppingDeviceAction,
+  resolveCardTbId,
+  friendlyCardActionError,
+} from './components/shopping-dashboard';
+export type {
+  ShoppingCardAction,
+  ShoppingCardActionTarget,
+  ShoppingCardActionRoute,
+  ShoppingCardDevice,
+  ShoppingCardActionOpeners,
+  ShoppingCardActionContext,
+  ShoppingCardActionResult,
+  GcdrDeviceStatus,
+  DeviceStatusFilterValue,
+  DashboardDeviceFilters,
+  DeviceStatusOptions,
+  GcdrDeviceRecord,
+  ShoppingDeviceMeta,
+  ClassifiedDevices,
+  DomainDeviceSummary,
+  DomainValueSource,
+  ValuePeriod,
+  ValueResolver,
+  FetchDomainTotalsParams,
+  FetchLatestReadingParams,
+} from './components/shopping-dashboard';
+
 export { createTelemetryInfoShoppingComponent } from './components/telemetry-info-shopping';
+
+// v-5.2.0 TELEMETRY_INFO parity for the agnostic info panel (reference / parts breakdown,
+// group drag payload) — S9 of docs/plans/v540-widget-migration-plan.md
+export {
+  resolveInfoBreakdown,
+  computeInfoBreakdown,
+  INFO_RESIDUAL_KEY,
+  INFO_DEFAULT_TOLERANCE,
+  INFO_GROUP_DRAG_MIME,
+} from './components/telemetry-info-shopping';
+export type {
+  InfoBreakdown,
+  InfoBreakdownColumn,
+  InfoBreakdownEntry,
+  InfoBreakdownResult,
+  InfoGroupFilter,
+  InfoColumnDevice,
+  InfoGroupDragPayload,
+  GenericColumn as TelemetryInfoGenericColumn,
+  GenericColumnSummary as TelemetryInfoGenericColumnSummary,
+  GenericColumnDevices as TelemetryInfoGenericColumnDevices,
+} from './components/telemetry-info-shopping';
 
 export type {
   TelemetryInfoShoppingParams,
@@ -2706,8 +2971,43 @@ export type {
 } from './components/premium-modals/integrations';
 export { DEFAULT_INTEGRATION_TABS } from './components/premium-modals/integrations';
 
+// Shopping alarms view (v-5.4.0) — the v-5.2.0 ALARM widget as a component: data layer
+// (fetch, source enrichment, device filter, stats, batch actions) around the alarms panel.
+export { createShoppingAlarmsView, enrichAlarmSources, buildAlarmStats } from './components/shopping-alarms';
+export type {
+  ShoppingAlarmsViewParams,
+  ShoppingAlarmsViewInstance,
+  ShoppingAlarmsService,
+  ShoppingAlarmsPanel,
+  ShoppingAlarmsThemeMode,
+  ShoppingAlarmsBatchAction,
+  ShoppingAlarmsLogger,
+  AlarmSourceNameLookup,
+  AlarmApiSummary,
+} from './components/shopping-alarms';
+
+// RFC-0233: per-user feature visibility (`restrict_view`, USER SERVER_SCOPE) — fail-open resolver.
+export { isFeatureVisible, parseRestrictView, fetchUserFeatureVisibility } from './utils/featureVisibility';
+export type { FeatureVisibilityTree, FetchUserFeatureVisibilityParams } from './utils/featureVisibility';
+
 // RFC-0175: Alarm Service (Alarms Backend integration — MTBF, MTTR, Availability)
 export { AlarmService } from './services/alarm';
+// RFC-0183: AlarmServiceOrchestrator — device-keyed alarm maps + offline rule + new/closed diff
+// (ported from the Shopping v-5.2.0 MAIN_VIEW widget; used by the v-5.4.0 controller).
+export {
+  createAlarmServiceOrchestrator,
+  isOfflineAlarm,
+  selectVisibleAlarms,
+  countVisibleAlarms,
+  filterAlarmsToDevices,
+  diffAlarms,
+} from './services/alarm';
+export type {
+  RawCustomerAlarm,
+  AlarmServiceOrchestratorOptions,
+  AlarmServiceOrchestratorInstance,
+  AlarmDiff,
+} from './services/alarm';
 export type {
   AvailabilityResponse,
   AvailabilitySummary,

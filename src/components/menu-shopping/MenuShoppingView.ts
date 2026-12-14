@@ -21,7 +21,10 @@ type ViewEventType =
   | 'settings-click'
   | 'shopping-selector-click'
   | 'logout-click'
-  | 'hamburger-click';
+  | 'hamburger-click'
+  | 'reports-click'
+  | 'goals-click'
+  | 'theme-toggle-click';
 
 type ViewEventHandler = (...args: unknown[]) => void;
 
@@ -45,8 +48,12 @@ export class MenuShoppingView {
   private shoppingSelectorBtn: HTMLButtonElement | null = null;
   private shoppingNameEl: HTMLElement | null = null;
   private logoutBtn: HTMLButtonElement | null = null;
+  private reportsBtn: HTMLButtonElement | null = null;
+  private goalsBtn: HTMLButtonElement | null = null;
+  private themeToggleBtn: HTMLButtonElement | null = null;
   private isAdmin = false;
   private shoppingName = '';
+  private onGlobalThemeChange: EventListener | null = null;
 
   constructor(configTemplate?: MenuShoppingConfigTemplate, themeMode?: ThemeMode) {
     this.config = { ...DEFAULT_MENU_SHOPPING_CONFIG, ...configTemplate };
@@ -70,6 +77,16 @@ export class MenuShoppingView {
   setThemeMode(mode: ThemeMode): void {
     this.themeMode = mode;
     this.root.setAttribute('data-theme', mode);
+    this.updateThemeToggle();
+  }
+
+  private updateThemeToggle(): void {
+    if (!this.themeToggleBtn) return;
+    const dark = this.themeMode === 'dark';
+    this.themeToggleBtn.textContent = dark ? '🌙' : '☀️';
+    this.themeToggleBtn.title = dark ? 'Tema escuro ativo' : 'Tema claro ativo';
+    this.themeToggleBtn.setAttribute('aria-label', dark ? 'Mudar para tema claro' : 'Mudar para tema escuro');
+    this.themeToggleBtn.setAttribute('aria-pressed', String(dark));
   }
 
   /**
@@ -84,6 +101,9 @@ export class MenuShoppingView {
       showLogoutButton,
       showLibraryVersion,
       showHamburgerToggle,
+      showReportsButton,
+      showGoalsButton,
+      showThemeToggle,
       tabs,
     } = this.config;
 
@@ -111,6 +131,11 @@ export class MenuShoppingView {
         `
             : ''
         }
+        ${
+          showThemeToggle
+            ? `<button type="button" class="${PREFIX}-theme-toggle"></button>`
+            : ''
+        }
       </div>
 
       <!-- Navigation tabs (matches menu-list) -->
@@ -131,6 +156,26 @@ export class MenuShoppingView {
         `
           )
           .join('')}
+        ${
+          showReportsButton
+            ? `
+        <button class="${PREFIX}-tab ${PREFIX}-entry" data-entry="reports" title="Relatórios">
+          <span class="${PREFIX}-tab-icon">📊</span>
+          <span class="${PREFIX}-tab-label">Relatórios</span>
+        </button>
+        `
+            : ''
+        }
+        ${
+          showGoalsButton
+            ? `
+        <button class="${PREFIX}-tab ${PREFIX}-entry" data-entry="goals" title="Metas">
+          <span class="${PREFIX}-tab-icon">🎯</span>
+          <span class="${PREFIX}-tab-label">Metas</span>
+        </button>
+        `
+            : ''
+        }
       </div>
 
       <!-- Footer actions (matches menu-footer) -->
@@ -202,6 +247,10 @@ export class MenuShoppingView {
     this.shoppingSelectorBtn = this.root.querySelector(`.${PREFIX}-footer-btn.shopping-selector`);
     this.shoppingNameEl = this.root.querySelector(`.${PREFIX}-shopping-name`);
     this.logoutBtn = this.root.querySelector(`.${PREFIX}-footer-btn.logout`);
+    this.reportsBtn = this.root.querySelector(`.${PREFIX}-entry[data-entry="reports"]`);
+    this.goalsBtn = this.root.querySelector(`.${PREFIX}-entry[data-entry="goals"]`);
+    this.themeToggleBtn = this.root.querySelector(`.${PREFIX}-theme-toggle`);
+    this.updateThemeToggle();
   }
 
   /**
@@ -209,9 +258,15 @@ export class MenuShoppingView {
    */
   private bindEvents(): void {
     // Listen for global theme changes
-    window.addEventListener('myio:theme-change', ((e: CustomEvent<{ mode: 'light' | 'dark' }>) => {
-      this.setThemeMode(e.detail.mode);
-    }) as EventListener);
+    this.onGlobalThemeChange = ((e: CustomEvent<{ mode: 'light' | 'dark' }>) => {
+      if (e.detail?.mode) this.setThemeMode(e.detail.mode);
+    }) as EventListener;
+    window.addEventListener('myio:theme-change', this.onGlobalThemeChange);
+
+    // Entries (reports / goals) and theme toggle — rendered only when enabled in the config
+    this.reportsBtn?.addEventListener('click', () => this.emit('reports-click'));
+    this.goalsBtn?.addEventListener('click', () => this.emit('goals-click'));
+    this.themeToggleBtn?.addEventListener('click', () => this.emit('theme-toggle-click'));
 
     // Hamburger toggle
     this.hamburgerBtn?.addEventListener('click', () => {
@@ -223,7 +278,7 @@ export class MenuShoppingView {
       tab.addEventListener('click', () => {
         const domain = tab.getAttribute('data-domain') as DomainType;
         const tabId = tab.getAttribute('data-tab-id') || '';
-        if (domain) {
+        if (domain && !tab.hasAttribute('data-entry')) {
           this.emit('tab-click', domain, tabId);
         }
       });
@@ -393,6 +448,39 @@ export class MenuShoppingView {
   }
 
   /**
+   * Show/hide a tab. Returns false when the tab does not exist.
+   */
+  setTabVisible(tabId: string, visible: boolean): boolean {
+    const tab = Array.from(this.tabsContainer?.querySelectorAll<HTMLElement>(`.${PREFIX}-tab`) || []).find(
+      (t) => t.getAttribute('data-tab-id') === tabId
+    );
+    if (!tab) return false;
+    tab.hidden = !visible;
+    tab.style.display = visible ? '' : 'none';
+    return true;
+  }
+
+  /**
+   * Show/hide a footer / nav entry
+   */
+  setEntryVisible(entry: 'reports' | 'goals' | 'settings', visible: boolean): void {
+    const el = entry === 'reports' ? this.reportsBtn : entry === 'goals' ? this.goalsBtn : this.settingsBtn;
+    if (!el) return;
+    el.hidden = !visible;
+    el.style.display = visible ? '' : 'none';
+  }
+
+  /**
+   * Logout in progress: button disabled + "Saindo..."
+   */
+  setLogoutBusy(busy: boolean): void {
+    if (!this.logoutBtn) return;
+    this.logoutBtn.disabled = busy;
+    const label = this.logoutBtn.querySelector(`.${PREFIX}-footer-btn-label`);
+    if (label) label.textContent = busy ? 'Saindo...' : 'Sair';
+  }
+
+  /**
    * Update library version display
    */
   setVersion(version: string): void {
@@ -433,6 +521,10 @@ export class MenuShoppingView {
    */
   destroy(): void {
     this.eventHandlers.clear();
+    if (this.onGlobalThemeChange) {
+      window.removeEventListener('myio:theme-change', this.onGlobalThemeChange);
+      this.onGlobalThemeChange = null;
+    }
     this.root.remove();
 
     // Remove tooltip if created

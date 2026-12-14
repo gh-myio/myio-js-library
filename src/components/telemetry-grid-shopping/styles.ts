@@ -115,6 +115,31 @@ export const TELEMETRY_GRID_SHOPPING_STYLES = `
   padding: 3px 6px;
 }
 
+.shops-root .shops-count-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.shops-col-info {
+  cursor: help;
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+}
+
+.shops-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shops-modal-footer .btn.btn-device-map {
+  margin-left: auto;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+}
+
 .shops-root .icon-btn {
   display: flex;
   align-items: center;

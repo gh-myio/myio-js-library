@@ -43,7 +43,8 @@ export class ComparisonHandler {
 
   constructor(private params: FooterComponentParams) {
     this.log = createLogger(params.debug ?? false);
-    this.chartsBaseUrl = params.chartsBaseUrl ?? DEFAULT_CHARTS_BASE_URL;
+    // Empty / missing setting → the default lives here, never in the caller.
+    this.chartsBaseUrl = params.chartsBaseUrl || DEFAULT_CHARTS_BASE_URL;
     this.dataApiHost = params.dataApiHost ?? '';
   }
 
@@ -136,11 +137,139 @@ export class ComparisonHandler {
       return;
     }
 
+    // The domain descriptor (when the caller gave one) names the modal; else the built-in rule.
+    const rule = this.params.domainMap?.[unitType]?.comparison;
+    if (rule) {
+      if (rule.modal === 'readings') {
+        await this.openReadingsModal(entities, unitType, rule.readingType || unitType);
+      } else {
+        await this.openEnergyModal(entities, unitType, rule.readingType || unitType);
+      }
+      return;
+    }
+
     if (unitType === 'temperature') {
       await this.openTemperatureModal(entities);
     } else {
       await this.openEnergyModal(entities, unitType);
     }
+  }
+
+  private tbToken(): string | null {
+    return this.params.getTbToken?.() || localStorage.getItem('jwt_token');
+  }
+
+  /** Ingestion token: the synchronous getter, the orchestrator's cache, then the lazy build. */
+  private async ingestionToken(): Promise<string | null> {
+    const win = window as any;
+    const sync =
+      this.params.getIngestionToken?.() || win.MyIOOrchestrator?.tokenManager?.getToken?.('ingestionToken');
+    if (sync) return sync;
+    if (!this.params.getIngestionTokenAsync) return null;
+    return (await this.params.getIngestionTokenAsync()) || null;
+  }
+
+  /**
+   * Readings comparison (port of the v-5.2.0 FOOTER): one hourly series per device from the
+   * Data Apps API — raw values, the modal applies each sensor's offset — falling back to the
+   * ThingsBoard timeseries for a device without ingestion id.
+   */
+  private async openReadingsModal(entities: SelectedEntity[], unitType: string, readingType: string): Promise<void> {
+    const win = window as any;
+    const open =
+      this.params.comparisonOpeners?.openTemperatureComparisonModal ||
+      win.MyIOLibrary?.openTemperatureComparisonModal;
+    if (typeof open !== 'function') {
+      throw new Error('openTemperatureComparisonModal not available');
+    }
+    const jwtToken = this.tbToken();
+    if (!jwtToken) {
+      throw new Error('JWT token not found');
+    }
+
+    const { start, end } = this.getDateRange();
+    const desc = this.params.domainMap?.[unitType];
+    const ideal = this.params.getIdealRange?.(unitType) || null;
+    const num = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? undefined : Number(v));
+
+    const devices = entities.map((entity) => {
+      const record = this.params.resolveDevice?.(entity.id) || this.params.resolveDevice?.(entity.ingestionId) || null;
+      // The store falls back to the entity id when it has no ingestion id: that is not one.
+      const ingestionId =
+        record?.ingestionId || (entity.ingestionId && entity.ingestionId !== entity.id ? entity.ingestionId : '');
+      return {
+        id: entity.id,
+        label: entity.name,
+        tbId: entity.tbId || entity.id,
+        customerName: entity.customerName || undefined,
+        temperatureMin: num(entity.temperatureMin) ?? num(ideal?.min),
+        temperatureMax: num(entity.temperatureMax) ?? num(ideal?.max),
+        ingestionId: ingestionId ? String(ingestionId) : undefined,
+        temperatureOffset: Number(record?.temperatureOffset ?? record?.offSetTemperature ?? 0) || 0,
+      };
+    });
+
+    const fetchImpl = this.params.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+    const dataApiHost = this.dataApiHost.replace(/\/+$/, '');
+    const tbBaseUrl = (this.params.tbBaseUrl || '').replace(/\/+$/, '');
+    const tbKey = desc?.valueField || readingType;
+    const canUseIngestion = !!(fetchImpl && dataApiHost && devices.some((d) => d.ingestionId));
+
+    const dataFetcher = async (
+      device: { id: string; tbId?: string; ingestionId?: string },
+      startTs: number,
+      endTs: number
+    ): Promise<Array<{ ts: number; value: number }>> => {
+      if (!fetchImpl) return [];
+      if (!device.ingestionId) {
+        const r = await fetchImpl(
+          `${tbBaseUrl}/api/plugins/telemetry/DEVICE/${device.tbId || device.id}/values/timeseries` +
+            `?keys=${encodeURIComponent(tbKey)}&startTs=${startTs}&endTs=${endTs}&limit=50000&agg=NONE`,
+          { headers: { 'X-Authorization': `Bearer ${this.tbToken()}` } }
+        );
+        const j = r.ok ? ((await r.json()) as Record<string, Array<{ ts: unknown; value: unknown }>>) : {};
+        return (j[tbKey] || []).map((p) => ({ ts: Number(p.ts), value: Number(p.value) }));
+      }
+      const token = await this.ingestionToken();
+      if (!token) throw new Error('Ingestion token not available');
+      const url =
+        `${dataApiHost}/telemetry/devices/${device.ingestionId}/${encodeURIComponent(readingType)}` +
+        `?startTime=${encodeURIComponent(new Date(startTs).toISOString())}` +
+        `&endTime=${encodeURIComponent(new Date(endTs).toISOString())}&granularity=1h&deep=0`;
+      const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error(`Ingestion API error: ${res.status}`);
+      const body = (await res.json()) as unknown;
+      const rows = (Array.isArray(body) ? body : [body]) as Array<Record<string, unknown> | null>;
+      const row = rows.find((x) => x && x.id === device.ingestionId) || rows[0] || null;
+      const series = ((row && (row.consumption as unknown)) || []) as Array<{ timestamp?: unknown; value?: unknown }>;
+      return series
+        .filter((e) => e && e.timestamp !== undefined && e.value !== undefined && e.value !== null)
+        .map((e) => ({ ts: new Date(e.timestamp as string).getTime(), value: Number(e.value) }))
+        .filter((p) => Number.isFinite(p.ts) && Number.isFinite(p.value));
+    };
+
+    this.log.log('Opening readings comparison modal:', {
+      devices: devices.length,
+      readingType,
+      startDate: start,
+      endDate: end,
+      source: canUseIngestion ? 'ingestion' : 'thingsboard',
+    });
+
+    open({
+      token: jwtToken,
+      devices,
+      startDate: start,
+      endDate: end,
+      theme: this.params.theme ?? 'dark',
+      locale: 'pt-BR',
+      granularity: 'hour',
+      temperatureMin: num(ideal?.min) ?? this.params.ctx?.scope?.temperatureMin,
+      temperatureMax: num(ideal?.max) ?? this.params.ctx?.scope?.temperatureMax,
+      // Without an ingestion id on any device the modal's own ThingsBoard fetch is used.
+      ...(canUseIngestion ? { dataFetcher } : {}),
+      customerName: this.params.getCustomerName?.() || '',
+    });
   }
 
   /**
@@ -202,18 +331,22 @@ export class ComparisonHandler {
   /**
    * Open energy/water/tank comparison modal
    */
-  private async openEnergyModal(entities: SelectedEntity[], unitType: UnitType): Promise<void> {
+  private async openEnergyModal(
+    entities: SelectedEntity[],
+    unitType: UnitType,
+    readingTypeOverride?: string
+  ): Promise<void> {
     const win = window as any;
-    const MyIOLibrary = win.MyIOLibrary;
+    const openPopup: ((p: Record<string, unknown>) => unknown) | undefined =
+      this.params.comparisonOpeners?.openDashboardPopupEnergy || win.MyIOLibrary?.openDashboardPopupEnergy;
 
-    if (!MyIOLibrary?.openDashboardPopupEnergy) {
+    if (typeof openPopup !== 'function') {
       throw new Error('openDashboardPopupEnergy not available');
     }
 
     // Get tokens
-    const jwtToken = localStorage.getItem('jwt_token');
-    const ingestionToken = this.params.getIngestionToken?.() ||
-      win.MyIOOrchestrator?.tokenManager?.getToken?.('ingestionToken');
+    const jwtToken = this.tbToken();
+    const ingestionToken = await this.ingestionToken();
 
     if (!ingestionToken) {
       throw new Error('Ingestion token not available');
@@ -238,7 +371,7 @@ export class ComparisonHandler {
     // Get date range and granularity
     const { start, end } = this.getDateRange();
     const granularity = this.calculateGranularity(start, end);
-    const readingType = this.mapUnitTypeToReadingType(unitType);
+    const readingType = readingTypeOverride || this.mapUnitTypeToReadingType(unitType);
 
     this.log.log('Opening energy comparison modal:', {
       dataSources: dataSources.length,
@@ -249,7 +382,7 @@ export class ComparisonHandler {
     });
 
     // Open modal
-    MyIOLibrary.openDashboardPopupEnergy({
+    openPopup({
       mode: 'comparison',
       tbJwtToken: jwtToken,
       ingestionToken: ingestionToken,

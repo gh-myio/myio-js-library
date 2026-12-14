@@ -2,11 +2,11 @@
 
 > Central: **West Plaza - NOVA - 2026-09-28 (Soul Malls)** · Gateway `61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d` · Central ID `137.177.222.39` · Frequência `117`
 > IPv6: `200:4bfa:32e0:da5f:74bd:ab68:202b:20a7`
-> Total slaves: **240** · channels: **2** · ambients: **209** · `ambients_rfir_slaves_rel`: **230** · `ambients_rfir_devices_rel`: **0**
-> RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-09 13:19 UTC** por `dump-cadastro.py` (somente leitura).
+> Total slaves: **244** · channels: **4** · ambients: **209** · `ambients_rfir_slaves_rel`: **234** · `ambients_rfir_devices_rel`: **0**
+> RFIR: `rfir_devices`: **0** · `rfir_remotes`: **1** · `rfir_commands`: **0** · `rfir_buttons`: **0**
+> Capturado em **2026-12-12 15:58 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
-> Tipos de slave: `three_phase_sensor` 236 · `outlet` 4
+> Tipos de slave: `three_phase_sensor` 236 · `outlet` 7 · `infrared` 1
 
 ## Environment
 
@@ -24,7 +24,7 @@
 
 | id | addr_low | addr_high | type | name | ch | clamp | ambients | channels (nº · type · name) |
 |---:|---:|---:|---|---|---:|---:|---|---|
-| 1 | 229 | 248 | three_phase_sensor | 3F SMWP1101A | 2 | — | 85 1101a | — |
+| 1 | 229 | 248 | three_phase_sensor | 3F SMWP1101A | 3 | — | 85 1101a | — |
 | 2 | 2 | 248 | three_phase_sensor | 3F SMWP1115A/1116/1116A/1119 | 3 | 0 | 86 1115a/1116/1116a/1119 | — |
 | 3 | 3 | 248 | three_phase_sensor | 3F SMWP1125 | 2 | — | 7 1125 | — |
 | 4 | 4 | 248 | three_phase_sensor | 3F SMWP1102/1103 | 3 | 0 | 87 1102/1103 | — |
@@ -35,7 +35,7 @@
 | 9 | 9 | 248 | three_phase_sensor | 3F SMWP1106 | 3 | 0 | 4 1106 | — |
 | 10 | 10 | 248 | three_phase_sensor | 3F SMWP1106A/1106B/1107/1108/1109 | 3 | 0 | 90 1106a/1106b/1107/1108/1109 | — |
 | 11 | 11 | 248 | three_phase_sensor | 3F SMWP1101 | 3 | 0 | 1 1101 | — |
-| 12 | 12 | 248 | three_phase_sensor | 3F SMWP1126A27 | 3 | 0 | 91 1126a27 | — |
+| 12 | 12 | 248 | three_phase_sensor | 3F SMWP1126A27 | 3 | 2 | 91 1126a27 | — |
 | 13 | 13 | 248 | three_phase_sensor | 3F SMWP1110/1111/1112/1113/1114 x60 x60A | 3 | 0 | 92 1110/1111/1112/1113/1114 | — |
 | 14 | 14 | 248 | three_phase_sensor | 3F SMWP1115 | 3 | 0 | 5 1115 | — |
 | 15 | 15 | 248 | three_phase_sensor | 3F SMWP1120A | 3 | 0 | 93 1120a | — |
@@ -56,7 +56,7 @@
 | 30 | 30 | 248 | three_phase_sensor | 3F SMWP2101 x160 x160A | 3 | 0 | 24 2101 | — |
 | 31 | 31 | 248 | three_phase_sensor | 3F SMWP2117 | 3 | 0 | 30 2117 | — |
 | 32 | 32 | 248 | three_phase_sensor | 3F SMWP2108 | 3 | 0 | 28 2108 | — |
-| 33 | 33 | 248 | three_phase_sensor | 3F SMWP2109A2121 | 3 | 0 | 101 2109a2121 | — |
+| 33 | 33 | 248 | three_phase_sensor | 3F SMWP2109A2121 | 3 | 2 | 101 2109a2121 | — |
 | 34 | 34 | 248 | three_phase_sensor | 3F SMWPQ1A01 | 3 | 0 | 102 q1a01 | — |
 | 35 | 35 | 248 | three_phase_sensor | 3F SMWPQ1A02 | 3 | 0 | 103 q1a02 | — |
 | 36 | 36 | 248 | three_phase_sensor | 3F SMWPQ1A03 | 3 | 0 | 104 q1a03 | — |
@@ -82,7 +82,7 @@
 | 56 | 56 | 248 | three_phase_sensor | 3F SMWPCLARO | 3 | 0 | 117 claro | — |
 | 57 | 57 | 248 | three_phase_sensor | 3F SMWP4123/4124 | 3 | 0 | 118 4123/4124 | — |
 | 58 | 58 | 248 | three_phase_sensor | 3F SMWP4109 | 3 | 0 | 72 4109 | — |
-| 59 | 59 | 248 | three_phase_sensor | 3F SMWP4101AB | 3 | 0 | 119 4101ab | — |
+| 59 | 59 | 248 | three_phase_sensor | 3F SMWP4101AB | 3 | 2 | 119 4101ab | — |
 | 60 | 60 | 248 | three_phase_sensor | 3F SMWP4121/4222 | 3 | 0 | 120 4121/4222 | — |
 | 61 | 61 | 248 | three_phase_sensor | 3F SMWP4116 x80 x80A | 3 | 0 | 73 4116 | — |
 | 62 | 62 | 248 | three_phase_sensor | 3F SMWP4110A4115 x40 x40A | 3 | 0 | 121 4110a4115 | — |
@@ -97,7 +97,7 @@
 | 71 | 71 | 248 | three_phase_sensor | 3F SMWPESTACIONAM | 3 | 0 | 130 estacionam | — |
 | 72 | 72 | 248 | three_phase_sensor | 3F SMWPESTAC | 3 | 0 | 131 estac | — |
 | 73 | 73 | 248 | three_phase_sensor | 3F SMWPAU21 | 3 | 0 | 132 AU21 | — |
-| 74 | 74 | 248 | three_phase_sensor | 3F SMWP_Recarregador_BeepSaude | 3 | 0 | 207 `Recarregador Beep Saúde ` ⚠ espaço | — |
+| 74 | 74 | 248 | three_phase_sensor | 3F SMWP_Recarregador_BeepSaude | 3 | 2 | 207 `Recarregador Beep Saúde ` ⚠ espaço | — |
 | 75 | 75 | 248 | three_phase_sensor | 3F SMWP4201A | 3 | 0 | 133 4201A | — |
 | 76 | 76 | 248 | three_phase_sensor | 3F SMWPCHILLER_A.1(BlocoA) x400 x400A | 3 | 0 | 206 CAG Bloco A | — |
 | 77 | 77 | 248 | three_phase_sensor | 3F SMWPCHILLER1.2 X8 X8A | 3 | 0 | 206 CAG Bloco A | — |
@@ -224,7 +224,7 @@
 | 212 | 212 | 248 | three_phase_sensor | 3F SMWP4208 | 3 | 0 | 78 4208 | — |
 | 213 | 213 | 248 | three_phase_sensor | 3F SMWP4221/4222 | 3 | 0 | 189 4221/4222 | — |
 | 214 | 214 | 248 | three_phase_sensor | 3F SMWP3218 | 3 | 0 | 63 3218 | — |
-| 215 | 215 | 248 | three_phase_sensor | 3F SMWP3302 x8 x8A | 3 | 0 | 69 3302 | — |
+| 215 | 215 | 248 | three_phase_sensor | 3F SMWP3302 | 3 | 2 | 69 3302 | — |
 | 216 | 216 | 248 | three_phase_sensor | 3F SMWP3205A | 3 | 0 | 190 3205A | — |
 | 217 | 217 | 248 | three_phase_sensor | 3F SMWP4221B_2 | 3 | 0 | 136 4221B | — |
 | 218 | 218 | 248 | three_phase_sensor | 3F SMWP3301 | 3 | 0 | ⚠ sem ambient | — |
@@ -264,6 +264,10 @@
 | 284 | 162 | 249 | outlet | Repetidor Test | 2 | — | 201 `Repetidor ` ⚠ espaço | 0 · lamp · Test |
 | 285 | 133 | 249 | three_phase_sensor | Repetidor 1 | 3 | — | 201 `Repetidor ` ⚠ espaço | — |
 | 286 | 145 | 249 | three_phase_sensor | Repetidor 2 | 3 | — | 201 `Repetidor ` ⚠ espaço | — |
+| 287 | 4 | 249 | infrared | Repetidor 3 Mc, Bloco C | 1 | — | 201 `Repetidor ` ⚠ espaço | — |
+| 288 | 151 | 249 | outlet | Repetidor 4 | 2 | — | 201 `Repetidor ` ⚠ espaço | — |
+| 289 | 202 | 249 | outlet | Repetidor 6 | 2 | — | 201 `Repetidor ` ⚠ espaço | 0 · lamp · Test |
+| 290 | 53 | 249 | outlet | Retorno 5 | 2 | — | 201 `Repetidor ` ⚠ espaço | 0 · lamp · Test |
 
 ## Ambients
 
@@ -468,7 +472,7 @@
 | 198 | 3218A | 235 |
 | 199 | REBOOT | 238 |
 | 200 | Novo Cag | 239, 240, 241, 242 |
-| 201 | `Repetidor ` ⚠ espaço | 275, 282, 284, 285, 286 |
+| 201 | `Repetidor ` ⚠ espaço | 275, 282, 284, 285, 286, 287, 288, 289, 290 |
 | 202 | 4204 | 211 |
 | 203 | 1222/1223 | 277 |
 | 204 | CAG bloco C | 239, 241 |
@@ -478,3 +482,9 @@
 | 208 | 1201/2201A | 279 |
 | 209 | MQTT Sync - 61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d | 280 |
 | 210 | 3121/3122 | 281 |
+
+## RFIR remotes → buttons
+
+| id | name | rfir_device | buttons (nome · command_id) |
+|---:|---|---:|---|
+| 1 | Controle  - Test | — | ⚠ sem botões |

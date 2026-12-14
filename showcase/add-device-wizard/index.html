@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Showcase — Wizard "Novo medidor" (RFC-0244, Slice B)</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
+  <style>
+    body { font-family: 'Nunito', system-ui, sans-serif; margin: 0; padding: 24px; background: #f5f3ff; color: #1f2937; }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    h3 { font-size: 14px; margin: 18px 0 6px; color: #5b21b6; }
+    p { margin: 0 0 14px; color: #4b5563; font-size: 14px; line-height: 1.5; }
+    fieldset { border: 1px solid #ddd6fe; border-radius: 10px; padding: 12px 16px; margin: 0 0 12px; background: #fff; }
+    legend { font-weight: 800; font-size: 13px; color: #5b21b6; padding: 0 6px; }
+    label { margin-right: 14px; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+    select, input[type="text"] { font-family: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid #d1d5db; border-radius: 6px; }
+    button { font-family: inherit; font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 0; background: #7c3aed; color: #fff; cursor: pointer; margin-right: 8px; }
+    button.ghost { background: #fff; color: #5b21b6; border: 1px solid #c4b5fd; }
+    .banner { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    pre { background: #111827; color: #d1fae5; padding: 12px; border-radius: 8px; font-size: 11.5px; max-height: 300px; overflow: auto; margin: 0; white-space: pre-wrap; }
+    table { border-collapse: collapse; width: 100%; font-size: 12px; background: #fff; border-radius: 8px; overflow: hidden; }
+    th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #ede9fe; }
+    th { background: #ede9fe; color: #5b21b6; }
+    code { background: #ede9fe; padding: 0 4px; border-radius: 4px; font-size: 12px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>⚡ Wizard "Novo medidor" — coluna Lojas (RFC-0244, Slice B)</h1>
+  <div class="banner">
+    <strong>Tudo aqui é simulado.</strong> GCDR, Ingestion, ThingsBoard e a central são stores em memória desta página
+    (<code>createSimulatedAddDeviceProvisioner</code>). Nenhuma requisição sai do navegador; nomes, ids e prefixos são fictícios.
+    Rascunhos e operações ficam no <code>localStorage</code> real (usuário <code>showcase-user</code>) e o "mundo" simulado é
+    guardado junto, para que recarregar a página equivalha a fechar a aba no meio de uma gravação.
+  </div>
+
+  <fieldset>
+    <legend>Cenário (aplicado ao reiniciar o mundo)</legend>
+    <label>Customer
+      <select id="scenario">
+        <option value="single">1 central · prefixo SMG (Outback: asset SMG_L501 já tem "3F SMG_L501")</option>
+        <option value="two-role">2 centrais · exatamente uma "lojas" (etapa Central pulada)</option>
+        <option value="two-unknown">2 centrais · entrada + sem papel (escolha explícita)</option>
+        <option value="no-prefix">1 central · customer SEM namePrefix (prefixo digitado)</option>
+        <option value="capacity">1 central · maior slaveId = 504 (capacidade: limite 506)</option>
+        <option value="no-central">nenhuma central (bloqueio)</option>
+      </select>
+    </label>
+    <button id="btnReset" class="ghost">Reiniciar mundo simulado</button>
+    <button id="btnClear" class="ghost">Limpar rascunhos e operações</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>Estado da central (vale na próxima chamada)</legend>
+    <label><input type="checkbox" id="optOffline" /> central de Lojas offline</label>
+    <label>MQTT Sync
+      <select id="optMqtt"><option value="enable">ativo</option><option value="disable">pausado por outro processo</option><option value="unknown">desconhecido</option></select>
+    </label>
+    <label><input type="checkbox" id="optQuota" /> armazenamento cheio (falha ao gravar a operação)</label>
+    <label>…a partir da gravação nº <input type="text" id="optQuotaFrom" value="1" style="width:44px" /></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Injeção de falha (lida ao aceitar o plano / retomar; consumida uma vez)</legend>
+    <label>Chamada
+      <select id="failOp">
+        <option value="">— nenhuma —</option>
+        <option>gcdr.createDevice</option><option>ingestion.createDevice</option><option>tb.createDevice</option>
+        <option>tb.deviceAttrs</option><option>central.provision</option><option>central.setMqtt</option>
+        <option>gcdr.lookupDevice</option><option>tb.createAsset</option><option>gcdr.createAsset</option>
+      </select>
+    </label>
+    <label>Modo
+      <select id="failMode">
+        <option value="lost-after-commit">resposta perdida APÓS gravar</option>
+        <option value="lost-before-commit">sem resposta, nada gravado</option>
+        <option value="reject">falha confirmada (4xx)</option>
+        <option value="halt-after-commit">aba fechada APÓS gravar</option>
+        <option value="halt-before-commit">aba fechada antes de gravar</option>
+        <option value="partial">central aceita só parte</option>
+      </select>
+    </label>
+    <label>Só para o nome/central <input type="text" id="failMatch" placeholder="ex.: 3F SMG_L501_3" /></label>
+    <label>Pular as primeiras <input type="text" id="failSkip" value="0" style="width:36px" /></label>
+  </fieldset>
+
+  <button id="btnOpen">+ Lojas (energia) — abrir o wizard</button>
+  <button id="btnLegacy" class="ghost">+ Entrada — fluxo anterior com o aviso</button>
+
+  <div class="grid">
+    <div>
+      <h3>Devices por sistema (estado do mundo simulado)</h3>
+      <div id="worldTable"></div>
+      <h3>Central — tabela de slaves e MQTT</h3>
+      <div id="centralTable"></div>
+    </div>
+    <div>
+      <h3>Chamadas simuladas (✍️ = mutação)</h3>
+      <pre id="log">—</pre>
+      <h3>Evento <code>myio:devices-provisioned</code></h3>
+      <pre id="events">—</pre>
+    </div>
+  </div>
+
+  <script src="../../dist/myio-js-library.umd.min.js"></script>
+  <script>
+    const L = window.MyIOLibrary;
+    const USER = 'showcase-user';
+    const WORLD_KEY = 'showcase:add-device-wizard:world';
+    const LOJAS = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    const ENTRADA = 'bbbbbbbb-0000-4000-8000-00000000000b';
+    const $ = (id) => document.getElementById(id);
+
+    function seedFor(scenario) {
+      const slaves = [
+        { id: 321, name: '3F SMG_L400', addr_low: 68, addr_high: 249 },
+        { id: 322, name: '3F SMG_L501', addr_low: 69, addr_high: 249 },
+      ];
+      const assets = [
+        { name: 'SMG_L501', devices: [{ name: '3F SMG_L501', identifier: 'L501', centralId: LOJAS, slaveId: 322, addrLow: 69, addrHigh: 249 }] },
+        { name: 'SMG_L400', devices: [{ name: '3F SMG_L400', identifier: 'L400', centralId: LOJAS, slaveId: 321, addrLow: 68, addrHigh: 249 }] },
+        { name: 'Loja 112 Outback' },
+        { name: 'SMG_L900', owner: 'other' },
+        { name: 'DevicesSemAssetShowcase' },
+      ];
+      const seed = {
+        customer: { tbId: 'showcase-cust-tb', gcdrId: 'showcase-cust-gcdr', name: 'Shopping Showcase', namePrefix: 'SMG' },
+        centrals: [{ id: LOJAS, name: 'Central SMG-LOJAS', role: 'lojas', slaves }],
+        assets,
+      };
+      if (scenario === 'two-role') seed.centrals.push({ id: ENTRADA, name: 'Central SMG-ENTRADA', role: 'entrada', slaves: [] });
+      if (scenario === 'two-unknown') {
+        seed.centrals[0].role = null;
+        seed.centrals[0].name = 'Central SMG (sem papel)';
+        seed.centrals.push({ id: ENTRADA, name: 'Central SMG-ENTRADA', role: 'entrada', slaves: [] });
+      }
+      if (scenario === 'no-prefix') seed.customer.namePrefix = null;
+      if (scenario === 'capacity') slaves.push({ id: 504, name: '3F SMG_L504', addr_low: 251, addr_high: 249 });
+      if (scenario === 'no-central') { seed.centrals = []; seed.assets = []; }
+      return seed;
+    }
+
+    let world;
+    function resetWorld() {
+      world = L.createAddDeviceSimWorld(seedFor($('scenario').value));
+      saveWorld();
+      render();
+    }
+    function saveWorld() { try { localStorage.setItem(WORLD_KEY, JSON.stringify({ scenario: $('scenario').value, world: { ...world, log: [] } })); } catch (e) { /* cheio */ } }
+    function loadWorld() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(WORLD_KEY) || 'null');
+        if (saved && saved.world && saved.world.customer) { $('scenario').value = saved.scenario; world = saved.world; world.log = []; return true; }
+      } catch (e) { /* ignora */ }
+      return false;
+    }
+
+    /** localStorage real; com "armazenamento cheio", as gravações de OPERAÇÃO falham a partir da nº N. */
+    let opWrites = 0;
+    const storage = {
+      get length() { return localStorage.length; },
+      key: (i) => localStorage.key(i),
+      getItem: (k) => localStorage.getItem(k),
+      removeItem: (k) => localStorage.removeItem(k),
+      setItem: (k, v) => {
+        if (k.includes(':op:')) {
+          opWrites += 1;
+          if ($('optQuota').checked && opWrites >= (Number($('optQuotaFrom').value) || 1)) throw new Error('QuotaExceededError (simulado)');
+        }
+        localStorage.setItem(k, v);
+      },
+    };
+
+    function applyCentralControls() {
+      const c = world.centrals[LOJAS];
+      if (!c) return;
+      c.online = !$('optOffline').checked;
+      if ($('optMqtt').value !== 'keep') c.mqtt = $('optMqtt').value;
+    }
+
+    /** A falha escolhida nos controles é injetada no momento da gravação (e consumida uma vez). */
+    function failureFromControls() {
+      if (!$('failOp').value) return null;
+      const f = {
+        op: $('failOp').value,
+        mode: $('failMode').value,
+        ...($('failMatch').value.trim() ? { match: $('failMatch').value.trim() } : {}),
+        skip: Number($('failSkip').value) || 0,
+      };
+      $('failOp').value = '';
+      return f;
+    }
+
+    function buildProvisioner() {
+      const sim = L.createSimulatedAddDeviceProvisioner({ world, delayMs: 120, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 600))) });
+      // os controles da central valem a cada chamada do wizard
+      const wrap = (fn, injects) => async (...args) => {
+        applyCentralControls();
+        if (injects) { const f = failureFromControls(); if (f) sim.inject(f); }
+        try { return await fn(...args); }
+        catch (err) {
+          // "aba fechada": o processo morre no meio da gravação — aqui, a página é recarregada
+          if (err && err.name === 'SimHalt') { saveWorld(); window.location.reload(); return new Promise(() => {}); }
+          throw err;
+        } finally { $('optMqtt').value = world.centrals[LOJAS]?.mqtt || 'enable'; saveWorld(); render(); }
+      };
+      return { context: wrap(sim.context), plan: wrap(sim.plan), apply: wrap(sim.apply, true), lookup: wrap(sim.lookup) };
+    }
+
+    function render() {
+      const names = new Set();
+      [world.gcdr.devices, world.ingestion.devices, world.tb.devices].forEach((list) => list.forEach((d) => names.add(d.name)));
+      const rows = [...names].sort().map((n) => {
+        const g = world.gcdr.devices.filter((d) => d.name === n);
+        const i = world.ingestion.devices.filter((d) => d.name === n);
+        const t = world.tb.devices.filter((d) => d.name === n);
+        const mark = (list) => (list.length === 1 ? '✅' : list.length === 0 ? '—' : `⚠️ ×${list.length}`);
+        const slave = g[0]?.slaveId ?? i[0]?.slaveId ?? '';
+        return `<tr><td><code>${n}</code></td><td>${mark(g)}</td><td>${mark(i)}</td><td>${mark(t)}${t[0] && t[0].assetId ? '' : t.length ? ' <small>(sem asset)</small>' : ''}</td><td>${slave}</td></tr>`;
+      });
+      $('worldTable').innerHTML = `<table><thead><tr><th>Device</th><th>GCDR</th><th>Ingestion</th><th>ThingsBoard</th><th>slaveId</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="5">—</td></tr>'}</tbody></table>`;
+      $('centralTable').innerHTML = Object.values(world.centrals).map((c) =>
+        `<table style="margin-bottom:8px"><thead><tr><th colspan="3">${c.name} · ${c.online ? 'online' : 'OFFLINE'} · MQTT Sync: ${c.mqtt}</th></tr><tr><th>slave</th><th>nome</th><th>endereço</th></tr></thead><tbody>${
+          c.slaves.slice().sort((a, b) => a.id - b.id).map((s) => `<tr><td>${s.id}</td><td><code>${s.name}</code></td><td>${s.addr_low}/${s.addr_high}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>'
+        }</tbody></table>`).join('') || '<p>nenhuma central</p>';
+      $('log').textContent = world.log.slice(-80).map((l) => `${l.mutation ? '✍️' : '  '} ${l.op}${l.key ? '  ' + l.key : ''}`).join('\n') || '—';
+    }
+
+    window.addEventListener('myio:devices-provisioned', (e) => { $('events').textContent = JSON.stringify(e.detail, null, 2); });
+
+    $('btnOpen').onclick = () => {
+      opWrites = 0;
+      L.openAddDeviceWizard({
+        provisioner: buildProvisioner(),
+        userId: USER,
+        userEmail: 'operador@exemplo.invalid',
+        storage,
+        onReload: () => window.location.reload(),
+        onClose: () => { saveWorld(); render(); },
+      });
+    };
+
+    // Fluxo anterior (demais colunas): modal standard RFC-0240 com o aviso de central offline
+    $('btnLegacy').onclick = () => {
+      L.openManualDeviceModal({
+        domain: 'energy', kind: 'standard', customerId: 'showcase-cust-tb', token: 'showcase', legacyNotice: true,
+        provisioner: {
+          options: async () => ({ centrals: [{ id: LOJAS, name: 'Central SMG-LOJAS', deviceCount: 2 }] }),
+          plan: async (input) => ({ summary: [{ label: 'Etiqueta', value: input.label }, { label: 'Identificador', value: input.identifier }], steps: [], blockers: ['Showcase: o fluxo anterior não grava nada aqui.'] }),
+          apply: async () => ({ ok: false, steps: [], message: 'Showcase: nada foi gravado.' }),
+        },
+      });
+    };
+
+    $('btnReset').onclick = resetWorld;
+    $('btnClear').onclick = () => {
+      Object.keys(localStorage).filter((k) => k.startsWith('myio:add-device:v2:' + USER)).forEach((k) => localStorage.removeItem(k));
+      alert('Rascunhos e operações do showcase removidos.');
+    };
+    $('scenario').onchange = resetWorld;
+
+    if (!loadWorld()) world = L.createAddDeviceSimWorld(seedFor($('scenario').value));
+    $('optMqtt').value = world.centrals[LOJAS]?.mqtt || 'enable';
+    render();
+    setInterval(render, 800);
+  </script>
+</body>
+</html>

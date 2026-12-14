@@ -2,7 +2,7 @@
   "meta": {
     "project": "ED",
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-09",
+    "generatedAt": "2026-12-14",
     "status": [
       "Em Andamento",
       "EM REVISÃO"
@@ -27,7 +27,49 @@
           "type": "Tarefa",
           "status": "Em Andamento",
           "summary": "[QA] [TABOÃO] 3. Cards virtuais",
-          "updated": "2026-11-03"
+          "updated": "2026-12-10"
+        },
+        {
+          "key": "ED-1306",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Restaurar usuário excluído (lista de excluídos, restauração auditada e aviso no recadastro)",
+          "updated": "2026-10-01"
+        },
+        {
+          "key": "ED-1302",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Exclusão de usuário com vínculos: análise antes de excluir, exclusão segura e retorno do usuário",
+          "updated": "2026-10-01"
+        },
+        {
+          "key": "ED-1301",
+          "type": "Bug",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Usuário bloqueado não é recuperado pela tela de usuários (Ativar, Redefinir senha e Reenviar verificação não funcionam)",
+          "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1300",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Bloqueio de conta (6ª tentativa), notificação de bloqueio e Turnstile no login",
+          "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1297",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR — Fluxo \"Esqueci a senha\" com magic link e template MYIO",
+          "updated": "2026-11-09"
+        },
+        {
+          "key": "ED-1283",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "Report-Gaps: modal \"Verificar na Central\" com comparação de telemetria bruta (central × ingestion)",
+          "updated": "2026-09-29"
         },
         {
           "key": "ED-1048",
@@ -42,48 +84,6 @@
           "status": "EM REVISÃO",
           "summary": "[GCDR][RULE][EDIT] - Ao entrar na tela de edição, ajustar em Scope Profile x Devices - Sem exibição de devices",
           "updated": "2026-11-16"
-        },
-        {
-          "key": "ED-1297",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Fluxo \"Esqueci a senha\" com magic link e template MYIO",
-          "updated": "2026-11-09"
-        },
-        {
-          "key": "ED-1300",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Bloqueio de conta (6ª tentativa), notificação de bloqueio e Turnstile no login",
-          "updated": "2026-11-09"
-        },
-        {
-          "key": "ED-1301",
-          "type": "Bug",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Usuário bloqueado não é recuperado pela tela de usuários (Ativar, Redefinir senha e Reenviar verificação não funcionam)",
-          "updated": "2026-11-09"
-        },
-        {
-          "key": "ED-1302",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Exclusão de usuário com vínculos: análise antes de excluir, exclusão segura e retorno do usuário",
-          "updated": "2026-10-01"
-        },
-        {
-          "key": "ED-1306",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR — Restaurar usuário excluído (lista de excluídos, restauração auditada e aviso no recadastro)",
-          "updated": "2026-10-01"
-        },
-        {
-          "key": "ED-1283",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "Report-Gaps: modal \"Verificar na Central\" com comparação de telemetria bruta (central × ingestion)",
-          "updated": "2026-09-29"
         }
       ]
     },
@@ -104,18 +104,18 @@
           "updated": "2026-12-03"
         },
         {
-          "key": "ED-1131",
-          "type": "Tarefa",
-          "status": "Em Andamento",
-          "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
-          "updated": "2026-10-29"
-        },
-        {
           "key": "ED-1211",
           "type": "Subtarefa",
           "status": "Em Andamento",
           "summary": "Plano de canal por vizinhança física",
           "updated": "2026-09-16"
+        },
+        {
+          "key": "ED-1131",
+          "type": "Tarefa",
+          "status": "Em Andamento",
+          "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
+          "updated": "2026-10-29"
         },
         {
           "key": "ED-1349",
@@ -125,17 +125,17 @@
           "updated": "2026-10-15"
         },
         {
-          "key": "ED-1200",
-          "type": "Subtarefa",
-          "status": "EM REVISÃO",
-          "summary": "Fix: three defects found by first static analysis run",
-          "updated": "2026-08-27"
-        },
-        {
           "key": "ED-1202",
           "type": "Subtarefa",
           "status": "EM REVISÃO",
           "summary": "Remove dead code and fix two latent defects it was hiding",
+          "updated": "2026-08-27"
+        },
+        {
+          "key": "ED-1200",
+          "type": "Subtarefa",
+          "status": "EM REVISÃO",
+          "summary": "Fix: three defects found by first static analysis run",
           "updated": "2026-08-27"
         }
       ]
@@ -149,17 +149,10 @@
       },
       "tickets": [
         {
-          "key": "ED-1496",
+          "key": "ED-1501",
           "type": "Tarefa",
           "status": "EM REVISÃO",
-          "summary": "GCDR /os: filtro de OS por técnico (distribuição e carga de trabalho da equipe)",
-          "updated": "2026-12-09"
-        },
-        {
-          "key": "ED-1498",
-          "type": "Tarefa",
-          "status": "EM REVISÃO",
-          "summary": "GCDR /os: seleção múltipla de clientes e OS para atribuição simultânea a técnicos",
+          "summary": "App de campo: filtro de OS por tipo de atividade (Instalação, Manutenção, Retirada)",
           "updated": "2026-12-09"
         },
         {
@@ -170,10 +163,17 @@
           "updated": "2026-12-09"
         },
         {
-          "key": "ED-1501",
+          "key": "ED-1498",
           "type": "Tarefa",
           "status": "EM REVISÃO",
-          "summary": "App de campo: filtro de OS por tipo de atividade (Instalação, Manutenção, Retirada)",
+          "summary": "GCDR /os: seleção múltipla de clientes e OS para atribuição simultânea a técnicos",
+          "updated": "2026-12-09"
+        },
+        {
+          "key": "ED-1496",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "GCDR /os: filtro de OS por técnico (distribuição e carga de trabalho da equipe)",
           "updated": "2026-12-09"
         },
         {

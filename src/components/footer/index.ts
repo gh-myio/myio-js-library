@@ -23,10 +23,17 @@ export type {
   FooterEventHandler,
   ComparisonDataSource,
   TemperatureDevice,
+  FooterDeviceRecord,
+  FooterGroupDropPayload,
+  FooterGroupDropResult,
+  FooterDropData,
 } from './types';
+export { formatDomainMeasure, resolveMeasureSetting } from './valueFormat';
+export type { FooterDomainDescriptor, DomainMeasureSetting } from './valueFormat';
 
 // Constants
 export {
+  FOOTER_GROUP_DROP_MIME,
   DEFAULT_FOOTER_COLORS,
   DEFAULT_DARK_THEME,
   DEFAULT_LIGHT_THEME,

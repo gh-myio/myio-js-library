@@ -34,10 +34,14 @@ export class TelemetryGridShoppingController {
 
   private onStatsUpdate?: (stats: TelemetryStats) => void;
   private onFilterChange?: (filterState: FilterState) => void;
+  // Alarm filter (off unless a mode is set): how many visible alarms a device has.
+  private alarmCounter: ((gcdrDeviceId: string) => number) | null = null;
+  private unit: string;
 
   constructor(params: TelemetryGridShoppingParams) {
     this.domain = params.domain;
     this.context = params.context;
+    this.unit = params.domainDescriptor?.unit ?? DOMAIN_CONFIG[params.domain]?.unit ?? '';
     this.themeMode = params.themeMode || 'dark';
     this.debugActive = params.debugActive || false;
     this.devices = params.devices || [];
@@ -147,6 +151,26 @@ export class TelemetryGridShoppingController {
     this.notifyFilterChange();
   }
 
+  /** Source of the per-device visible alarm count used by the alarm filter. */
+  setAlarmCounter(counter: ((gcdrDeviceId: string) => number) | null): void {
+    this.alarmCounter = counter;
+  }
+
+  setAlarmFilter(mode: NonNullable<FilterState['alarmFilter']>): void {
+    this.filterState.alarmFilter = mode;
+    this.applyFiltersAndSort();
+    this.notifyFilterChange();
+  }
+
+  getAlarmFilter(): NonNullable<FilterState['alarmFilter']> {
+    return this.filterState.alarmFilter || 'ativado';
+  }
+
+  /** Re-run the filters (e.g. the alarm set changed while an alarm filter is on). */
+  reapplyFilters(): void {
+    this.applyFiltersAndSort();
+  }
+
   clearFilters(): void {
     this.log('clearFilters');
     this.filterState = {
@@ -214,6 +238,16 @@ export class TelemetryGridShoppingController {
       });
     }
 
+    // 4b. Alarm filter (v-5.2.0: only with / only without a visible alarm)
+    const alarmFilter = this.filterState.alarmFilter;
+    if (this.alarmCounter && (alarmFilter === 'apenas_ativados' || alarmFilter === 'apenas_sem_alarmes')) {
+      const count = this.alarmCounter;
+      result = result.filter((d) => {
+        const hasAlarm = !!d.gcdrDeviceId && count(d.gcdrDeviceId) > 0;
+        return alarmFilter === 'apenas_ativados' ? hasAlarm : !hasAlarm;
+      });
+    }
+
     // 5. Sort
     result = this.sortDevices(result, this.filterState.sortMode);
 
@@ -259,7 +293,6 @@ export class TelemetryGridShoppingController {
 
   getStats(): TelemetryStats {
     const devices = this.filteredDevices;
-    const config = DOMAIN_CONFIG[this.domain];
 
     const stats: TelemetryStats = {
       total: this.devices.length,
@@ -271,7 +304,7 @@ export class TelemetryGridShoppingController {
       noConsumption: 0,
       totalConsumption: 0,
       filteredCount: devices.length,
-      unit: config.unit,
+      unit: this.unit,
     };
 
     devices.forEach((d) => {

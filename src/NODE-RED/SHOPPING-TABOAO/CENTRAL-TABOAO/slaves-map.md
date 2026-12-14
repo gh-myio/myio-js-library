@@ -4,7 +4,7 @@
 > IPv6: `200:223e:1e9f:71b9:f655:ed55:a5e8:295c`
 > Total slaves: **340** · channels: **151** · ambients: **202** · `ambients_rfir_slaves_rel`: **340** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **15** · `rfir_remotes`: **15** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-30 20:59 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-12 15:58 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 249 · `outlet` 76 · `infrared` 15
 
@@ -12,7 +12,7 @@
 
 | chave esperada | estado |
 |---|---|
-| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_UUID` | ✅ `8324c829-1bc9-4ab8-9bcb-2793ee0f436a` |
 | `CENTRAL_ID` | ✅ `[207,160,244,105]` |
 | `FREQUENCY` | ✅ `102` |
 | `CENTRAL_API_KEY` | ✅ preenchida |

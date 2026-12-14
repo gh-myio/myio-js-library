@@ -11,43 +11,43 @@
       "end": "2026-09-21",
       "state": "future"
     },
-    "generatedAt": "2026-12-09",
+    "generatedAt": "2026-12-14",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian",
     "scope": "Tickets em aberto (status != Concluído). Inclui Tarefa, Subtarefa e Bug. Exclui Épicos e História/Story."
   },
   "summary": {
-    "sprintOpen": 112,
-    "backlogOpen": 598,
-    "total": 710
+    "sprintOpen": 116,
+    "backlogOpen": 618,
+    "total": 734
   },
   "aggregates": {
     "sprint": {
       "byStatus": {
         "PENDENTE": 9,
         "EM REVISÃO": 5,
-        "Itens Novos": 93,
+        "Itens Novos": 97,
         "Em Andamento": 5
       },
       "byType": {
-        "Tarefa": 105,
+        "Tarefa": 109,
         "Bug": 7
       },
       "byPriority": {
-        "Medium": 78,
+        "Medium": 82,
         "Highest": 13,
         "Low": 4,
         "High": 17
       },
       "byAssignee": {
         "Letícia Camargo": 20,
-        "Rodrigo Lago": 67,
-        "Victor Hugo da Silva": 22,
+        "Rodrigo Lago": 68,
+        "Victor Hugo da Silva": 25,
         "Luiz Guilherme Martinho Sampaio Ito": 2,
         "Leandro Gadioli Rodrigues": 1
       },
       "byGroup": {
         "GCDR / Plataforma": 63,
-        "Relatórios / Dashboard": 27,
+        "Relatórios / Dashboard": 31,
         "Souza Aguiar": 2,
         "Shopping da Ilha / SDI": 2,
         "Campinas": 3,
@@ -62,37 +62,38 @@
     },
     "backlog": {
       "byStatus": {
-        "Itens Novos": 192,
+        "Itens Novos": 216,
         "EM REVISÃO": 13,
-        "PENDENTE": 391,
+        "PENDENTE": 387,
         "Em Andamento": 2
       },
       "byType": {
-        "Tarefa": 460,
-        "Subtarefa": 96,
-        "Bug": 42
+        "Tarefa": 468,
+        "Subtarefa": 106,
+        "Bug": 44
       },
       "byPriority": {
         "High": 23,
-        "Medium": 557,
+        "Medium": 576,
         "Low": 11,
         "Lowest": 5,
-        "Highest": 2
+        "Highest": 3
       },
       "byAssignee": {
-        "Rodrigo Lago": 121,
+        "Rodrigo Lago": 143,
         "Letícia Camargo": 38,
-        "Luiz Guilherme Martinho Sampaio Ito": 385,
+        "Luiz Guilherme Martinho Sampaio Ito": 382,
         "Leticia Saraiva": 5,
         "Victor Hugo da Silva": 44,
-        "Leandro Gadioli Rodrigues": 5
+        "Leandro Gadioli Rodrigues": 5,
+        "Andre Abadesso": 1
       },
       "byGroup": {
         "Souza Aguiar": 3,
-        "Relatórios / Dashboard": 14,
-        "GCDR / Plataforma": 123,
+        "Relatórios / Dashboard": 19,
+        "GCDR / Plataforma": 131,
         "Raiz Educação": 2,
-        "Central / Firmware / HW": 389,
+        "Central / Firmware / HW": 393,
         "Contagem": 2,
         "Outros": 18,
         "Sá Cavalcante": 6,
@@ -101,14 +102,15 @@
         "Moxuara": 3,
         "Campinas": 3,
         "BAS": 10,
-        "West Plaza": 1,
+        "West Plaza": 3,
         "Melicidade": 2,
         "Shopping da Ilha / SDI": 4,
         "TrensRJ": 2,
         "Taboão": 7,
         "Praia da Costa": 2,
         "Montserrat": 1,
-        "Mogi": 1
+        "Mogi": 1,
+        "Ilha Plaza": 1
       }
     }
   },
@@ -538,7 +540,7 @@
       "cat": "indeterminate",
       "priority": "High",
       "assignee": "Letícia Camargo",
-      "updated": "2026-11-03",
+      "updated": "2026-12-10",
       "group": "Taboão",
       "kind": "unit"
     },
@@ -1567,6 +1569,58 @@
       "assignee": "Letícia Camargo",
       "updated": "2026-12-08",
       "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1515",
+      "summary": "[Lib] Settings: indicador de campo alterado + confirmação única com de/para para todos os campos de cadastro (extensão do ED-1413)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Victor Hugo da Silva",
+      "updated": "2026-12-11",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1516",
+      "summary": "[Lib] Settings: nova aba \"Timeline\" na modal de Configurações do device (inspirada na Timeline do GCDR)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Victor Hugo da Silva",
+      "updated": "2026-12-11",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1517",
+      "summary": "[Lib] Settings: ao alterar campos de cadastro, oferecer aplicar também nos outros dispositivos do mesmo LUC (apenas este / todos / cancelar)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Victor Hugo da Silva",
+      "updated": "2026-12-11",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1524",
+      "summary": "[Lib] Migração dos widgets Shopping v-5.2.0 → controller v-5.4.0 (componentização) + showcase main-view-shopping-5.4.0",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Relatórios / Dashboard",
       "kind": "theme"
     }
   ],
@@ -6863,47 +6917,8 @@
       "kind": "theme"
     },
     {
-      "key": "ED-1098",
-      "summary": "[CENTRAL] Ativar segurança do Node-RED no novo build da central nova",
-      "type": "Tarefa",
-      "sub": false,
-      "status": "PENDENTE",
-      "cat": "indeterminate",
-      "priority": "Medium",
-      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-09-21",
-      "group": "Central / Firmware / HW",
-      "kind": "theme"
-    },
-    {
-      "key": "ED-1102",
-      "summary": "[CENTRAL/MESH] Desenvolver a setorização da rede mesh",
-      "type": "Tarefa",
-      "sub": false,
-      "status": "PENDENTE",
-      "cat": "indeterminate",
-      "priority": "Medium",
-      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-09-21",
-      "group": "Central / Firmware / HW",
-      "kind": "theme"
-    },
-    {
       "key": "ED-1103",
       "summary": "[CENTRAL] Aproveitar a potência instantânea recebida na check routine",
-      "type": "Tarefa",
-      "sub": false,
-      "status": "PENDENTE",
-      "cat": "indeterminate",
-      "priority": "Medium",
-      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-09-21",
-      "group": "Central / Firmware / HW",
-      "kind": "theme"
-    },
-    {
-      "key": "ED-1105",
-      "summary": "[CENTRAL] Master x Slave: duas centrais monitorando o rádio da outra",
       "type": "Tarefa",
       "sub": false,
       "status": "PENDENTE",
@@ -6923,7 +6938,7 @@
       "cat": "indeterminate",
       "priority": "Medium",
       "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-09-21",
+      "updated": "2026-12-10",
       "group": "Central / Firmware / HW",
       "kind": "theme"
     },
@@ -6965,19 +6980,6 @@
       "updated": "2026-08-20",
       "group": "Moxuara",
       "kind": "unit"
-    },
-    {
-      "key": "ED-1130",
-      "summary": "[CENTRAL/MESH] Algoritmo de gestão da mesh para reduzir colisões / perda de pacotes",
-      "type": "Tarefa",
-      "sub": false,
-      "status": "PENDENTE",
-      "cat": "indeterminate",
-      "priority": "Medium",
-      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-09-21",
-      "group": "Central / Firmware / HW",
-      "kind": "theme"
     },
     {
       "key": "ED-1131",
@@ -8821,7 +8823,7 @@
       "cat": "new",
       "priority": "High",
       "assignee": "Rodrigo Lago",
-      "updated": "2026-11-03",
+      "updated": "2026-12-10",
       "group": "Taboão",
       "kind": "unit"
     },
@@ -8859,8 +8861,8 @@
       "status": "Itens Novos",
       "cat": "new",
       "priority": "High",
-      "assignee": "Rodrigo Lago",
-      "updated": "2026-11-13",
+      "assignee": "Andre Abadesso",
+      "updated": "2026-12-11",
       "group": "TrensRJ",
       "kind": "unit"
     },
@@ -9003,7 +9005,7 @@
       "cat": "new",
       "priority": "High",
       "assignee": "Rodrigo Lago",
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "group": "Campinas",
       "kind": "unit"
     },
@@ -9315,7 +9317,7 @@
       "cat": "new",
       "priority": "Medium",
       "assignee": "Rodrigo Lago",
-      "updated": "2026-12-09",
+      "updated": "2026-12-10",
       "group": "Moxuara",
       "kind": "unit"
     },
@@ -9333,8 +9335,8 @@
       "kind": "unit"
     },
     {
-      "key": "ED-1505",
-      "summary": "Moxuara - Mahai 103ABC (L1): sensor de água HIDR. SCMOXUARA103ABCL1 configurado como presença, sem pulsos no histórico",
+      "key": "ED-1506",
+      "summary": "West Plaza: ajuste de estrutura no padrão do Mogi (GCDR, presetup e central)",
       "type": "Tarefa",
       "sub": false,
       "status": "Itens Novos",
@@ -9342,8 +9344,320 @@
       "priority": "Medium",
       "assignee": "Rodrigo Lago",
       "updated": "2026-12-09",
+      "group": "West Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1507",
+      "summary": "GCDR Frontend: botão Gerar para nome e descrição da regra de alarme a partir da configuração",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-09",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1508",
+      "summary": "GCDR backend: alvo explícito da OS (cliente/ativo/dispositivo/central) + arquivos e linha do tempo por cliente",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-09",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1509",
+      "summary": "West Plaza - Riachuelo 2109a2121 com incidentes de falha de registro sem falha no app operador",
+      "type": "Bug",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-10",
+      "group": "West Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1510",
+      "summary": "Vistoria de Lojas no app MYIO + GCDR (substituir o artefato HTML Shopping da Ilha / Campinas)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-10",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1511",
+      "summary": "GCDR: backend da Vistoria de Lojas (campanhas, itens por ponto, histórico, fotos) — RFC",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-10",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1512",
+      "summary": "Central: agenda de reboot gerenciada pelo GCDR (cadastro, habilitar/desabilitar, histórico, UI e /v3/health)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1513",
+      "summary": "Central: teste periódico de conectividade e velocidade, com histórico no GCDR e UI por central",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1514",
+      "summary": "Ilha Plaza: atualizar as centrais AL2 e AL3 apontando para o novo Cloud da MYIO",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "updated": "2026-12-11",
+      "group": "Ilha Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1518",
+      "summary": "[Central] Agenda de reboot: estrutura local, execução, endpoint de gestão e /v3/health",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1519",
+      "summary": "[GCDR backend / orquestrador] Agenda de reboot: API de gestão, histórico e sincronização com nova tentativa",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1520",
+      "summary": "[GCDR frontend] Agenda de reboot: tela de gestão por central",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1521",
+      "summary": "[Central] Conectividade: teste periódico de velocidade, cache local, endpoints e bloco connectivity no /v3/health",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1522",
+      "summary": "[GCDR backend / orquestrador] Conectividade: coleta do histórico das centrais, armazenamento e API",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1523",
+      "summary": "[GCDR frontend] Conectividade: tela por central com a visão de dentro da central",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1525",
+      "summary": "[GCDR Frontend] Campo Prefixo de nomenclatura no cadastro do cliente (metadata.namePrefix)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-11",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1526",
+      "summary": "[GCDR backend] Newsletter: resumo diário de alarmes com seção de notificações",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1527",
+      "summary": "Insights: agente treinado, funcional e operacional em produção para 15 shoppings (urgência máxima)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Highest",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1528",
+      "summary": "RFC-0073 (Alarmes): endpoints de agregados diários p/ a newsletter \"Resumo de alarmes\" (upstream ED-1526)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1529",
+      "summary": "Verificar na Central: devices reais aparecem como \"ausente\" porque a presença é decidida pelo endereço Modbus (addr_low = slave id, addr_high = 248)",
+      "type": "Bug",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1530",
+      "summary": "[Lib] RFC-0244 — Wizard \"Novo medidor\" no Dashboard Shopping: validação e testes do piloto (Moxuara)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1531",
+      "summary": "[RFC-0244] Teste na showcase: fluxo completo do wizard com provisionador simulado",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1532",
+      "summary": "[RFC-0244] Teste na showcase: falhas injetadas e retomada do lote",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1533",
+      "summary": "[RFC-0244] Piloto Moxuara: primeiro lote real (1 medidor) e conferência nos 4 sistemas",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
       "group": "Moxuara",
       "kind": "unit"
+    },
+    {
+      "key": "ED-1534",
+      "summary": "[RFC-0244] Teste de acesso e roteamento do \"+\" no dashboard real (v-5.2.0)",
+      "type": "Subtarefa",
+      "sub": true,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-12",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
     }
   ]
 }

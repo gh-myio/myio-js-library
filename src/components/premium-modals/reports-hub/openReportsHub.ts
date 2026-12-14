@@ -79,7 +79,11 @@ class ReportsHub {
       mode: p.themeMode ?? (p.theme?.mode === 'dark' ? 'dark' : 'light'),
       customerName: p.customerName ?? '',
     };
-    this.catalog = validateCatalog(p.catalog ?? DEFAULT_REPORTS_CATALOG, (w) => logWarn('catalog:', w));
+    this.catalog = validateCatalog(
+      p.catalog ?? DEFAULT_REPORTS_CATALOG,
+      (w) => logWarn('catalog:', w),
+      p.catalogDomains?.length ? p.catalogDomains : undefined,
+    );
     this.handlers = { ...DEFAULT_HANDLERS };
     Object.entries(p.handlers || {}).forEach(([k, h]) => {
       if (h) this.handlers[k] = h;

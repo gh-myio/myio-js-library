@@ -350,6 +350,45 @@ export function getStyles(): string {
 }
 
 /* ==========================================
+   Dock scroll arrows (scrollArrows option)
+   ========================================== */
+
+.myio-footer-dock-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.myio-footer-dock-scroll[hidden] {
+  display: none;
+}
+
+.myio-footer-dock-scroll-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  background: var(--fc-clear-btn);
+  border: 1px solid rgba(200, 200, 200, 0.3);
+  border-radius: var(--fc-radius-md);
+  color: var(--fc-clear-btn-text);
+  cursor: pointer;
+  transition: var(--fc-transition);
+}
+
+.myio-footer-dock-scroll-btn:hover:not(:disabled) {
+  border-color: rgba(200, 200, 200, 0.6);
+  transform: translateY(-1px);
+}
+
+.myio-footer-dock-scroll-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ==========================================
    Compare Button
    ========================================== */
 

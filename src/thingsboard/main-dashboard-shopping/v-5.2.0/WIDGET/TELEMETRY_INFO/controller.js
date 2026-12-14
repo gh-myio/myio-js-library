@@ -577,6 +577,210 @@ const STATE = {
 // Chart instance
 let pieChartInstance = null;
 
+// Tipo do gráfico de distribuição: 'pie' ou 'bar'.
+// Sem preferência salva, a visão alterna sozinha a cada N s (barrinha de contagem no cabeçalho);
+// N vem do MAIN_VIEW (setting chartAutoRotateSeconds, padrão 8).
+// Clicar numa visão fixa essa preferência (localStorage) e esconde a barrinha; clicar de novo
+// na visão já fixada desfaz a preferência e a alternância volta.
+const CHART_TYPE_STORAGE_KEY = 'myio:telemetry-info:chartType';
+let _chartPref = (() => {
+  try {
+    const v = window.localStorage.getItem(CHART_TYPE_STORAGE_KEY);
+    return v === 'pie' || v === 'bar' ? v : null;
+  } catch (_e) {
+    return null;
+  }
+})();
+let _chartType = _chartPref || 'pie';
+
+// Valor da fatia/barra no tooltip: número na pizza, { x, y } nas barras horizontais.
+function _parsedValue(context) {
+  const p = context?.parsed;
+  if (p && typeof p === 'object') return Number(p.x) || 0;
+  return Number(p) || 0;
+}
+
+// Converte a config da pizza em barras horizontais quando o usuário escolheu 'bar'.
+// A legenda e o tooltip são os mesmos; só o desenho muda.
+function _applyChartType(cfg) {
+  if (_chartType !== 'bar') return cfg;
+  cfg.type = 'bar';
+  const ds = cfg.data.datasets[0];
+  ds.borderWidth = 0;
+  ds.hoverBorderWidth = 0;
+  ds.borderRadius = 6;
+  ds.maxBarThickness = 22;
+  const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+  cfg.options = cfg.options || {};
+  cfg.options.indexAxis = 'y';
+  cfg.options.maintainAspectRatio = false;
+  cfg.options.animation = { duration: 500, easing: 'easeOutQuart' };
+  cfg.options.scales = {
+    x: {
+      beginAtZero: true,
+      grid: { color: 'rgba(0, 0, 0, 0.06)' },
+      border: { display: false },
+      ticks: { maxTicksLimit: 4, font: { size: 9 }, callback: (v) => compact.format(v) },
+    },
+    y: {
+      grid: { display: false },
+      border: { display: false },
+      ticks: { font: { size: 10 } },
+    },
+  };
+  return cfg;
+}
+
+function _syncChartTypeToggle() {
+  const pinned = !!_chartPref;
+  $$('#chartTypeToggle')
+    .attr('data-active', _chartType)
+    .attr('data-pinned', pinned ? 'true' : 'false')
+    .find('[data-chart-type]')
+    .each(function () {
+      const type = this.getAttribute('data-chart-type');
+      const on = type === _chartType;
+      const label = type === 'bar' ? 'Barras' : 'Pizza';
+      this.classList.toggle('is-active', on);
+      this.setAttribute('aria-pressed', pinned && on ? 'true' : 'false');
+      this.setAttribute(
+        'title',
+        pinned && on ? `${label} (fixado — clique para voltar a alternar)` : `${label} (clique para fixar)`
+      );
+    });
+  // Barrinha de contagem: visível só enquanto a visão alterna sozinha.
+  // O tempo vem do MAIN_VIEW (setting chartAutoRotateSeconds → window.MyIOUtils); lido a cada
+  // sincronização porque este widget pode iniciar antes do MAIN publicar o valor. Enquanto não
+  // houver valor, vale o padrão do CSS.
+  const $countdown = $$('#chartTypeCountdown').attr('data-running', pinned ? 'false' : 'true');
+  const secs = Number(window.MyIOUtils?.chartAutoRotateSeconds);
+  if ($countdown[0] && Number.isFinite(secs) && secs > 0) {
+    $countdown[0].style.setProperty('--ctt-countdown-duration', `${secs}s`);
+    $countdown.attr('title', `Alternando entre pizza e barras a cada ${secs} s`);
+  }
+}
+
+function _renderDistributionChart() {
+  if (getWidgetDomain() === 'water') renderWaterPieChart();
+  else renderPieChart();
+}
+
+// Clique no seletor: fixa a visão; clicar na visão já fixada desfaz a preferência.
+function _onChartTypeClick(type) {
+  const next = type === 'bar' ? 'bar' : 'pie';
+  if (_chartPref === next) {
+    _chartPref = null;
+    try {
+      window.localStorage.removeItem(CHART_TYPE_STORAGE_KEY);
+    } catch (_e) {
+      /* sem storage */
+    }
+    _restartChartCountdown();
+    _syncChartTypeToggle();
+    return;
+  }
+  _chartPref = next;
+  try {
+    window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, next);
+  } catch (_e) {
+    /* sem storage: vale só nesta sessão */
+  }
+  const changed = _chartType !== next;
+  _chartType = next;
+  _syncChartTypeToggle();
+  if (changed) _renderDistributionChart();
+}
+
+// ===== Zoom no hover do card do gráfico (pizza ou barras) =====
+// O card já ocupa a largura toda do widget e o ThingsBoard corta o que sai dele (overflow
+// hidden). Para o zoom aparecer, os contêineres do widget são abertos só enquanto o card está
+// ampliado e restaurados ao sair. O card cresce para o lado onde há espaço na tela.
+const CHART_ZOOM_MAX = 1.6;
+const CHART_ZOOM_DELAY_MS = 220;
+let _chartZoomTimer = null;
+let _chartZoomState = null; // { card, restore: [[el, prop, valorAnterior]] }
+
+function _openChartZoom(card) {
+  if (!card || _chartZoomState) return;
+  try {
+    const r = card.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const host = card.closest('gridster') || document.documentElement;
+    const hr = host === document.documentElement
+      ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+      : host.getBoundingClientRect();
+    const M = 8;
+    const left = Math.max(hr.left, 0) + M;
+    const top = Math.max(hr.top, 0) + M;
+    const right = Math.min(hr.right, window.innerWidth) - M;
+    const bottom = Math.min(hr.bottom, window.innerHeight) - M;
+    // Cresce para o lado com mais espaço
+    const growLeft = r.left - left > right - r.right;
+    const growUp = r.top - top > bottom - r.bottom;
+    const roomX = growLeft ? r.right - left : right - r.left;
+    const roomY = growUp ? r.bottom - top : bottom - r.top;
+    const scale = Math.min(CHART_ZOOM_MAX, roomX / r.width, roomY / r.height);
+    if (!(scale > 1.05)) return; // sem espaço: não amplia
+
+    const restore = [];
+    const set = (el, prop, value) => {
+      restore.push([el, prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
+      el.style.setProperty(prop, value, 'important');
+    };
+    // Abre os contêineres que cortam o card, até o item do grid do dashboard
+    let p = card.parentElement;
+    for (let i = 0; p && p !== document.body && i < 14; i++, p = p.parentElement) {
+      const tag = p.tagName;
+      if (tag === 'GRIDSTER') break;
+      if (tag === 'GRIDSTER-ITEM') {
+        set(p, 'z-index', '50');
+        set(p, 'overflow', 'visible');
+        break;
+      }
+      const cs = window.getComputedStyle(p);
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') set(p, 'overflow', 'visible');
+    }
+    card.style.transformOrigin = `${growLeft ? 'right' : 'left'} ${growUp ? 'bottom' : 'top'}`;
+    card.style.setProperty('--chart-zoom', String(Math.round(scale * 100) / 100));
+    card.classList.add('chart-card--zoomed');
+    _chartZoomState = { card, restore };
+  } catch (_e) {
+    /* sem medida: fica sem zoom */
+  }
+}
+
+function _closeChartZoom() {
+  const s = _chartZoomState;
+  if (!s) return;
+  _chartZoomState = null;
+  s.card.classList.remove('chart-card--zoomed');
+  // Restaura os contêineres depois da animação de volta, para o card não ser cortado no caminho
+  setTimeout(() => {
+    if (_chartZoomState) return; // ampliou de novo nesse meio-tempo
+    s.restore.forEach(([el, prop, value, priority]) => {
+      if (value) el.style.setProperty(prop, value, priority);
+      else el.style.removeProperty(prop);
+    });
+  }, 200);
+}
+
+// Fim de um ciclo da barrinha: troca a visão (só quando não há preferência fixada).
+function _onChartCountdownCycle() {
+  if (_chartPref) return;
+  _chartType = _chartType === 'bar' ? 'pie' : 'bar';
+  _syncChartTypeToggle();
+  _renderDistributionChart();
+}
+
+// Reinicia a animação da barrinha do zero (ao desfazer a preferência).
+function _restartChartCountdown() {
+  const fill = $$('#chartTypeCountdown .ctt-countdown-fill')[0];
+  if (!fill) return;
+  fill.style.animation = 'none';
+  void fill.offsetWidth;
+  fill.style.animation = '';
+}
+
 // RFC-0002: STATE for water domain (5 contexts with banheiros extracted from areaComum)
 const STATE_WATER = {
   domain: 'water',
@@ -1442,7 +1646,8 @@ function renderPieChart() {
   };
 
   // ========== CHART CONFIG ==========
-  pieChartInstance = new Chart(ctx, {
+  _syncChartTypeToggle();
+  pieChartInstance = new Chart(ctx, _applyChartType({
     type: 'pie',
     data: data,
     options: {
@@ -1463,7 +1668,7 @@ function renderPieChart() {
           callbacks: {
             label: function (context) {
               const label = context.label || '';
-              const value = context.parsed || 0;
+              const value = _parsedValue(context);
               const total = context.dataset.data.reduce((a, b) => a + b, 0);
               const perc = total > 0 ? ((value / total) * 100).toFixed(2).replace('.', ',') : 0;
               // ED-1389: modo R$ → R$/"-" (o % segue a participação física)
@@ -1479,7 +1684,7 @@ function renderPieChart() {
         easing: 'easeOutQuart',
       },
     },
-  });
+  }));
 
   // Render custom legend
   renderChartLegend();
@@ -1498,12 +1703,15 @@ function renderChartLegend() {
   // ED-1388: itens filtrados pela taxonomia. Esta legenda não mostra "Outros" (como antes).
   const items = _energyChartSlices({ includeOutros: false, includeAreaComum: !hideAreaComum });
 
+  // Legenda em 2 colunas: só nome + percentual; o consumo aparece no hover (title).
   items.forEach((item) => {
+    const consumo = _sliceDisplay(item.key, item.value, formatEnergy).compact;
+    const perc = `${item.perc.toFixed(2).replace('.', ',')}%`;
     const html = `
-      <div class="legend-item">
+      <div class="legend-item" title="${item.label}: ${consumo} (${perc})">
         <div class="legend-color" style="background: ${item.color};"></div>
-        <span class="legend-label">${item.label}:</span>
-        <span class="legend-value">${_sliceDisplay(item.key, item.value, formatEnergy).compact} (${item.perc.toFixed(2).replace('.', ',')}%)</span>
+        <span class="legend-label">${item.label}</span>
+        <span class="legend-value">${perc}</span>
       </div>
     `;
     $legend.append(html);
@@ -1694,7 +1902,7 @@ function renderModalChart() {
           callbacks: {
             label: function (context) {
               const label = context.label || '';
-              const value = context.parsed || 0;
+              const value = _parsedValue(context);
               const total = context.dataset.data.reduce((a, b) => a + b, 0);
               const perc = total > 0 ? ((value / total) * 100).toFixed(2).replace('.', ',') : 0;
               // ED-1389: modo R$ → R$/"-" (o % segue a participação física)
@@ -2764,7 +2972,8 @@ function renderWaterPieChart() {
       }
     }
 
-    pieChartInstance = new Chart(chartCanvas.getContext('2d'), {
+    _syncChartTypeToggle();
+    pieChartInstance = new Chart(chartCanvas.getContext('2d'), _applyChartType({
       type: 'pie',
       data: {
         labels: validData.map((item) => item.label),
@@ -2787,7 +2996,7 @@ function renderWaterPieChart() {
               label: function (context) {
                 const label = context.label || '';
                 // ED-1389: modo R$ → R$/"-" (o % segue a participação física)
-                const value = _sliceDisplay(validData[context.dataIndex].key, context.parsed, (v) =>
+                const value = _sliceDisplay(validData[context.dataIndex].key, _parsedValue(context), (v) =>
                   formatValue(v, 'water')
                 ).text;
                 const perc = validData[context.dataIndex].perc.toFixed(2).replace('.', ',');
@@ -2797,21 +3006,22 @@ function renderWaterPieChart() {
           },
         },
       },
-    });
+    }));
   }
 
   // Render legend
   const $legend = $$('#chartLegend');
   if ($legend.length > 0) {
     $legend.empty();
+    // Legenda em 2 colunas: só nome + percentual; o consumo aparece no hover (title).
     validData.forEach((item) => {
+      const consumo = _sliceDisplay(item.key, item.value, (v) => formatValue(v, 'water')).compact;
+      const perc = `${item.perc.toFixed(2).replace('.', ',')}%`;
       $legend.append(`
-        <div class="legend-item">
+        <div class="legend-item" title="${item.label}: ${consumo} (${perc})">
           <span class="legend-color" style="background-color: ${item.color};"></span>
           <span class="legend-label">${item.label}</span>
-          <span class="legend-value">${
-            _sliceDisplay(item.key, item.value, (v) => formatValue(v, 'water')).compact
-          } (${item.perc.toFixed(2).replace('.', ',')}%)</span>
+          <span class="legend-value">${perc}</span>
         </div>
       `);
     });
@@ -2920,6 +3130,71 @@ function hideValidationWarning() {
 }
 
 // ===================== INFO TOOLTIP (RFC-0105: Using Library Component) =====================
+
+// ===== Ícones (i): abrem só no CLIQUE (não mais no hover) =====
+// Clique abre; clique de novo no mesmo ícone fecha; clique fora do ícone e do tooltip fecha.
+const CLICK_TOOLTIP_ROOTS =
+  '.myio-info-tooltip, .energy-summary-tooltip, .water-summary-tooltip, .myio-temp-sensor-tooltip';
+let _clickTooltipState = null; // { el, close, onDoc }
+
+function _isClickTooltipVisible() {
+  try {
+    return Array.from(document.querySelectorAll(CLICK_TOOLTIP_ROOTS)).some((n) => {
+      if (/pinned/i.test(n.className || '')) return false; // cópia fixada pelo usuário não conta
+      const r = n.getBoundingClientRect();
+      const cs = window.getComputedStyle(n);
+      return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
+    });
+  } catch (_e) {
+    return false;
+  }
+}
+
+function _closeClickTooltip() {
+  const s = _clickTooltipState;
+  if (!s) return;
+  _clickTooltipState = null;
+  document.removeEventListener('mousedown', s.onDoc, true);
+  try {
+    s.close();
+  } catch (_e) {
+    /* tooltip já fechado */
+  }
+}
+
+function _toggleClickTooltip(el, open, close) {
+  // Mesmo ícone e o tooltip ainda na tela → fecha. (Se o tooltip já se fechou sozinho, reabre.)
+  if (_clickTooltipState && _clickTooltipState.el === el && _isClickTooltipVisible()) {
+    _closeClickTooltip();
+    return;
+  }
+  _closeClickTooltip();
+  open();
+  const onDoc = (e) => {
+    const t = e.target;
+    if (el.contains(t)) return;
+    if (t && t.closest && t.closest(CLICK_TOOLTIP_ROOTS)) return;
+    _closeClickTooltip();
+  };
+  _clickTooltipState = { el, close, onDoc };
+  document.addEventListener('mousedown', onDoc, true);
+}
+
+// Liga um ícone (i) ao clique. Devolve a função de limpeza.
+function _attachClickTooltip(el, open, close) {
+  if (!el) return () => {};
+  el.style.cursor = 'pointer';
+  const onClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    _toggleClickTooltip(el, () => open(e), close);
+  };
+  el.addEventListener('click', onClick);
+  return () => {
+    el.removeEventListener('click', onClick);
+    if (_clickTooltipState && _clickTooltipState.el === el) _closeClickTooltip();
+  };
+}
 
 /**
  * Get InfoTooltip from library
@@ -4576,12 +4851,18 @@ function setupInfoTooltips() {
     $areaComumTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showAreaComumTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showAreaComumTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Área Comum trigger bound');
   }
@@ -4592,12 +4873,18 @@ function setupInfoTooltips() {
     $climatizacaoTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showClimatizacaoTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showClimatizacaoTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Climatização trigger bound');
   }
@@ -4608,12 +4895,18 @@ function setupInfoTooltips() {
     $outrosTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showOutrosTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showOutrosTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Outros Equipamentos trigger bound');
   }
@@ -4624,12 +4917,18 @@ function setupInfoTooltips() {
     $banheirosTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        showBanheirosTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            showBanheirosTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] Banheiros trigger bound');
   }
@@ -4642,13 +4941,19 @@ function setupInfoTooltips() {
     $totalCardTrigger
       .addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () {
-        if (getWidgetDomain() === 'water') showPontosNaoMapeadosTooltip(this);
-        else showTotalConsumidoresTooltip(this);
-      })
-      .on('mouseleave.infoTooltip', function () {
-        InfoTooltip.startDelayedHide();
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => {
+            if (getWidgetDomain() === 'water') showPontosNaoMapeadosTooltip(this);
+            else showTotalConsumidoresTooltip(this);
+          },
+          () => InfoTooltip.hide()
+        );
       });
     LogHelper.log('[Tooltip] total-card trigger bound (routed by domain)');
   }
@@ -4659,9 +4964,17 @@ function setupInfoTooltips() {
     if (!$t.length) return;
     $t.addClass('info-tooltip-trigger')
       .removeAttr('title')
-      .off('mouseenter.infoTooltip mouseleave.infoTooltip')
-      .on('mouseenter.infoTooltip', function () { showFn(this); })
-      .on('mouseleave.infoTooltip', function () { InfoTooltip.startDelayedHide(); });
+      .off('mouseenter.infoTooltip mouseleave.infoTooltip click.infoTooltip')
+      .css('cursor', 'pointer')
+      .on('click.infoTooltip', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        _toggleClickTooltip(
+          this,
+          () => showFn(this),
+          () => InfoTooltip.hide()
+        );
+      });
     LogHelper.log('[Tooltip] ' + name + ' trigger bound');
   };
   _bindTrigger('.entrada-card .info-tooltip',    showEntradaTooltip,         'Entrada');
@@ -4925,8 +5238,15 @@ function setupSummaryTooltip() {
   // ED-1389: modo R$ → valores do resumo em R$/"-" (lido a cada abertura do tooltip)
   const getSummaryData = () => _applyMoneyToSummary(buildSummaryData(), domain);
 
-  // Attach tooltip
-  summaryTooltipCleanup = SummaryTooltip.attach($trigger[0], getSummaryData);
+  // (i) do título: abre só no clique (antes: SummaryTooltip.attach, no hover)
+  summaryTooltipCleanup = _attachClickTooltip(
+    $trigger[0],
+    (e) => {
+      const summary = getSummaryData();
+      if (summary && summary.totalDevices > 0) SummaryTooltip.show($trigger[0], summary, e);
+    },
+    () => SummaryTooltip.hide()
+  );
 
   LogHelper.log(`[RFC-0105] ${tooltipType} Summary Tooltip attached successfully`);
 }
@@ -5414,6 +5734,52 @@ self.onInit = async function () {
     setTimeout(bindExpandButton, 500);
     setTimeout(bindExpandButton, 1000);
   }
+
+  // Seletor pizza / barras no cabeçalho do card do gráfico
+  $container.on('click', '#chartTypeToggle [data-chart-type]', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    _onChartTypeClick(this.getAttribute('data-chart-type'));
+  });
+  // A própria animação CSS da barrinha marca o tempo: cada volta dispara a troca de visão.
+  // (pausa junto com a animação: mouse sobre o card do gráfico ou aba em segundo plano)
+  const containerEl = $container[0];
+  if (containerEl && !containerEl.__myioChartCountdownBound) {
+    containerEl.__myioChartCountdownBound = true;
+    containerEl.addEventListener('animationiteration', function (e) {
+      if (e.target?.classList?.contains('ctt-countdown-fill')) _onChartCountdownCycle();
+    });
+  }
+  _syncChartTypeToggle();
+
+  // Zoom no hover dos cards: a origem do zoom segue a posição do card para não sair do widget
+  $container.on('mouseenter', '.info-card:not(.chart-card)', function () {
+    try {
+      const grid = this.parentElement.getBoundingClientRect();
+      const r = this.getBoundingClientRect();
+      const full = r.width > grid.width * 0.75;
+      const ox = full ? 'center' : r.left + r.width / 2 < grid.left + grid.width / 2 ? 'left' : 'right';
+      const oy = r.top - grid.top < 8 ? 'top' : 'center';
+      this.style.transformOrigin = `${ox} ${oy}`;
+    } catch (_e) {
+      /* sem medida: usa a origem padrão do CSS */
+    }
+  });
+
+  // Zoom do card do gráfico (pizza ou barras): só dispara com o mouse parado sobre a área do
+  // gráfico — não sobre o título/seletor, para o seletor não "fugir" do cursor.
+  $container.on('mouseenter', '.chart-card .chart-container', function () {
+    const card = this.closest('.chart-card');
+    clearTimeout(_chartZoomTimer);
+    _chartZoomTimer = setTimeout(() => _openChartZoom(card), CHART_ZOOM_DELAY_MS);
+  });
+  $container.on('mouseleave', '.chart-card .chart-container', function () {
+    clearTimeout(_chartZoomTimer);
+  });
+  $container.on('mouseleave', '.chart-card', function () {
+    clearTimeout(_chartZoomTimer);
+    _closeChartZoom();
+  });
 
   // Expand button - use delegation on container (PRIMARY)
   $container.on('click', '#btnExpandModal, .btn-expand', function (e) {

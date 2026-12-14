@@ -1,0 +1,48 @@
+{
+  "_comment": "Settings do widget usadas pela showcase 100% mock. Espelha o settingsSchema.json do v-5.4.0 e SOBRESCREVE todo default com valor fictício: hosts `*.mock.invalid` (nunca resolvem — e o mock-server.js responde antes de sair qualquer requisição), ids inventados e chaves `mock-…`. Nenhum valor real entra aqui.",
+  "general-settings": {
+    "_comment": "Opções globais da showcase (não são settings do widget).",
+    "bootCountdownSeconds": 3
+  },
+  "settings": {
+    "customerTB_ID": "c0000000-0000-4000-8000-000000000001",
+    "dataApiHost": "https://data.mock.invalid/api/v1",
+    "chartsBaseUrl": "https://charts.mock.invalid",
+    "thingsboardUrl": "https://tb.mock.invalid",
+    "defaultThemeMode": "light",
+    "darkMode": {
+      "backgroundType": "gradient",
+      "backgroundUrl": "",
+      "backgroundColor": "#0f172a",
+      "backgroundGradient": "linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%)",
+      "panelColor": "#1e293b",
+      "borderColor": "#334155",
+      "textColor": "#f1f5f9"
+    },
+    "lightMode": {
+      "backgroundType": "gradient",
+      "backgroundUrl": "",
+      "backgroundColor": "#f8fafc",
+      "backgroundGradient": "linear-gradient(135deg, #ede9fe 0%, #ddd6fe 50%, #c4b5fd 100%)",
+      "panelColor": "#ffffff",
+      "borderColor": "#e2e8f0",
+      "textColor": "#1e293b"
+    },
+    "enableCache": true,
+    "cacheTtlMinutes": 30,
+    "enableStaleWhileRevalidate": true,
+    "maxCacheSize": 50,
+    "debugMode": true,
+    "domainsEnabled": { "energy": true, "water": true, "temperature": true },
+    "excludeDevicesAtCountSubtotalCAG": [],
+    "enableAnnotationsOnboarding": false,
+    "enableReportButton": true,
+    "enabledReportItems": "",
+    "reportItemsDefault": true,
+    "alarmsApiBaseUrl": "https://alarms.mock.invalid/api/v1",
+    "alarmsApiKey": "mock-alarms-api-key",
+    "freshdeskDomain": "freshdesk.mock.invalid",
+    "freshdeskApiKey": "mock-freshdesk-api-key",
+    "gcdrApiBaseUrl": "https://gcdr.mock.invalid/api/v1"
+  }
+}

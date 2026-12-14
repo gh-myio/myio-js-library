@@ -299,7 +299,7 @@ function resolveTopDocument(): Document {
 }
 
 // Paleta efetiva: option explícita OU o global do dashboard (MyIOUtils.theme).
-function resolveHubThemeVars(explicit?: SettingsHubThemeSource): Record<string, string> | null {
+export function resolveHubThemeVars(explicit?: SettingsHubThemeSource): Record<string, string> | null {
   const theme =
     explicit ||
     (typeof window !== 'undefined'

@@ -3,7 +3,58 @@
  * Types for the Shopping Dashboard header toolbar component
  */
 
-export type DomainType = 'energy' | 'water' | 'temperature' | null;
+// The three literals are the legacy callers' codes; tree-driven dashboards pass any domain code.
+// eslint-disable-next-line @typescript-eslint/ban-types
+export type DomainType = 'energy' | 'water' | 'temperature' | (string & {}) | null;
+
+/** Domain codes "Carregar" works for when the caller passes no `loadableDomains`. */
+export const DEFAULT_HEADER_LOADABLE_DOMAINS: string[] = ['energy', 'water'];
+
+export type HeaderNotifButtonKind = 'alarm' | 'ticket' | 'annotation';
+
+/** `myio:device-status-filter` values (v-5.2.0 contract). */
+export type HeaderDeviceStatusValue = 'all' | 'ACTIVE' | 'INACTIVE' | 'UNKNOWN';
+
+/** `myio:device-status-options` payload (v-5.2.0 contract; `domainLabel` is additive). */
+export interface HeaderDeviceStatusOptions {
+  available?: boolean;
+  value?: HeaderDeviceStatusValue;
+  counts?: Partial<Record<HeaderDeviceStatusValue, number>>;
+  hasUnknown?: boolean;
+  domain?: string | null;
+  /** Label of the domain the counts are scoped to (shown in the option tooltips). */
+  domainLabel?: string;
+}
+
+/** A device whose `deviceProfile` is not in the classification taxonomy. */
+export interface HeaderTaxonomyDevice {
+  name?: string;
+  label?: string;
+  identifier?: string;
+  deviceProfile?: string;
+  [key: string]: unknown;
+}
+
+/** Data of the taxonomy indicator (chip + list). */
+export interface HeaderTaxonomyIssues {
+  /** Number of devices outside the taxonomy. 0 hides the chip. */
+  total: number;
+  /** deviceProfile → number of devices. */
+  unknownProfiles?: Record<string, number>;
+  devices?: HeaderTaxonomyDevice[];
+  /** Whether the current user may see the indicator. Default false. */
+  visible?: boolean;
+}
+
+/** Opt-in: the header owns the 🔔 / ✏️ global filter toggles (v-5.2.0 HEADER behaviour). */
+export interface HeaderGlobalFiltersConfig {
+  /** Alarms API configured for this customer. The bell filter never turns on when false. */
+  isAlarmsConfigured?: () => boolean;
+  /** Alarms that count under the offline rule. The bell filter only turns on when > 0. */
+  getVisibleAlarmCount?: () => number;
+  /** Annotations in scope. The ✏️ filter only turns on when > 0. */
+  getAnnotationCount?: () => number;
+}
 export type ThemeMode = 'light' | 'dark';
 
 export interface HeaderShoppingPeriod {
@@ -40,6 +91,8 @@ export interface HeaderShoppingConfigTemplate {
   showTicketButton?: boolean;
   /** RFC-0214: Enable the ✏️ Anotações button (default false) */
   showAnnotationButton?: boolean;
+  /** "Status Disp." slider (default false). Stays hidden until options with `available` arrive. */
+  showDeviceStatusFilter?: boolean;
 }
 
 /** RFC-0214: badge update payloads pushed by the controller as orchestrators update. */
@@ -95,6 +148,32 @@ export interface HeaderShoppingParams {
   onTicketClick?: () => void;
   /** RFC-0214: Callback when the ✏️ Anotações button is clicked */
   onAnnotationClick?: () => void;
+  /**
+   * Domain codes "Carregar" / the date picker work for (e.g. the classification tree's domains).
+   * Default: `DEFAULT_HEADER_LOADABLE_DOMAINS`. The first one is auto-selected when none is active.
+   */
+  loadableDomains?: string[];
+  /**
+   * Re-emit `myio:update-date` (current range) when the tab changes to a loadable domain.
+   * Default true (v-5.2.0: each domain is loaded on its own). A dashboard that loads every
+   * domain at once passes false, so a tab change does not reload anything.
+   */
+  emitPeriodOnDomainChange?: boolean;
+  /**
+   * Code of the alarm tab. When it is the active tab, "Carregar" emits
+   * `myio:alarm-filter-change { from, to }` (v-5.2.0 contract) instead of loading a period.
+   * Default: none (existing callers keep the "domain not supported" notice).
+   */
+  alarmTab?: string;
+  /**
+   * restrict_view resolver (RFC-0233). Paths: `['header','alarms'|'tickets'|'annotations']`.
+   * A restricted button is hidden; re-applied on `myio:feature-visibility-ready`. Default: none.
+   */
+  isFeatureVisible?: (path: string[]) => boolean;
+  /** Let the header own the 🔔 / ✏️ global filter toggles and their events. Default: off. */
+  globalFilters?: HeaderGlobalFiltersConfig;
+  /** Called after the user picks a "Status Disp." option (the window event is also dispatched). */
+  onDeviceStatusFilterChange?: (value: HeaderDeviceStatusValue) => void;
 }
 
 export interface HeaderShoppingInstance {
@@ -128,6 +207,18 @@ export interface HeaderShoppingInstance {
   setAnnotationBadge(total: number, state?: AnnotationBadgeState): void;
   /** RFC-0214: Toggle the alarm-filter-active highlight on the bell. */
   setAlarmFilterActive(active: boolean): void;
+  /** Toggle the annotation-filter-active highlight on the ✏️ button. */
+  setAnnotationFilterActive(active: boolean): void;
+  /** Replace the loadable domain codes (see `HeaderShoppingParams.loadableDomains`). */
+  setLoadableDomains(codes: string[]): void;
+  /** Show / hide a notification button for a gate (e.g. tickets disabled for this user). */
+  setNotifButtonVisible(kind: HeaderNotifButtonKind, visible: boolean): void;
+  /** Re-read `isFeatureVisible` and hide the restricted buttons. */
+  applyFeatureVisibility(): void;
+  /** Render the "Status Disp." slider from a `myio:device-status-options` payload. */
+  setDeviceStatusOptions(options: HeaderDeviceStatusOptions | null | undefined): void;
+  /** Update the taxonomy indicator (devices whose deviceProfile is outside the taxonomy). */
+  setTaxonomyIssues(issues: HeaderTaxonomyIssues | null | undefined): void;
   /** Destroy the component */
   destroy(): void;
   /** Root element */
@@ -145,7 +236,9 @@ export type HeaderShoppingEventType =
   | 'domain-change'
   | 'alarm-click'
   | 'ticket-click'
-  | 'annotation-click';
+  | 'annotation-click'
+  | 'alarm-filter-change'
+  | 'device-status-filter';
 
 export type HeaderShoppingEventHandler = (...args: unknown[]) => void;
 
@@ -163,4 +256,5 @@ export const DEFAULT_HEADER_SHOPPING_CONFIG: Required<HeaderShoppingConfigTempla
   showAlarmButton: false,
   showTicketButton: false,
   showAnnotationButton: false,
+  showDeviceStatusFilter: false,
 };

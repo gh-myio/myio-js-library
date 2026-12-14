@@ -15,7 +15,11 @@ export const GROUP_LABELS: Readonly<Record<string, string>> = {
   nao_climatizavel: 'Não Climatizável',
 };
 
-function toItem(d: ReportsHubDevice, domain: GroupReportDomain, groupLabel: string | null): StoreItem {
+export function toReportStoreItem(
+  d: ReportsHubDevice,
+  domain: GroupReportDomain,
+  groupLabel: string | null,
+): StoreItem {
   return {
     id: d.ingestionId || d.id || '',
     identifier: d.identifier || d.label || d.name || '',
@@ -41,8 +45,8 @@ export function buildReportItemsList(
   if (group === 'todos') {
     return Object.entries(g)
       .filter(([key]) => key !== 'ocultos')
-      .flatMap(([key, items]) => (items || []).map((d) => toItem(d, domain, GROUP_LABELS[key] || key)));
+      .flatMap(([key, items]) => (items || []).map((d) => toReportStoreItem(d, domain, GROUP_LABELS[key] || key)));
   }
   const groupKey = group === 'area_comum' ? 'areacomum' : group;
-  return (g[groupKey] || []).map((d) => toItem(d, domain, null));
+  return (g[groupKey] || []).map((d) => toReportStoreItem(d, domain, null));
 }

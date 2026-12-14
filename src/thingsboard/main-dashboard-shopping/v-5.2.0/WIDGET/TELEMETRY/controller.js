@@ -44,6 +44,71 @@ async function getTbToken() {
 }
 
 // ===== INFOTOOLTIP FROM LIBRARY (RFC-0105) =====
+// ===== Ícones (i): abrem só no CLIQUE (não mais no hover) =====
+// Clique abre; clique de novo no mesmo ícone fecha; clique fora do ícone e do tooltip fecha.
+const CLICK_TOOLTIP_ROOTS =
+  '.myio-info-tooltip, .energy-summary-tooltip, .water-summary-tooltip, .myio-temp-sensor-tooltip';
+let _clickTooltipState = null; // { el, close, onDoc }
+
+function _isClickTooltipVisible() {
+  try {
+    return Array.from(document.querySelectorAll(CLICK_TOOLTIP_ROOTS)).some((n) => {
+      if (/pinned/i.test(n.className || '')) return false; // cópia fixada pelo usuário não conta
+      const r = n.getBoundingClientRect();
+      const cs = window.getComputedStyle(n);
+      return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
+    });
+  } catch (_e) {
+    return false;
+  }
+}
+
+function _closeClickTooltip() {
+  const s = _clickTooltipState;
+  if (!s) return;
+  _clickTooltipState = null;
+  document.removeEventListener('mousedown', s.onDoc, true);
+  try {
+    s.close();
+  } catch (_e) {
+    /* tooltip já fechado */
+  }
+}
+
+function _toggleClickTooltip(el, open, close) {
+  // Mesmo ícone e o tooltip ainda na tela → fecha. (Se o tooltip já se fechou sozinho, reabre.)
+  if (_clickTooltipState && _clickTooltipState.el === el && _isClickTooltipVisible()) {
+    _closeClickTooltip();
+    return;
+  }
+  _closeClickTooltip();
+  open();
+  const onDoc = (e) => {
+    const t = e.target;
+    if (el.contains(t)) return;
+    if (t && t.closest && t.closest(CLICK_TOOLTIP_ROOTS)) return;
+    _closeClickTooltip();
+  };
+  _clickTooltipState = { el, close, onDoc };
+  document.addEventListener('mousedown', onDoc, true);
+}
+
+// Liga um ícone (i) ao clique. Devolve a função de limpeza.
+function _attachClickTooltip(el, open, close) {
+  if (!el) return () => {};
+  el.style.cursor = 'pointer';
+  const onClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    _toggleClickTooltip(el, () => open(e), close);
+  };
+  el.addEventListener('click', onClick);
+  return () => {
+    el.removeEventListener('click', onClick);
+    if (_clickTooltipState && _clickTooltipState.el === el) _closeClickTooltip();
+  };
+}
+
 /**
  * Get InfoTooltip from the library
  * @returns {object|null} InfoTooltip component or null if not available
@@ -4420,7 +4485,7 @@ function _defaultStandardProfile() {
  * - widget normal (kind 'standard'): + select de Tipo; asset DevicesSemAsset<Customer>
  * Com mais de uma central no customer, o modal pede a central.
  */
-function _openManualDeviceModal(kind = 'manual') {
+function _openManualDeviceModal(kind = 'manual', opts = {}) {
   const open = window.MyIOUtils?.openManualDeviceModal || window.MyIOLibrary?.openManualDeviceModal;
   if (typeof open !== 'function') {
     console.error('[TELEMETRY] openManualDeviceModal unavailable — update the MyIO library bundle');
@@ -4437,6 +4502,8 @@ function _openManualDeviceModal(kind = 'manual') {
     domain: WIDGET_DOMAIN === 'water' ? 'water' : 'energy',
     kind,
     ...(kind === 'standard' ? { defaultDeviceProfile: _defaultStandardProfile() } : {}),
+    // RFC-0244: o fluxo anterior aceita central offline — o formulário avisa
+    ...(kind === 'standard' && opts.legacyNotice ? { legacyNotice: true } : {}),
     customerId,
     token: () => getTbToken(),
     provisioner,
@@ -4486,14 +4553,76 @@ function _openTelemetryImportModal() {
   });
 }
 
+// ── RFC-0244: roteamento do "+" (matriz de rollout) ──────────────────────────
+// aviso do fluxo anterior (o cadastro simples ACEITA central offline)
+const ADD_DEVICE_LEGACY_NOTICE =
+  'Cadastro simples (fluxo anterior): se a central estiver inacessível, o dispositivo é criado no GCDR, Ingestion e ThingsBoard e a central fica pendente.';
+const ADD_DEVICE_UPDATE_TOAST = 'Atualize o MAIN_VIEW/biblioteca para o novo cadastro';
+
+/**
+ * RFC-0244 — matriz de rollout do "+" (função pura):
+ *   widget "…MANUAL"                         → 'manual'   (kind 'manual', inalterado)
+ *   widget normal + Shift                    → 'gateway'  (Pre-Setup do gateway, inalterado)
+ *   energia / Lojas, clique simples (piloto) → 'wizard'
+ *   demais colunas normais e água            → 'legacy'   (modal standard RFC-0240 + aviso)
+ */
+function _addDeviceRoute({ isManualWidget, shiftKey, domain, group }) {
+  if (isManualWidget) return 'manual';
+  if (shiftKey) return 'gateway';
+  if (domain === 'energy' && group === 'lojas') return 'wizard';
+  return 'legacy';
+}
+
+/**
+ * RFC-0244 — wizard do "+" da coluna Lojas (energia). Só usuários MYIO.
+ * MAIN antigo (sem `addDeviceProvisioner`) ou biblioteca antiga (sem `openAddDeviceWizard`):
+ * cai no modal standard anterior, com o toast de atualização e o aviso do fluxo anterior.
+ * Devolve true quando o wizard abriu.
+ */
+function _openAddDeviceWizard() {
+  const toast = window.MyIOUtils?.MyIOToast;
+  if (window.MyIOUtils?.SuperAdmin !== true) {
+    toast?.error?.('Cadastro disponível apenas para usuários MYIO.', 5000);
+    return false;
+  }
+  const open = window.MyIOUtils?.openAddDeviceWizard || window.MyIOLibrary?.openAddDeviceWizard;
+  const provisioner = window.MyIOOrchestrator?.addDeviceProvisioner;
+  if (typeof open !== 'function' || !provisioner) {
+    toast?.info?.(ADD_DEVICE_UPDATE_TOAST, 6000);
+    // biblioteca antiga não conhece `legacyNotice`: o aviso vai por toast
+    if (typeof open !== 'function') toast?.warning?.(ADD_DEVICE_LEGACY_NOTICE, 9000);
+    _openManualDeviceModal('standard', { legacyNotice: true });
+    return false;
+  }
+  open({
+    provisioner,
+    userId: self.ctx?.currentUser?.userId || window.MyIOUtils?.currentUserEmail || 'anon',
+    userEmail: window.MyIOUtils?.currentUserEmail || '',
+    // o alias do ThingsBoard só enxerga o device novo após recarregar o dashboard
+    onReload: () => window.location.reload(),
+  });
+  return true;
+}
+// ── fim RFC-0244 ─────────────────────────────────────────────────────────────
+
 function _openPresetupModal(ev) {
-  if (_isManualWidget()) {
+  const route = _addDeviceRoute({
+    isManualWidget: _isManualWidget(),
+    shiftKey: ev?.shiftKey === true,
+    domain: WIDGET_DOMAIN,
+    group: mapLabelWidgetToStateGroup(self.ctx?.settings?.labelWidget || ''),
+  });
+  if (route === 'manual') {
     _openManualDeviceModal('manual');
     return;
   }
-  // Widget normal: mesmo fluxo simples do manual. Shift+clique mantém o Pre-Setup do gateway.
-  if (!ev?.shiftKey) {
-    _openManualDeviceModal('standard');
+  if (route === 'wizard') {
+    _openAddDeviceWizard();
+    return;
+  }
+  // Demais widgets normais: fluxo simples anterior (com o aviso). Shift+clique mantém o Pre-Setup do gateway.
+  if (route === 'legacy') {
+    _openManualDeviceModal('standard', { legacyNotice: true });
     return;
   }
   const lib = window.MyIOUtils;
@@ -5146,10 +5275,19 @@ function _attachColumnSummary($m) {
     return;
   }
   if ($headerInfo.length && !_colSummaryCleanupHeader) {
-    _colSummaryCleanupHeader = CST.attach($headerInfo[0], _buildColumnSummaryData);
+    // (i) abre só no clique (antes: CST.attach, no hover)
+    _colSummaryCleanupHeader = _attachClickTooltip(
+      $headerInfo[0],
+      () => CST.show($headerInfo[0], _buildColumnSummaryData()),
+      () => CST.hide()
+    );
   }
   if ($modalInfo && $modalInfo.length && !_colSummaryCleanupModal) {
-    _colSummaryCleanupModal = CST.attach($modalInfo[0], _buildColumnSummaryData);
+    _colSummaryCleanupModal = _attachClickTooltip(
+      $modalInfo[0],
+      () => CST.show($modalInfo[0], _buildColumnSummaryData()),
+      () => CST.hide()
+    );
   }
 }
 
@@ -5949,21 +6087,22 @@ function bindModal() {
     ev.preventDefault();
   });
 
-  // Alarm-filter info icon (i) — premium InfoTooltip on hover
-  $m.on('mouseenter', '#alarmFilterInfo', function (ev) {
+  // Alarm-filter info icon (i) — premium InfoTooltip, só no clique
+  $m.on('click', '#alarmFilterInfo', function (ev) {
+    ev.preventDefault();
     ev.stopPropagation();
     const T = getInfoTooltip();
-    if (T) {
-      T.show(this, {
-        icon: 'ℹ️',
-        title: 'Filtro de Alarmes',
-        content: _alarmFilterInfoContent(),
-      });
-    }
-  });
-  $m.on('mouseleave', '#alarmFilterInfo', function () {
-    const T = getInfoTooltip();
-    if (T) T.startDelayedHide();
+    if (!T) return;
+    _toggleClickTooltip(
+      this,
+      () =>
+        T.show(this, {
+          icon: 'ℹ️',
+          title: 'Filtro de Alarmes',
+          content: _alarmFilterInfoContent(),
+        }),
+      () => T.hide()
+    );
   });
 
   // Ordenação select — re-sorts the device checklist live
@@ -6993,20 +7132,25 @@ self.onInit = async function () {
       // Use TempSensorSummaryTooltip from myio-js-library (premium tooltip with drag, pin, maximize, close)
       if (MyIO?.TempSensorSummaryTooltip) {
         // Attach using the library component
-        _tempTooltipCleanup = MyIO.TempSensorSummaryTooltip.attach(
+        // (i) abre só no clique (antes: TempSensorSummaryTooltip.attach, no hover)
+        _tempTooltipCleanup = _attachClickTooltip(
           tempInfoTrigger[0],
-          buildTempSensorSummaryData
+          () => MyIO.TempSensorSummaryTooltip.show(tempInfoTrigger[0], buildTempSensorSummaryData()),
+          () => MyIO.TempSensorSummaryTooltip.hide()
         );
         LogHelper.log(
           '[TELEMETRY] Temperature info icon initialized with TempSensorSummaryTooltip (library)'
         );
       } else {
         // Fallback to legacy tooltip if library not available
-        tempInfoTrigger.on('mouseenter', function (e) {
-          showTempInfoTooltip(this);
-        });
-        tempInfoTrigger.on('mouseleave', function () {
-          hideTempInfoTooltip();
+        tempInfoTrigger.on('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          _toggleClickTooltip(
+            this,
+            () => showTempInfoTooltip(this),
+            () => hideTempInfoTooltip()
+          );
         });
         LogHelper.warn('[TELEMETRY] TempSensorSummaryTooltip not found in library, using legacy tooltip');
       }

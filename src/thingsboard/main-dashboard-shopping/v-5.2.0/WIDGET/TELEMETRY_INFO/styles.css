@@ -178,10 +178,11 @@
 }
 
 .stat-perc {
-  color: var(--myio-accent, #00c896);
-  font-weight: 500;
+  /* Percentual discreto, abaixo do consumo, em cor legível (não mais o verde claro) */
+  color: var(--myio-text-secondary, #666666);
+  font-weight: 600;
   font-size: 11px;
-  text-align: right;
+  text-align: left;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -239,7 +240,7 @@
 
 .chart-container {
   position: relative;
-  height: 300px;
+  height: 250px; /* era 300px: os cards ganharam a linha do percentual */
   margin-bottom: 16px;
   display: flex;
   align-items: center;
@@ -365,7 +366,7 @@
   }
 
   .chart-container {
-    height: 250px;
+    height: 200px; /* era 250px: os cards ganharam a linha do percentual */
   }
 
   .chart-legend {
@@ -851,7 +852,7 @@ body.modal-open-telemetry-info {
   ):not(.escadas-card):not(.outros-card) {
   padding: 6px 10px !important;
   min-height: auto !important;
-  max-height: 50px !important;
+  max-height: 62px !important;
   overflow: hidden !important;
   display: flex !important;
   flex-direction: column !important;
@@ -868,7 +869,7 @@ body.modal-open-telemetry-info {
 .info-card.outros-card {
   padding: 6px 10px !important;
   min-height: auto !important;
-  max-height: 50px !important;
+  max-height: 62px !important;
   overflow: hidden !important;
   flex-direction: column !important;
   justify-content: center !important;
@@ -894,19 +895,21 @@ body.modal-open-telemetry-info {
   margin: 0 !important;
   padding: 0 !important;
   flex-shrink: 0 !important;
-  height: 20px !important;
-  line-height: 20px !important;
+  height: auto !important;
+  line-height: 18px !important;
 }
 
+/* Consumo em cima, percentual logo abaixo */
 .info-card:not(.chart-card) .stat-row.main-stat {
   display: flex !important;
-  flex-direction: row !important;
-  align-items: center !important;
-  justify-content: space-between !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
-  height: 20px !important;
-  line-height: 20px !important;
+  height: auto !important;
+  line-height: 18px !important;
 }
 
 /* Hide all other elements */
@@ -953,11 +956,13 @@ body.modal-open-telemetry-info {
 .info-card:not(.chart-card) .stat-value {
   font-size: 13px !important;
   font-weight: 600 !important;
-  line-height: 20px !important;
+  line-height: 18px !important;
+  flex: 0 0 auto !important;
 }
 .info-card:not(.chart-card) .stat-perc {
   font-size: 10px !important;
-  line-height: 20px !important;
+  line-height: 12px !important;
+  margin: 0 !important;
 }
 
 /* Empty states */
@@ -972,7 +977,181 @@ body.modal-open-telemetry-info {
   font-size: 9px !important;
 }
 
-/* Chart legend - main widget */
+/* Seletor pizza / barras: discreto, à direita do título do card do gráfico */
+.chart-card .card-header {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chart-card .card-header .card-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+/* Barrinha de contagem entre o título e o seletor: some quando a visão está fixada */
+.ctt-countdown {
+  flex: 1 1 auto;
+  min-width: 16px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(62, 26, 125, 0.08);
+  overflow: hidden;
+  transition: opacity 0.25s ease;
+}
+.ctt-countdown .ctt-countdown-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(62, 26, 125, 0.15), rgba(62, 26, 125, 0.45));
+  transform-origin: left center;
+  transform: scaleX(0);
+  /* duração definida pelo controller a partir do setting do MAIN_VIEW; padrão 8 s */
+  animation: ctt-countdown-run var(--ctt-countdown-duration, 8s) linear infinite;
+}
+.ctt-countdown[data-running='false'] {
+  opacity: 0;
+}
+.ctt-countdown[data-running='false'] .ctt-countdown-fill {
+  animation: none;
+}
+/* Mouse sobre o card do gráfico: a contagem (e a troca) espera */
+.chart-card:hover .ctt-countdown .ctt-countdown-fill {
+  animation-play-state: paused;
+}
+@keyframes ctt-countdown-run {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctt-countdown {
+    display: none;
+  }
+}
+.chart-type-toggle {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(62, 26, 125, 0.06);
+  border: 1px solid rgba(62, 26, 125, 0.1);
+}
+.chart-type-toggle .ctt-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  height: calc(100% - 4px);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(62, 26, 125, 0.18);
+  transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+.chart-type-toggle[data-active='bar'] .ctt-thumb {
+  transform: translateX(100%);
+}
+.chart-type-toggle .ctt-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  color: #9a8fb3;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+.chart-type-toggle .ctt-btn:hover {
+  color: #5b3ea6;
+}
+/* Alternando sozinho: visão atual marcada de leve. Fixado pelo usuário: marcado forte. */
+.chart-type-toggle .ctt-btn.is-active {
+  color: #6f5a9c;
+}
+.chart-type-toggle[data-pinned='true'] {
+  background: rgba(62, 26, 125, 0.12);
+  border-color: rgba(62, 26, 125, 0.28);
+}
+.chart-type-toggle[data-pinned='true'] .ctt-thumb {
+  background: #3e1a7d;
+  box-shadow: 0 1px 4px rgba(62, 26, 125, 0.4);
+}
+.chart-type-toggle[data-pinned='true'] .ctt-btn.is-active {
+  color: #ffffff;
+}
+.chart-type-toggle .ctt-btn:focus-visible {
+  outline: 2px solid rgba(62, 26, 125, 0.45);
+  outline-offset: 1px;
+}
+
+/* Zoom no hover dos cards (a origem vem do JS, conforme a coluna do card) */
+.info-card:not(.chart-card) {
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+  will-change: transform;
+}
+.info-card:not(.chart-card):hover:not(.info-card--dragging),
+.info-card[data-group]:not(.chart-card):hover:not(.info-card--inactive):not(.info-card--dragging) {
+  transform: scale(1.45) !important;
+  z-index: 30;
+  box-shadow: 0 10px 28px rgba(62, 26, 125, 0.22) !important;
+}
+
+/* Zoom no hover do card do gráfico (pizza ou barras): escala e origem vêm do JS */
+.info-card.chart-card {
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+}
+.info-card.chart-card.chart-card--zoomed {
+  transform: scale(var(--chart-zoom, 1.6)) !important;
+  z-index: 40;
+  box-shadow: 0 14px 36px rgba(62, 26, 125, 0.28) !important;
+}
+
+/* Chart legend - main widget: 2 colunas, só nome + percentual (consumo no hover) */
+#chartLegend.chart-legend {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px 12px !important;
+  justify-content: stretch !important;
+  align-items: center !important;
+}
+#chartLegend .legend-item {
+  min-width: 0;
+  cursor: default;
+}
+#chartLegend .legend-color {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+#chartLegend .legend-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#chartLegend .legend-value {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
 .legend-item {
   font-size: 9px !important;
 }

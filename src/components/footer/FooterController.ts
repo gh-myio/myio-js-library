@@ -10,7 +10,11 @@ import {
   UnitType,
   DateRange,
   DEFAULT_CONFIG_TEMPLATE,
+  FooterDeviceRecord,
+  FooterGroupDropPayload,
+  FooterGroupDropResult,
 } from './types';
+import { formatDomainMeasure, resolveMeasureSetting, FooterDomainDescriptor } from './valueFormat';
 import { FooterView } from './FooterView';
 import { showMixedUnitsAlert, showLimitAlert, hideAlert, setAlertColors } from './AlertDialogs';
 import { ComparisonHandler } from './ComparisonHandler';
@@ -119,6 +123,15 @@ class InternalSelectionStore implements SelectionStore {
   }
 }
 
+/** The id-keyed global store (MyIOSelectionStore): entities are registered, ids are selected. */
+interface IdSelectionStore {
+  registerEntity: (entity: Record<string, unknown>) => void;
+  entities?: Map<string, unknown>;
+}
+
+/** Domains whose activation clears the selection when the caller does not provide its own list. */
+const DEFAULT_SELECTION_DOMAINS = ['energy', 'water', 'temperature', 'tank'];
+
 /**
  * FooterController class - handles business logic and SelectionStore integration
  */
@@ -225,8 +238,14 @@ export class FooterController {
       if (typeof dropData === 'string') {
         this.addEntityById(dropData);
       } else if (dropData && typeof dropData === 'object') {
-        const { id, entityJson } = dropData as { id: string; entityJson?: string };
-        if (id) {
+        const { id, entityJson, group } = dropData as unknown as {
+          id?: string;
+          entityJson?: string;
+          group?: FooterGroupDropPayload;
+        };
+        if (group) {
+          this.addGroup(group);
+        } else if (id) {
           this.addEntityByIdWithData(id, entityJson);
         }
       }
@@ -238,7 +257,63 @@ export class FooterController {
    */
   private bindWindowEvents(): void {
     window.addEventListener('myio:dashboard-state', this.boundHandleDashboardState as EventListener);
+    // Values follow the customer's measurement settings only when descriptors were given.
+    if (this.params.domainMap) {
+      window.addEventListener('myio:measurement-settings-updated', this.boundHandleSelectionChange);
+    }
     this.log.log('Window events bound');
+  }
+
+  // ============== Domain descriptor binding ==============
+
+  private descriptorOf(unitType: string | null | undefined): FooterDomainDescriptor | null {
+    return (unitType && this.params.domainMap?.[unitType]) || null;
+  }
+
+  /** An instant domain is averaged, never summed (built-in rule when there is no descriptor). */
+  private isAveraged(unitType: string | null): boolean {
+    const desc = this.descriptorOf(unitType);
+    return desc ? desc.measureKind === 'instant' : unitType === 'temperature';
+  }
+
+  /** Value text through the measurement settings; `undefined` = built-in number + raw unit. */
+  private formatMeasure(value: number | null | undefined, unitType: string | null | undefined): string | undefined {
+    const desc = this.descriptorOf(unitType);
+    if (!desc || !unitType) return undefined;
+    return formatDomainMeasure(value, desc, resolveMeasureSetting(this.params.getMeasurementSettings?.(), unitType));
+  }
+
+  /** Stores keyed by id (MyIOSelectionStore) register the entity and select its id. */
+  private get idStore(): IdSelectionStore | null {
+    const s = this.store as unknown as IdSelectionStore | null;
+    return s && typeof s.registerEntity === 'function' ? s : null;
+  }
+
+  private addToStore(entity: SelectedEntity): boolean {
+    if (!this.store) return false;
+    const ids = this.idStore;
+    if (!ids) return this.store.add(entity);
+    const before = this.getSelectionCount();
+    ids.registerEntity(entity as unknown as Record<string, unknown>);
+    (this.store.add as unknown as (id: string) => void)(entity.id);
+    return this.getSelectionCount() > before;
+  }
+
+  /** Dashboard device → dock entity (unit and unit type from its domain descriptor). */
+  private entityFromDevice(id: string, device: FooterDeviceRecord): SelectedEntity {
+    const domain = String(device.domain || '');
+    const desc = this.descriptorOf(domain);
+    const unit = desc?.unit || this.detectUnitFromEntity(device);
+    const value = Number(device.value);
+    return {
+      id: String(device.id || device.entityId || id),
+      name: String(device.labelOrName || device.label || device.name || 'Device'),
+      lastValue: Number.isFinite(value) ? value : 0,
+      unit,
+      icon: (domain && desc ? domain : this.detectIconFromUnit(unit)) as UnitType,
+      customerName: '',
+      ingestionId: String(device.ingestionId || device.id || id),
+    };
   }
 
   /**
@@ -247,7 +322,8 @@ export class FooterController {
   private handleDashboardState(e: CustomEvent): void {
     const domain = e.detail?.domain || e.detail?.tab;
 
-    if (domain && ['energy', 'water', 'temperature', 'tank'].includes(domain)) {
+    const clearOn = this.params.selectionDomains ?? DEFAULT_SELECTION_DOMAINS;
+    if (domain && clearOn.includes(domain)) {
       const count = this.getSelectionCount();
       if (count > 0) {
         this.log.log(`Clearing ${count} selections due to domain change to: ${domain}`);
@@ -292,9 +368,15 @@ export class FooterController {
     // Calculate totals
     const { totalValue, displayValue } = this.calculateTotals(entities, detectedType);
 
-    // Update view
-    this.view.renderDock(entities);
-    this.view.updateTotals(count, displayValue, detectedType);
+    // Update view (values through the domain descriptor + measurement settings when available)
+    const totalText = count > 0 ? this.formatMeasure(displayValue, detectedType) : undefined;
+    this.view.renderDock(entities, (e) => this.formatMeasure(e.lastValue, e.icon));
+    this.view.updateTotals(
+      count,
+      displayValue,
+      detectedType,
+      totalText === undefined ? null : { text: totalText, average: this.isAveraged(detectedType) }
+    );
     this.view.setCompareEnabled(count >= 2);
     this.view.setClearEnabled(count > 0);
 
@@ -360,9 +442,9 @@ export class FooterController {
       }
     });
 
-    // For temperature, show average
+    // For temperature (any instant domain, by descriptor), show average
     let displayValue = totalValue;
-    if (unitType === 'temperature' && validCount > 0) {
+    if (this.isAveraged(unitType) && validCount > 0) {
       displayValue = totalValue / validCount;
     }
 
@@ -372,14 +454,70 @@ export class FooterController {
   // ============== Public Methods ==============
 
   /**
-   * Add an entity to the selection by ID
-   * Note: This requires entity data to be available via drag-drop dataTransfer
-   * For now, it's a placeholder that logs a warning
+   * Add an entity to the selection by ID alone (bare-id drop): the id must already be
+   * registered in an id-keyed store (the device cards register themselves) or be found
+   * through `params.resolveDevice`.
    */
   addEntityById(entityId: string): boolean {
-    this.log.warn('addEntityById not fully implemented - use addEntity with full entity data', entityId);
-    // TODO: Implement entity lookup from orchestrator or params.entityResolver
+    const id = String(entityId || '');
+    if (!this.store || !id) return false;
+    const ids = this.idStore;
+    if (ids?.entities?.has?.(id)) {
+      const before = this.getSelectionCount();
+      (this.store.add as unknown as (x: string) => void)(id);
+      return this.getSelectionCount() > before;
+    }
+    const device = this.params.resolveDevice?.(id);
+    if (device) return this.addToStore(this.entityFromDevice(id, device));
+    this.log.warn('addEntityById: unknown device (not in the store, resolveDevice found nothing)', id);
     return false;
+  }
+
+  /**
+   * Group drop (an info-panel category card): adds every device of the group, stopping at the
+   * selection limit (one alert). A group of another unit type than the current selection is
+   * refused with the mixed-units alert — the selection is kept.
+   */
+  addGroup(payload: FooterGroupDropPayload): FooterGroupDropResult {
+    const deviceIds = Array.isArray(payload?.deviceIds) ? payload.deviceIds.filter(Boolean).map(String) : [];
+    const result: FooterGroupDropResult = { requested: deviceIds.length, added: 0, limitReached: false, mixed: false };
+    if (!this.store || !deviceIds.length) return result;
+
+    // Unit type of the group: what the store holds for its devices, else the payload's domain.
+    const known = deviceIds
+      .map((id) => (this.idStore?.entities?.get(id) as { icon?: string } | undefined)?.icon)
+      .find(Boolean);
+    const incoming = known || payload.domain || null;
+    const current = this.getSelectionCount() > 0 ? this.currentUnitType : null;
+    if (current && incoming && incoming !== current) {
+      result.mixed = true;
+      this.params.onMixedTypes?.([current, incoming]);
+      showMixedUnitsAlert();
+      return result;
+    }
+
+    const onLimit = () => {
+      result.limitReached = true;
+    };
+    this.store.on('selection:limit-reached', onLimit);
+    try {
+      for (const id of deviceIds) {
+        if (result.limitReached) break;
+        if (this.addEntityById(id)) result.added++;
+      }
+    } finally {
+      this.store?.off('selection:limit-reached', onLimit);
+    }
+    this.log.log(
+      `Group drop '${payload.group}': requested ${result.requested}, added ${result.added}` +
+        (result.limitReached ? ' (limit reached)' : '')
+    );
+    return result;
+  }
+
+  /** Re-renders chips and totals with the current settings. */
+  refresh(): void {
+    this.handleSelectionChange();
   }
 
   /**
@@ -413,7 +551,9 @@ export class FooterController {
           };
 
           this.log.log('Adding entity from drop data:', entity.id, entity.name);
-          return this.store.add(entity);
+          // An id-keyed store already knows a card's entity: select it as it was registered.
+          if (this.idStore?.entities?.has?.(entity.id)) return this.addEntityById(entity.id);
+          return this.addToStore(entity);
         }
       } catch (parseError) {
         this.log.warn('Failed to parse dropped entity JSON:', parseError);
@@ -461,7 +601,7 @@ export class FooterController {
       return false;
     }
 
-    return this.store.add(entity);
+    return this.addToStore(entity);
   }
 
   /**
@@ -614,6 +754,7 @@ export class FooterController {
 
     // Remove window listeners
     window.removeEventListener('myio:dashboard-state', this.boundHandleDashboardState as EventListener);
+    window.removeEventListener('myio:measurement-settings-updated', this.boundHandleSelectionChange);
 
     // Hide any alerts
     hideAlert();

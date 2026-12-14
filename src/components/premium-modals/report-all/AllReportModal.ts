@@ -98,6 +98,9 @@ const DOMAIN_CONFIG: Record<Domain, DomainConfig> = {
   },
 };
 
+/** Domains this modal can report on (the keys of DOMAIN_CONFIG). */
+export const ALL_REPORT_DOMAINS: readonly string[] = Object.keys(DOMAIN_CONFIG);
+
 interface StoreReading {
   identifier: string; // e.g., "SCMAL1230B" - unique store identifier
   name: string; // e.g., "McDonalds" - human-readable name
@@ -466,7 +469,7 @@ export class AllReportModal {
     };
 
     const badge = DOMAIN_BADGE[domain] || DOMAIN_BADGE.energy;
-    const groupTitle = GROUP_TITLES[domain]?.[group] ?? group;
+    const groupTitle = this.params.groupTitle || (GROUP_TITLES[domain]?.[group] ?? group);
     const domainPart = withIcon ? `${badge.icon} ${badge.label}` : badge.label;
     return `Relatório Geral - ${domainPart} - ${groupTitle}`;
   }
