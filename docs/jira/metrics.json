@@ -4,8 +4,8 @@
     "projectName": "Engineer Dashboard",
     "board": 166,
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-09",
-    "today": "2026-12-09",
+    "generatedAt": "2026-12-14",
+    "today": "2026-12-14",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian"
   },
   "rules": {
@@ -694,7 +694,7 @@
       "end": "2026-09-21",
       "complete": "",
       "state": "future",
-      "scope": 154,
+      "scope": 158,
       "done": 42,
       "burndown": [
         {
@@ -805,6 +805,11 @@
         {
           "date": "2026-12-09",
           "remaining": 112,
+          "ideal": 0
+        },
+        {
+          "date": "2026-12-14",
+          "remaining": 116,
           "ideal": 0
         }
       ],
@@ -3995,6 +4000,46 @@
       "type": "Tarefa",
       "priority": "Medium",
       "date": "2026-12-07"
+    },
+    {
+      "key": "ED-1098",
+      "summary": "[CENTRAL] Ativar segurança do Node-RED no novo build da central nova",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-12-10"
+    },
+    {
+      "key": "ED-1102",
+      "summary": "[CENTRAL/MESH] Desenvolver a setorização da rede mesh",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-12-10"
+    },
+    {
+      "key": "ED-1105",
+      "summary": "[CENTRAL] Master x Slave: duas centrais monitorando o rádio da outra",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-12-10"
+    },
+    {
+      "key": "ED-1130",
+      "summary": "[CENTRAL/MESH] Algoritmo de gestão da mesh para reduzir colisões / perda de pacotes",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-12-10"
+    },
+    {
+      "key": "ED-1505",
+      "summary": "Moxuara - Mahai 103ABC (L1): sensor de água HIDR. SCMOXUARA103ABCL1 configurado como presença, sem pulsos no histórico",
+      "assignee": "Rodrigo Lago",
+      "type": "Tarefa",
+      "priority": "Medium",
+      "date": "2026-12-11"
     }
   ]
 }
