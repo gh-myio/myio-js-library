@@ -45,6 +45,7 @@ import { escapeHtml } from '../../../../utils/HTMLBuilder';
 import { createGcdrAnnotationsClient } from '../../../gcdr-annotations/v1.0.0/GcdrAnnotationsClient';
 import { version as LIB_VERSION } from '../../../../index';
 import { emitDeviceSettingsChanged, resolveDashboardCustomerId } from '../deviceSettingsEvents';
+import { GENERAL_FIELD_LABELS, LIMIT_STATUSES, formatLimitsChange, type GeneralFieldKey, type LimitsMap } from '../generalFormChanges';
 
 // ============================================
 // UUID GENERATOR
@@ -1612,6 +1613,20 @@ const ANNOTATIONS_STYLES = `
 .annotation-card__change-to {
   color: #263238;
   font-weight: 700;
+}
+
+/* ED-1413 (aba Geral): one system annotation with several fields (meta.changes) */
+.annotation-card__change--list {
+  display: block;
+}
+
+.annotation-card__change-row + .annotation-card__change-row {
+  margin-top: 2px;
+}
+
+.annotation-card__change-field {
+  color: #455a64;
+  font-weight: 600;
 }
 
 .annotation-card__readonly {
@@ -6083,6 +6098,27 @@ export class AnnotationsTab {
   private renderSystemChange(annotation: Annotation): string {
     if (!isSystemAnnotation(annotation)) return '';
     const meta = annotation.meta;
+    // ED-1413 (aba Geral): one save that changed several fields → one row per field;
+    // a power-limits-only change too (its values are documents, shown as ranges)
+    const list = Array.isArray(meta?.changes)
+      ? (meta!.changes as Array<Record<string, unknown>>)
+      : meta?.field === 'instantaneousLimits'
+        ? [{ field: meta.field, from: meta.from, to: meta.to }]
+        : [];
+    if (list.length > 0) {
+      const rows = list
+        .map((c) => {
+          const field = String(c?.field ?? '');
+          const label = GENERAL_FIELD_LABELS[field as GeneralFieldKey] || field;
+          return `
+            <div class="annotation-card__change-row">
+              <span class="annotation-card__change-field">${escapeHtml(label)}:</span>
+              ${this.formatChangeRowValues(field, c?.from, c?.to)}
+            </div>`;
+        })
+        .join('');
+      return `<div class="annotation-card__change annotation-card__change--list" title="Alterações registradas pelo sistema">${rows}</div>`;
+    }
     if (!meta || (meta.from == null && meta.to == null)) return '';
     return `
       <div class="annotation-card__change" title="Alteração registrada pelo sistema">
@@ -6091,6 +6127,20 @@ export class AnnotationsTab {
         <span class="annotation-card__change-to">${this.formatMetaValue(meta.to)}</span>
       </div>
     `;
+  }
+
+  /** "de → para" of one row of `meta.changes` (power limits: the statuses that changed). */
+  private formatChangeRowValues(field: string, from: unknown, to: unknown): string {
+    const isLimits = (v: unknown) =>
+      v === null || (typeof v === 'object' && LIMIT_STATUSES.some((s) => s in (v as Record<string, unknown>)));
+    if (field === 'instantaneousLimits' && isLimits(from) && isLimits(to)) {
+      const lines = formatLimitsChange(from as LimitsMap | null, to as LimitsMap | null);
+      if (lines.length > 0) return `<span class="annotation-card__change-to">${escapeHtml(lines.join('; '))}</span>`;
+    }
+    return `
+      <span class="annotation-card__change-from">${this.formatMetaValue(from)}</span>
+      <span class="annotation-card__change-arrow" aria-hidden="true">→</span>
+      <span class="annotation-card__change-to">${this.formatMetaValue(to)}</span>`;
   }
 
   private renderCard(annotation: Annotation): string {

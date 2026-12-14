@@ -154,10 +154,11 @@ async function openGeral(
     el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  const save = async (confirmLabel = false) => {
+  // ED-1413 (aba Geral): any changed field asks for one confirmation before saving
+  const save = async (confirm = false) => {
     document.querySelector<HTMLButtonElement>('.btn-save')!.click();
     await flush();
-    if (confirmLabel) {
+    if (confirm) {
       document.querySelector<HTMLButtonElement>('.myio-dialog__btn--primary')?.click();
       await flush();
     }
@@ -201,7 +202,7 @@ describe('SettingsController — evento construído a partir das gravações (AC
     const { setField, save } = await openGeral({ deviceType: 'ELEVADOR', deviceProfile: 'ELEVADOR' });
     setField('normalLimitDownConsumption', '10');
     setField('normalLimitUpConsumption', '500');
-    await save();
+    await save(true);
 
     await vi.waitFor(() => expect(events).toHaveLength(1));
     const body = writesTo(requests, 'tb-dev-1')[0].body;
@@ -263,7 +264,8 @@ describe('SettingsController — evento construído a partir das gravações (AC
     await vi.waitFor(() => expect(events).toHaveLength(1));
 
     installTransport(); // agora os atributos passam
-    await save(); // etiqueta já está no TB (estado carregado atualizado) → só o andar
+    // etiqueta já está no TB (estado carregado atualizado) → só o andar, que ainda pede confirmação
+    await save(true);
     await vi.waitFor(() => expect(events).toHaveLength(2));
     expect(events[1].entities[0].changes.label).toBeUndefined();
     expect(events[1].entities[0].changes.attributes.floor.to).toBe('L3');
@@ -273,7 +275,7 @@ describe('SettingsController — evento construído a partir das gravações (AC
     installTransport({ twin: true, attrs: { 'tb-twin': 500 } });
     const a = await openGeral({ customerId: 'cust-1' });
     a.setField('abl', '200');
-    await a.save();
+    await a.save(true);
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-dev-1']);
     expect(events[0].entities[0].changes.attributes.abl.to).toBe('200');
@@ -283,7 +285,7 @@ describe('SettingsController — evento construído a partir das gravações (AC
     const requests = installTransport({ twin: true });
     const b = await openGeral({ customerId: 'cust-1' });
     b.setField('abl', '200');
-    await b.save();
+    await b.save(true);
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-dev-1', 'tb-twin']);
     expect(events[0].entities[1].changes.attributes.abl).toEqual({ from: '100', to: '200' });
