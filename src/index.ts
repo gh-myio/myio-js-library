@@ -612,6 +612,12 @@ export type {
   SpaceSiblingsResolver,
   IdentifierChangeScope,
 } from './components/premium-modals/settings/spaceSiblings';
+// ED-1517: dispositivos associados pelo LUC — diálogo Cancelar / Apenas este / Aplicar em todos
+export {
+  resolveLucAssociates,
+  confirmAssociatesChange,
+} from './components/premium-modals/settings/lucAssociates';
+export type { LucAssociate, LucScope } from './components/premium-modals/settings/lucAssociates';
 // RFC-0243 C (AC-14): combobox de deviceProfile — sugestões (regras ativas + observados) e prévia do destino
 export {
   getDeviceProfileSuggestions,

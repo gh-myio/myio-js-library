@@ -22,7 +22,7 @@
  */
 import { MyIOToast } from '../../../MyIOToast';
 import { resolveApi, type DeviceOpsApiConfig } from '../myio-ops/DeviceOpsTabs';
-import type { ChangeAuthor } from '../types';
+import type { ChangeAuthor, ChangeOrigin } from '../types';
 
 export const DEVICE_CHANGES_QUEUE_KEY = 'myio:gcdr-device-changes:queue';
 export const DEVICE_CHANGE_SOURCE = 'tb-settings-modal';
@@ -66,6 +66,12 @@ export interface DeviceChangeBody {
    * zod schema strips unknown keys, so sending it is harmless.
    */
   batchId?: string;
+  /**
+   * ED-1517: the change was replicated from another device of the same LUC ("Aplicar em
+   * todos"). GCDR (ED-1517 back) appends "· replicado de **X** (mesmo LUC **Y**)" to the
+   * `system` annotation; parsed apart from the change set, so the idempotency hash is the same.
+   */
+  origin?: ChangeOrigin;
 }
 
 export interface DeviceChangeEntry {
@@ -197,7 +203,8 @@ function removeEntry(storage: Storage | null, changeId: string): void {
 /**
  * ED-1413 (aba Geral): ONE entry for every field a save changed on a device — GCDR turns
  * the change set into one `system` annotation. `changes` in form order, each field once.
- * `batchId` = the "atualizar todos" of a changed identifier (RFC-0243 A2), if any.
+ * `batchId` = the "atualizar todos" of a changed identifier (RFC-0243 A2) or the "Aplicar em
+ * todos" of the associates (ED-1517), if any; `origin` = replicated from another device (ED-1517).
  */
 export function buildDeviceChangesEntry(input: {
   gcdrDeviceId: string;
@@ -206,6 +213,8 @@ export function buildDeviceChangesEntry(input: {
   changedBy?: ChangeAuthor;
   scope?: string;
   batchId?: string;
+  /** ED-1517: replicated from another device of the same LUC. */
+  origin?: ChangeOrigin;
   now?: () => number;
 }): DeviceChangeEntry {
   const changeId = newChangeId();
@@ -222,6 +231,7 @@ export function buildDeviceChangesEntry(input: {
       changes: input.changes.map((c) => ({ field: c.field, from: c.from, to: c.to })),
       ...(input.changedBy ? { changedBy: input.changedBy } : {}),
       ...(input.batchId ? { batchId: input.batchId } : {}),
+      ...(input.origin ? { origin: input.origin } : {}),
     },
   };
 }

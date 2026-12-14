@@ -14,6 +14,7 @@ import {
   findSpaceSiblings,
   type SpaceSibling,
 } from '../../../src/components/premium-modals/settings/spaceSiblings';
+import { LUC_BTN_ALL, LUC_BTN_CANCEL, LUC_BTN_ONE } from '../../../src/components/premium-modals/settings/lucAssociates';
 import {
   buildIdentifierChangeEntry,
   recordIdentifierChanges,
@@ -196,11 +197,15 @@ async function openModal(opts: { siblings?: SpaceSibling[]; failSibling?: string
       return { ok: true, updatedKeys: Object.keys(attrs), written: { ...attrs } };
     }),
   };
+  // ED-1517: the associates' current values are read before the dialog (TB label + SERVER_SCOPE)
   const fetcher = {
-    fetchCurrentSettings: vi.fn(async () => ({
-      entity: { label: 'LOJA 101' },
-      attributes: { identifier: 'LOJA-101', gcdrDeviceId: 'g-open' },
-    })),
+    fetchCurrentSettings: vi.fn(async (id: string) => {
+      if (id === 'tb-open') {
+        return { entity: { label: 'LOJA 101' }, attributes: { identifier: 'LOJA-101', gcdrDeviceId: 'g-open' } };
+      }
+      const s = (opts.siblings ?? SIBLINGS).find((x) => x.tbId === id);
+      return { entity: { label: s?.label ?? '' }, attributes: { identifier: s?.identifier ?? '' } };
+    }),
   };
   const resolver = vi.fn(() => [{ tbId: 'tb-open', name: '3F-0001', identifier: 'LOJA-101' }, ...(opts.siblings ?? SIBLINGS)]);
   const controller = new SettingsController({
@@ -233,6 +238,8 @@ async function openModal(opts: { siblings?: SpaceSibling[]; failSibling?: string
   return { controller, persister, resolver, fetchMock, saveIdentifier, g2Bodies, writtenIds };
 }
 
+// ED-1517: na aba Geral a troca de LUC usa o diálogo único dos associados (Cancelar / Apenas
+// este / Aplicar em todos); o ✏️ da aba Perfil (abaixo) continua com confirmIdentifierChange.
 describe('SettingsController — troca de LUC com irmãos do espaço (aba Geral)', () => {
   it('sem irmãos no painel → só a confirmação de/para do LUC; grava só o device e registra 1 entrada no GCDR', async () => {
     const m = await openModal({ siblings: [] });
@@ -258,8 +265,9 @@ describe('SettingsController — troca de LUC com irmãos do espaço (aba Geral)
     await m.saveIdentifier('LOJA-102');
 
     expect(m.resolver).toHaveBeenCalledWith('LOJA-101');
+    expect(document.querySelectorAll('.myio-dialog-overlay')).toHaveLength(1); // um diálogo só
     expect(document.querySelector('.myio-dialog__message')!.textContent).toContain('Loja 101 – Água – HID-0017');
-    clickDialog(IDENTIFIER_BTN_CANCEL);
+    clickDialog(LUC_BTN_CANCEL);
     await flush();
     await flush();
 
@@ -273,7 +281,7 @@ describe('SettingsController — troca de LUC com irmãos do espaço (aba Geral)
   it('"apenas este" → só o device aberto é gravado e anotado; irmãos mantêm o LUC', async () => {
     const m = await openModal();
     await m.saveIdentifier('LOJA-102');
-    clickDialog(IDENTIFIER_BTN_ONE);
+    clickDialog(LUC_BTN_ONE);
 
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(m.writtenIds()).toEqual(['tb-open']);
@@ -284,11 +292,11 @@ describe('SettingsController — troca de LUC com irmãos do espaço (aba Geral)
     expect(m.fetchMock.mock.calls.filter((c) => isG2(c[0]))[0][0]).toContain('/devices/g-open/changes');
   });
 
-  it('"atualizar todos" → um write por TB id, UM evento com entities[] = ids gravados + batchId, N entradas GCDR', async () => {
+  it('"aplicar em todos" → um write por TB id, UM evento com entities[] = ids gravados + batchId, N entradas GCDR', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const m = await openModal();
     await m.saveIdentifier('LOJA-102');
-    clickDialog(IDENTIFIER_BTN_ALL);
+    clickDialog(LUC_BTN_ALL);
 
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(m.writtenIds()).toEqual(['tb-open', 'tb-hid', 'tb-3f2']);
@@ -304,33 +312,45 @@ describe('SettingsController — troca de LUC com irmãos do espaço (aba Geral)
     await vi.waitFor(() => expect(m.g2Bodies()).toHaveLength(2));
     const bodies = m.g2Bodies();
     expect(bodies.every((b) => b.batchId === evt.batchId)).toBe(true);
+    // ED-1517: o associado leva a origem (device aberto + LUC); o aberto não
+    const hid = bodies.find((b) => b.origin)!;
+    expect(hid.changes).toEqual([{ field: 'identifier', from: 'loja-101', to: 'LOJA-102' }]);
+    expect(hid.origin).toMatchObject({ tbDeviceId: 'tb-open', identifier: 'LOJA-101', label: 'LOJA 101' });
+    expect(bodies.filter((b) => !b.origin)).toHaveLength(1);
     expect(new Set(bodies.map((b) => b.changeId)).size).toBe(2);
     expect(warn.mock.calls.some((c) => String(c[0]).includes('sem gcdrDeviceId'))).toBe(true);
   });
 
-  it('falha parcial → evento só com os gravados; a modal lista o sensor que manteve o LUC antigo', async () => {
+  it('falha parcial → evento só com os gravados; a modal lista o dispositivo em que falhou', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const m = await openModal({ failSibling: 'tb-hid' });
     await m.saveIdentifier('LOJA-102');
-    clickDialog(IDENTIFIER_BTN_ALL);
+    clickDialog(LUC_BTN_ALL);
 
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-open', 'tb-3f2']);
-    await vi.waitFor(() => expect(document.body.textContent).toContain('mantêm o LUC antigo "LOJA-101"'));
-    expect(document.body.textContent).toContain('Loja 101 – Água – HID-0017');
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        'Alteração não aplicada em 1 dispositivo do mesmo LUC: Loja 101 – Água – HID-0017 (Identificador / LUC / SUC)'
+      )
+    );
     // sem rollback: o device aberto e o outro irmão continuam gravados
     await vi.waitFor(() => expect(m.g2Bodies()).toHaveLength(1)); // tb-open (tb-3f2 sem gcdrDeviceId)
   });
 
-  it('falha no device aberto → irmãos não são gravados e aparecem como "mantêm o LUC antigo"', async () => {
+  it('falha no device aberto → associados não são gravados e a modal avisa', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const m = await openModal({ failDevice: true });
     await m.saveIdentifier('LOJA-102');
-    clickDialog(IDENTIFIER_BTN_ALL);
+    clickDialog(LUC_BTN_ALL);
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain('mantêm o LUC antigo'));
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        'Não aplicado nos dispositivos do mesmo LUC (falhou neste dispositivo): Identificador / LUC / SUC'
+      )
+    );
     expect(m.writtenIds()).toEqual(['tb-open']);
     expect(events).toHaveLength(0);
     expect(m.g2Bodies()).toHaveLength(0);

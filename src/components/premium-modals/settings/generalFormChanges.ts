@@ -82,7 +82,7 @@ export const GENERAL_FIELD_LABELS: Record<GeneralFieldKey, string> = {
 };
 
 /** "Trocar <phrase> de X para Y?" — article + noun per field. */
-const FIELD_PHRASES: Record<GeneralFieldKey, string> = {
+export const GENERAL_FIELD_PHRASES: Record<GeneralFieldKey, string> = {
   label: 'a etiqueta',
   floor: 'o andar / localização',
   identifier: 'o identificador',
@@ -269,14 +269,14 @@ export function buildSaveConfirmation(changes: GeneralFieldChange[]): { title: s
       const lines = formatLimitsChange(c.from as LimitsMap | null, c.to as LimitsMap).join('\n');
       return {
         title: `Alterar ${c.label.toLocaleLowerCase('pt-BR')}`,
-        message: `Alterar ${FIELD_PHRASES[c.field]}?\n${lines}\n${HISTORY_NOTE_ONE}`,
+        message: `Alterar ${GENERAL_FIELD_PHRASES[c.field]}?\n${lines}\n${HISTORY_NOTE_ONE}`,
       };
     }
     const title = c.field === 'label' ? 'Trocar etiqueta' : `Alterar ${c.label}`;
     return {
       title,
       message:
-        `Trocar ${FIELD_PHRASES[c.field]} de "${displayChangeValue(c.field, c.from)}" ` +
+        `Trocar ${GENERAL_FIELD_PHRASES[c.field]} de "${displayChangeValue(c.field, c.from)}" ` +
         `para "${displayChangeValue(c.field, c.to)}"?\n${HISTORY_NOTE_ONE}`,
     };
   }

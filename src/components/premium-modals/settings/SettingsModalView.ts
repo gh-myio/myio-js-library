@@ -1,5 +1,20 @@
-import { ModalConfig, InterpolatedSlot, ChangeAuthor, IdentifierChange, SaveMeta } from './types';
-import { confirmIdentifierChange, findSpaceSiblings } from './spaceSiblings';
+import {
+  ModalConfig,
+  InterpolatedSlot,
+  ChangeAuthor,
+  IdentifierChange,
+  SaveMeta,
+  type AssociatesChange,
+  type ChangeOrigin,
+} from './types';
+import { findSpaceSiblings } from './spaceSiblings';
+import {
+  applicableAssociates,
+  confirmAssociatesChange,
+  lucChanges,
+  mergeAssociates,
+  type LucAssociate,
+} from './lucAssociates';
 import {
   buildSaveConfirmation,
   changedInputNames,
@@ -1362,7 +1377,7 @@ export class SettingsModalView {
     const twinNote = this.modal.querySelector('#commercial-twin-note') as HTMLElement | null;
     const twinLabel = String(saved._commercialTwinLabel || '').trim();
     if (twinNote && twinLabel) {
-      twinNote.textContent = `Compartilhado com ${twinLabel} (mesmo identificador) — ao salvar, grava em todos.`;
+      twinNote.textContent = `Compartilhado com ${twinLabel} (mesmo identificador) — ao salvar uma alteração, você escolhe se aplica em todos.`;
       twinNote.hidden = false;
     }
 
@@ -4598,8 +4613,10 @@ export class SettingsModalView {
 
   /**
    * Both save paths (form submit + "Salvar" button) land here. ED-1413: any changed
-   * General-form field must be confirmed first, in ONE dialog — with the space siblings
-   * of a changed identifier (RFC-0243 A2) the 3-option dialog also lists every change.
+   * General-form field must be confirmed first, in ONE dialog. ED-1517: when a field of the
+   * point (label, floor, identifier, ABL, contract, segment, activity) changed and the
+   * identifier (LUC) has other associated devices, that single dialog also lists them —
+   * Cancelar / Apenas este / Aplicar em todos (the identifier included, never twice).
    * Cancelling saves nothing and keeps the modal open with the edited values.
    */
   private async requestSave(): Promise<void> {
@@ -4615,30 +4632,31 @@ export class SettingsModalView {
 
     this.saveConfirmPending = true;
     let identifierChange: IdentifierChange | undefined;
+    let associatesChange: AssociatesChange | undefined;
     try {
       const idChange = changes.find((c) => c.field === 'identifier');
-      // RFC-0243 §3.6: siblings resolved BEFORE the write, with the OLD identifier
-      const from = String(idChange?.from ?? '');
-      const siblings =
-        idChange && from
-          ? await findSpaceSiblings({
-              identifier: from,
-              deviceId: this.config.deviceId || '',
-              resolver: this.config.spaceSiblingsResolver,
-            })
+      // ED-1517: associates resolved BEFORE the write, with the OLD (loaded) identifier
+      const lookupIdentifier = String(this.loadedGeneral.identifier || '').trim();
+      const associates =
+        lucChanges(changes).length > 0 && lookupIdentifier
+          ? applicableAssociates(await this.resolveAssociates(lookupIdentifier), changes)
           : [];
 
-      if (idChange && siblings.length > 0) {
-        const scope = await confirmIdentifierChange({
-          from,
-          to: String(idChange.to),
-          siblings,
+      if (associates.length > 0) {
+        const scope = await confirmAssociatesChange({
           changes,
+          identifier: lookupIdentifier,
+          associates,
           container: this.container,
           theme: this.dialogTheme(),
         });
         if (scope === 'cancel') return;
-        identifierChange = { from, to: String(idChange.to), scope, siblings: scope === 'all' ? siblings : [] };
+        associatesChange = {
+          scope,
+          associates: scope === 'all' ? associates : [],
+          lookupIdentifier,
+          origin: this.changeOrigin(changes, lookupIdentifier),
+        };
       } else {
         const { title, message } = buildSaveConfirmation(changes);
         const choice = await openConfirmDialog({
@@ -4655,7 +4673,9 @@ export class SettingsModalView {
           container: this.container,
         });
         if (choice !== 'confirm') return;
-        if (idChange) identifierChange = { from, to: String(idChange.to), scope: 'one', siblings: [] };
+      }
+      if (idChange) {
+        identifierChange = { from: String(idChange.from ?? ''), to: String(idChange.to), scope: 'one', siblings: [] };
       }
     } finally {
       this.saveConfirmPending = false;
@@ -4666,9 +4686,43 @@ export class SettingsModalView {
       generalChanges: changes,
       ...(labelChange ? { labelChange: { from: String(labelChange.from ?? ''), to: String(labelChange.to) } } : {}),
       ...(identifierChange ? { identifierChange } : {}),
+      ...(associatesChange ? { associatesChange } : {}),
       changedBy: this.resolveChangeAuthor(),
     };
     this.config.onSave(formData, meta);
+  }
+
+  /**
+   * ED-1517: devices associated by the identifier. The controller provides them with their
+   * current values (dashboard siblings + TB twins); a host without it falls back to the
+   * dashboard siblings only. Never throws — a failure means "no associates" (ED-1515 flow).
+   */
+  private async resolveAssociates(identifier: string): Promise<LucAssociate[]> {
+    try {
+      if (this.config.resolveLucAssociates) return (await this.config.resolveLucAssociates(identifier)) || [];
+      const siblings = await findSpaceSiblings({
+        identifier,
+        deviceId: this.config.deviceId || '',
+        resolver: this.config.spaceSiblingsResolver,
+      });
+      return mergeAssociates({ deviceId: this.config.deviceId || '', deviceProfile: this.config.deviceProfile, siblings });
+    } catch (error) {
+      console.warn('[SettingsModalView] ED-1517: associados do LUC indisponíveis — segue sem eles:', error);
+      return [];
+    }
+  }
+
+  /** ED-1517: the open device as the origin of a change replicated on its associates. */
+  private changeOrigin(changes: GeneralFieldChange[], identifier: string): ChangeOrigin {
+    const labelChange = changes.find((c) => c.field === 'label');
+    const label = String(labelChange ? labelChange.to : this.loadedLabelRaw || this.config.deviceLabel || '').trim();
+    return {
+      tbDeviceId: this.config.deviceId || '',
+      gcdrDeviceId: this.config.gcdrDeviceId || null,
+      label: label || String(this.config.deviceName || ''),
+      ...(this.config.deviceName ? { name: String(this.config.deviceName) } : {}),
+      identifier,
+    };
   }
 
   private dialogTheme(): 'light' | 'dark' {

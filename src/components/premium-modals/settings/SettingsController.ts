@@ -20,8 +20,6 @@ import {
   findCommercialTwins,
   isCommercialProfile,
   mergeTwinCommercial,
-  pickCommercial,
-  resolveCommercialTargets,
   unionCommercialTargets,
 } from './commercialTwin';
 import {
@@ -29,30 +27,26 @@ import {
   deviceChangeMessages,
   flushPendingDeviceChanges,
   recordDeviceChange,
-  recordIdentifierChanges,
   type DeviceChangesDeps,
-  type IdentifierChangeTarget,
 } from './device-changes/deviceChangesQueue';
 import { LIMIT_STATUSES, limitInputNames, type GeneralFieldChange } from './generalFormChanges';
+import { findSpaceSiblings, formatSiblingLine, newIdentifierBatchId, normalizeIdentifier } from './spaceSiblings';
 import {
-  describeSiblingFailures,
-  findSpaceSiblings,
-  formatSiblingLine,
-  newIdentifierBatchId,
-  normalizeIdentifier,
-  writeIdentifierToSiblings,
-  type SpaceSibling,
-} from './spaceSiblings';
+  describeAssociateFailures,
+  lucChanges,
+  resolveLucAssociates,
+  writeChangesToAssociates,
+  type AssociateWriteResult,
+  type LucAssociate,
+} from './lucAssociates';
 
 export class SettingsController {
-  /** Device(s) gêmeo(s) da loja (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier) — recebem os dados comerciais no save. */
+  /** Device(s) gêmeo(s) da loja (3F_MEDIDOR ↔ HIDROMETRO, mesmo identifier) — herança ao abrir e associados do LUC (ED-1517). */
   private commercialTwins: CommercialTwin[] = [];
   /** RFC-0243 O-11: identifier with which `commercialTwins` was resolved (at open). */
   private commercialLookupIdentifier = '';
   /** RFC-0243 O-11: the TB twin query failed at open → retried on save. */
   private commercialTwinsFailed = false;
-  /** RFC-0243 O-11: commercial values known before the last sync, per target TB id (event `from`). */
-  private commercialBaseline = new Map<string, Record<string, unknown>>();
   private view: SettingsModalView;
   private persister: DefaultSettingsPersister;
   private fetcher: DefaultSettingsFetcher;
@@ -64,10 +58,12 @@ export class SettingsController {
    * refreshed after each successful write — the baseline for "only real changes".
    */
   private loadedState: Record<string, unknown> = {};
-  /** RFC-0243 A2: loaded state of the space siblings written by "atualizar todos" (per TB id). */
+  /** ED-1517: values of the associates before "Aplicar em todos" (per TB id) — the event `from`. */
   private siblingBaseline = new Map<string, Record<string, unknown>>();
-  /** RFC-0243 A2: old LUC of the last "atualizar todos" (for the partial-failure message). */
-  private lastIdentifierFrom = '';
+  /** ED-1517: per-device result of the last "Aplicar em todos" (GCDR entries + failure message). */
+  private lastAssociateResults: AssociateWriteResult[] = [];
+  /** ED-1517: fields of the point not applied on the associates because the open device failed. */
+  private associatesNotAttempted: GeneralFieldChange[] = [];
 
   constructor(params: OpenDashboardPopupSettingsParams) {
     this.params = params;
@@ -100,6 +96,8 @@ export class SettingsController {
       customerId: params.customerId || (window as any).MyIOUtils?.customerTB_ID || undefined, // Shared customer context for settings tabs
       dashboardCustomerId: resolveDashboardCustomerId(params.dashboardCustomerId), // RFC-0243
       spaceSiblingsResolver: params.spaceSiblingsResolver, // RFC-0243 A2 (default: MyIOOrchestrator)
+      // ED-1517: devices of the same LUC (siblings + TB twins) with their current values
+      resolveLucAssociates: (identifier: string) => this.resolveLucAssociates(identifier),
       deviceId: params.deviceId, // RFC-0077: Pass deviceId for Power Limits feature
       jwtToken: params.jwtToken, // RFC-0077: Pass jwtToken for API calls
       tbBaseUrl: params.api?.tbBaseUrl, // Pass tbBaseUrl for superAdmin API calls
@@ -280,11 +278,8 @@ export class SettingsController {
       return;
     }
     const deps = this.deviceChangesDeps();
-    // RFC-0243 A2: "atualizar todos" — the open device's entry shares the siblings' batchId
-    const batchId =
-      meta.identifierChange?.scope === 'all' && written.some((c) => c.field === 'identifier')
-        ? result.identifierBatchId
-        : undefined;
+    // ED-1517: "Aplicar em todos" — the open device's entry shares the associates' batchId
+    const batchId = result.associatesBatchId;
     const entry = buildDeviceChangesEntry({
       gcdrDeviceId,
       tbDeviceId: this.params.deviceId,
@@ -314,8 +309,9 @@ export class SettingsController {
       console.warn('[SettingsModal] Busca do device gêmeo (dados comerciais) falhou:', error);
       this.commercialTwinsFailed = true;
     }
-    // RFC-0243 O-11: the space siblings on this panel also receive the data on save (note only;
-    // the inherited values still come from the TB twin). No resolver / older MAIN → [].
+    // RFC-0243 O-11 / ED-1517: the note lists the devices of the same LUC (TB twin ∪ panel
+    // siblings) — on save the user chooses "Apenas este" or "Aplicar em todos"; the inherited
+    // values still come from the TB twin. No resolver / older MAIN → [].
     const siblings = await findSpaceSiblings({
       identifier: initialData.identifier,
       deviceId: this.params.deviceId,
@@ -352,50 +348,29 @@ export class SettingsController {
   }
 
   /**
-   * RFC-0243 O-11 — targets of the commercial sync = union of (a) the TB twin(s) and (b) the space
-   * siblings on this panel, de-duplicated by TB id, without the open device.
-   *
-   * Lookup identifier = the one the device holds AFTER this save: the new LUC when it reached TB in
-   * this same save (A2 writes the identifier — device, then "atualizar todos" siblings — BEFORE the
-   * commercial sync), otherwise the loaded one. So with "apenas este" the old space no longer
-   * receives the data; with "todos" the siblings that got the new LUC do.
-   *  - (a): reuses the twins resolved at open when the identifier is unchanged (no extra request,
-   *    exactly today); re-queries TB with the new identifier, or when the open query failed.
-   *  - (b): `findSpaceSiblings(identifier)` + the siblings just written by "atualizar todos" (the
-   *    MAIN index only sees their new LUC after the event).
+   * ED-1517 — the devices associated by the identifier (asked by the view BEFORE the write,
+   * with the loaded LUC): (a) the space siblings on this panel (any domain) ∪ (b) the TB
+   * commercial twin(s) of a store meter (reused from the open when the LUC is the same),
+   * each with its current values (TB label + SERVER_SCOPE). Replaces the silent commercial
+   * sync of RFC-0243 O-11: the user now chooses "Apenas este" or "Aplicar em todos".
    */
-  private async resolveCommercialSyncTargets(
-    deviceWrites: PersistedEntityWrites,
-    result: PersistResult,
-    idChange: SaveMeta['identifierChange']
-  ) {
-    const written = deviceWrites.attributes?.identifier;
-    const savedIdentifier = String(written ?? this.loadedState.identifier ?? '').trim();
-    const changed = normalizeIdentifier(savedIdentifier) !== normalizeIdentifier(this.commercialLookupIdentifier);
-    const reuseTwins = !changed && !this.commercialTwinsFailed;
-
-    const extraSiblings: SpaceSibling[] = [];
-    if (changed && idChange?.scope === 'all') {
-      const okIds = new Set((result.identifierSiblings || []).filter((s) => s.ok).map((s) => s.deviceId));
-      for (const s of idChange.siblings) {
-        if (okIds.has(s.tbId)) extraSiblings.push({ ...s, identifier: savedIdentifier });
-      }
-    }
-
-    return resolveCommercialTargets({
+  private resolveLucAssociates(identifier: string): Promise<LucAssociate[]> {
+    const sameAsOpen = normalizeIdentifier(identifier) === normalizeIdentifier(this.commercialLookupIdentifier);
+    return resolveLucAssociates({
       deviceId: this.params.deviceId,
-      findTwins: async () => {
-        if (reuseTwins) return this.commercialTwins;
-        if (!savedIdentifier) return [];
-        return this.findTwinsFor(savedIdentifier);
+      deviceProfile: this.params.deviceProfile,
+      identifier,
+      findSiblings: (id) =>
+        findSpaceSiblings({ identifier: id, deviceId: this.params.deviceId, resolver: this.params.spaceSiblingsResolver }),
+      findTwins: isCommercialProfile(this.params.deviceProfile)
+        ? async (id) => (sameAsOpen && !this.commercialTwinsFailed ? this.commercialTwins : this.findTwinsFor(id))
+        : undefined,
+      loadCurrent: async (tbId) => {
+        const fetched = await this.fetcher.fetchCurrentSettings(tbId, this.params.jwtToken, 'SERVER_SCOPE');
+        // Both halves are needed to show / record a reliable "valor atual"
+        if (!fetched?.entity || !fetched?.attributes) return null;
+        return { ...fetched.attributes, label: fetched.entity.label ?? '' };
       },
-      findSiblings: () =>
-        findSpaceSiblings({
-          identifier: savedIdentifier,
-          deviceId: this.params.deviceId,
-          resolver: this.params.spaceSiblingsResolver,
-        }),
-      extraSiblings,
     });
   }
 
@@ -478,8 +453,11 @@ export class SettingsController {
       // retry of the rest doesn't re-ask/re-record.
       if (meta?.generalChanges?.length) this.afterGeneralWrite(meta, result);
 
-      // RFC-0243 A2: "atualizar todos" — every sibling the identifier reached gets its GCDR history
+      // RFC-0243 A2: the identifier that reached TB becomes the loaded one
       if (meta?.identifierChange) this.afterIdentifierWrite(meta, result);
+
+      // ED-1517: "Aplicar em todos" — each associate written gets its own GCDR history
+      if (meta?.associatesChange?.scope === 'all') this.afterAssociatesWrite(meta, result);
 
       // RFC-0243: built from what was actually written, BEFORE choosing the
       // success/error message — a partial save still publishes what reached TB.
@@ -532,39 +510,64 @@ export class SettingsController {
   }
 
   /**
-   * RFC-0243 A2: the identifier write is confirmed per device. Refreshes the view's
-   * baseline; with "todos" each written sibling gets its own GCDR entry (ED-1413 queue,
-   * same batchId). The open device's change travels in its General entry
-   * (`recordGeneralChanges`) — one annotation per save. Never throws.
+   * RFC-0243 A2: the identifier reached ThingsBoard on the open device → it becomes the view's
+   * loaded identifier. The associates written by "Aplicar em todos" (identifier included) are
+   * recorded by `afterAssociatesWrite` (ED-1517). Never throws.
    */
   private afterIdentifierWrite(meta: SaveMeta, result: PersistResult): void {
     const change = meta.identifierChange;
     if (!change) return;
     try {
       const device = result.written?.find((w) => w.deviceId === this.params.deviceId);
-      const deviceWritten = device?.attributes?.identifier !== undefined;
-      if (!deviceWritten) return;
+      if (device?.attributes?.identifier === undefined) return;
       this.view.setLoadedIdentifier(change.to);
-      if (change.scope !== 'all') return;
-
-      const okIds = new Set((result.identifierSiblings || []).filter((s) => s.ok).map((s) => s.deviceId));
-      const targets: IdentifierChangeTarget[] = [];
-      for (const sibling of change.siblings) {
-        if (!okIds.has(sibling.tbId)) continue;
-        targets.push({
-          tbDeviceId: sibling.tbId,
-          gcdrDeviceId: sibling.gcdrDeviceId,
-          from: String(sibling.identifier ?? change.from).trim(),
-          label: sibling.label || sibling.name,
-        });
-      }
-      if (targets.length === 0) return;
-      recordIdentifierChanges(
-        { targets, to: change.to, changedBy: meta.changedBy, batchId: result.identifierBatchId },
-        this.deviceChangesDeps()
-      );
     } catch (error) {
-      console.error('[SettingsModal] RFC-0243: failed to record identifier change in GCDR:', error);
+      console.error('[SettingsModal] RFC-0243: failed to refresh the loaded identifier:', error);
+    }
+  }
+
+  /**
+   * ED-1517 — "Aplicar em todos": every associate that received a change gets its own GCDR
+   * entry (one `system` annotation) with the de → para of what reached it (`from` = its own
+   * value before the write), the batchId shared with the open device's entry and the
+   * `origin` hint (the open device + the LUC). No gcdrDeviceId → ThingsBoard only (warning).
+   * Never throws.
+   */
+  private afterAssociatesWrite(meta: SaveMeta, result: PersistResult): void {
+    const change = meta.associatesChange;
+    if (!change || change.scope !== 'all') return;
+    try {
+      const deps = this.deviceChangesDeps();
+      const origin = {
+        ...change.origin,
+        gcdrDeviceId: change.origin.gcdrDeviceId || this.gcdrDeviceId || this.params.gcdrDeviceId || null,
+      };
+      for (const r of this.lastAssociateResults) {
+        if (r.written.length === 0) continue;
+        const changes = r.written.map((c) => ({ field: c.field, from: c.from ?? null, to: c.to }));
+        const gcdrDeviceId = String(r.associate.gcdrDeviceId || '').trim();
+        if (!gcdrDeviceId) {
+          console.warn(
+            '[SettingsModal] ED-1517: dispositivo associado sem gcdrDeviceId — alteração salva só no ThingsBoard (sem registro no GCDR)',
+            { tbDeviceId: r.associate.tbId, label: r.associate.label, changes }
+          );
+          continue;
+        }
+        const entry = buildDeviceChangesEntry({
+          gcdrDeviceId,
+          tbDeviceId: r.associate.tbId,
+          changes,
+          changedBy: meta.changedBy,
+          scope: deps.scope,
+          batchId: result.associatesBatchId,
+          origin,
+        });
+        void recordDeviceChange(entry, deps, deviceChangeMessages(changes.map((c) => c.field))).catch((error) =>
+          console.error('[SettingsModal] ED-1517: failed to record the associate change in GCDR:', error)
+        );
+      }
+    } catch (error) {
+      console.error('[SettingsModal] ED-1517: failed to record the associates changes in GCDR:', error);
     }
   }
 
@@ -664,87 +667,44 @@ export class SettingsController {
       }
     }
 
-    // 2b. RFC-0243 A2 — "atualizar todos": o mesmo identifier em cada irmão do espaço
-    //     (uma requisição por TB id, resultado por id, sem rollback). Só depois que o
-    //     device aberto recebeu o novo LUC — senão os irmãos ficariam à frente dele.
-    const idChange = meta?.identifierChange;
-    if (idChange && idChange.scope === 'all' && idChange.siblings.length > 0) {
-      this.lastIdentifierFrom = idChange.from;
-      result.identifierBatchId = newIdentifierBatchId();
-      result.identifierSiblings = [];
-      const deviceGotIdentifier = deviceWrites.attributes?.identifier !== undefined;
-      if (!deviceGotIdentifier) {
-        for (const s of idChange.siblings) {
-          result.identifierSiblings.push({
-            deviceId: s.tbId,
-            name: formatSiblingLine(s),
-            ok: false,
-            error: { code: 'NOT_ATTEMPTED', message: 'não gravado (falha no device aberto)' },
-          });
-        }
-        result.ok = false;
-      } else {
-        const siblingResults = await writeIdentifierToSiblings({
-          siblings: idChange.siblings,
-          identifier: idChange.to,
-          extra: () => ({ lastUpdatedTime: Date.now() }),
-          save: (tbId, payload) => this.persister.saveServerScopeAttributes(tbId, payload),
+    // 2b. ED-1517 — "Aplicar em todos": the changed fields of the point on each associated device
+    //     (same LUC), only those that reached ThingsBoard on the open device — otherwise the
+    //     associates would be ahead of it. One result per device, no rollback. Replaces the
+    //     silent commercial sync of RFC-0243 O-11 (ABL / contrato / segmento / atividade).
+    this.lastAssociateResults = [];
+    this.associatesNotAttempted = [];
+    const assoc = meta?.associatesChange;
+    if (assoc && assoc.scope === 'all' && assoc.associates.length > 0) {
+      const reached = (meta?.generalChanges || []).filter((c) => SettingsController.reachedTb(c, deviceWrites));
+      this.associatesNotAttempted = lucChanges(meta?.generalChanges || []).filter((c) => !reached.includes(c));
+      result.associatesBatchId = newIdentifierBatchId();
+      result.associates = [];
+      for (const a of assoc.associates) this.siblingBaseline.set(a.tbId, { ...(a.current || {}) });
+      const results = await writeChangesToAssociates({
+        associates: assoc.associates,
+        changes: reached,
+        saveLabel: (tbId, label) => this.persister.saveEntityLabel(tbId, label),
+        saveAttributes: (tbId, payload) => this.persister.saveServerScopeAttributes(tbId, payload),
+        extra: () => ({ lastUpdatedTime: Date.now() }),
+      });
+      this.lastAssociateResults = results;
+      for (const r of results) {
+        const ok = r.failed.length === 0;
+        result.associates.push({
+          deviceId: r.associate.tbId,
+          name: formatSiblingLine(r.associate),
+          ok,
+          written: r.written.map((c) => c.field),
+          failed: [...r.failed],
+          ...(ok ? {} : { error: { code: 'UNKNOWN_ERROR', message: r.error || 'erro' } }),
         });
-        for (const r of siblingResults) {
-          const tbId = r.sibling.tbId;
-          this.siblingBaseline.set(tbId, { identifier: r.sibling.identifier ?? idChange.from });
-          result.identifierSiblings.push({
-            deviceId: tbId,
-            name: formatSiblingLine(r.sibling),
-            ok: r.ok,
-            ...(r.ok ? {} : { error: { code: 'UNKNOWN_ERROR', message: r.error || 'erro' } }),
-          });
-          if (r.ok) {
-            writes.push({ deviceId: tbId, attributes: r.written });
-          } else {
-            result.ok = false;
-            writes.push({ deviceId: tbId, failed: ['identifier'] });
-          }
-        }
-      }
-    }
-
-    // 3. Lojas: replica os dados comerciais — RFC-0243 O-11: união do gêmeo do TB (energia ↔ água,
-    //    mesmo identifier) + irmãos do espaço neste painel, um resultado por TB id (sem diálogo).
-    const commercial = pickCommercial(formData);
-    if (isCommercialProfile(this.params.deviceProfile) && Object.keys(commercial).length > 0) {
-      const resolved = await this.resolveCommercialSyncTargets(deviceWrites, result, idChange);
-      if (!resolved.twinsFailed) {
-        // the twins now match the identifier as saved (a retry reuses them)
-        this.commercialTwins = resolved.twins;
-        this.commercialTwinsFailed = false;
-        this.commercialLookupIdentifier = String(
-          deviceWrites.attributes?.identifier ?? this.loadedState.identifier ?? ''
-        ).trim();
-      }
-      if (resolved.targets.length > 0) result.commercialTwins = [];
-      for (const target of resolved.targets) {
-        const payload = { ...commercial, lastUpdatedTime: Date.now() };
-        if (!this.commercialBaseline.has(target.id)) this.commercialBaseline.set(target.id, { ...target.attrs });
-        const base = { deviceId: target.id, name: target.name, source: target.source };
-        try {
-          const res = await this.persister.saveServerScopeAttributes(target.id, payload);
-          result.commercialTwins!.push({ ...base, ok: res.ok, error: res.error });
-          if (!res.ok) result.ok = false;
-          writes.push(
-            res.ok
-              ? { deviceId: target.id, attributes: res.written ?? payload }
-              : { deviceId: target.id, failed: res.failedKeys ?? Object.keys(payload) }
-          );
-        } catch (error) {
-          writes.push({ deviceId: target.id, failed: Object.keys(payload) });
-          result.commercialTwins!.push({
-            ...base,
-            ok: false,
-            error: { code: 'UNKNOWN_ERROR', message: error.message || 'Failed to save twin device', cause: error },
-          });
-          result.ok = false;
-        }
+        if (!ok) result.ok = false;
+        writes.push({
+          deviceId: r.associate.tbId,
+          ...(r.label !== undefined ? { label: r.label } : {}),
+          ...(r.attributes ? { attributes: r.attributes } : {}),
+          ...(r.failed.length ? { failed: [...r.failed] } : {}),
+        });
       }
     }
 
@@ -763,12 +723,9 @@ export class SettingsController {
       const byId = new Map<string, DeviceSettingsEntityResult>();
       for (const w of result.written || []) {
         const isDevice = w.deviceId === this.params.deviceId;
-        // RFC-0243 O-11: commercial target (TB twin and/or panel sibling) → values known before the sync
-        const commercialBase = isDevice ? undefined : this.commercialBaseline.get(w.deviceId);
-        // A2 sibling write (identifier) → its own baseline; commercial write → target's baseline
-        const sibling =
-          !isDevice && w.attributes?.identifier !== undefined ? this.siblingBaseline.get(w.deviceId) : undefined;
-        const loaded: Record<string, unknown> = isDevice ? this.loadedState : sibling || commercialBase || {};
+        // ED-1517: an associate written by "Aplicar em todos" → its values before the write
+        const sibling = isDevice ? undefined : this.siblingBaseline.get(w.deviceId);
+        const loaded: Record<string, unknown> = isDevice ? this.loadedState : sibling || {};
         let entity = byId.get(w.deviceId);
         if (!entity) {
           entity = { deviceId: w.deviceId, changes: {} };
@@ -792,8 +749,8 @@ export class SettingsController {
         source: 'general',
         domain: this.params.domain,
         dashboardCustomerId: resolveDashboardCustomerId(this.params.dashboardCustomerId),
-        // RFC-0243 A2: "atualizar todos" — one event, every written device, shared batchId
-        ...(result.identifierBatchId ? { batchId: result.identifierBatchId } : {}),
+        // ED-1517: "Aplicar em todos" — one event, every written device, shared batchId
+        ...(result.associatesBatchId ? { batchId: result.associatesBatchId } : {}),
         entities: Array.from(byId.values()),
       });
     } catch (error) {
@@ -829,21 +786,14 @@ export class SettingsController {
       errors.push(`Settings: ${result.serverScope.error.message}`);
     }
 
-    for (const twin of result.commercialTwins || []) {
-      if (!twin.ok) {
-        errors.push(`Dados de cadastro não replicados em ${twin.name}: ${twin.error?.message || 'erro'}`);
-      }
-    }
-
-    // RFC-0243 A2: sensors of the space that kept the old LUC (no rollback of the others)
-    const keptOld = (result.identifierSiblings || []).filter((s) => !s.ok);
-    if (keptOld.length) {
-      const from = this.lastIdentifierFrom;
+    // ED-1517: associates (same LUC) where "Aplicar em todos" failed — no rollback of the others
+    const associatesFailure = describeAssociateFailures(this.lastAssociateResults);
+    if (associatesFailure) errors.push(associatesFailure);
+    if (this.associatesNotAttempted.length > 0) {
       errors.push(
-        describeSiblingFailures(
-          keptOld.map((s) => ({ tbId: s.deviceId, label: s.name })),
-          from
-        )
+        `Não aplicado nos dispositivos do mesmo LUC (falhou neste dispositivo): ${this.associatesNotAttempted
+          .map((c) => c.label)
+          .join(', ')}`
       );
     }
 
