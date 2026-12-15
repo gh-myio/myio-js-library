@@ -31,6 +31,13 @@ export interface ConfirmDialogParams {
   width?: number | string;
   /** Mount target. Default: document.body. Required for shadow-DOM hosts. */
   container?: HTMLElement;
+  /**
+   * Base z-index of the overlay (each open dialog adds its open count), used as
+   * is. Default: 10500, raised above every element already in `container`
+   * (`resolveOverlayZIndex`). The Settings modal passes its own so its dialogs
+   * sit on <body> between its overlay and MyIOToast (ED-1413).
+   */
+  zIndex?: number;
 }
 
 export type MessageDialogSeverity = 'info' | 'success' | 'warning' | 'error';
@@ -50,4 +57,6 @@ export interface MessageDialogParams {
   autoCloseMs?: number;
   /** Mount target. Default: document.body. */
   container?: HTMLElement;
+  /** Base z-index of the overlay — see `ConfirmDialogParams.zIndex`. */
+  zIndex?: number;
 }

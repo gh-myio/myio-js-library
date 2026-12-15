@@ -143,6 +143,8 @@ export async function confirmIdentifierChange(input: {
   to: string;
   siblings: SpaceSibling[];
   container?: HTMLElement;
+  /** Base z-index of the dialog overlay (the Settings modal passes one above its own overlay). */
+  zIndex?: number;
   theme?: 'light' | 'dark';
   /** Test seam; default `openConfirmDialog` (RFC-0205). */
   openDialog?: (params: ConfirmDialogParams) => Promise<string | null>;
@@ -160,6 +162,7 @@ export async function confirmIdentifierChange(input: {
     width: 560,
     theme: input.theme,
     container: input.container,
+    zIndex: input.zIndex,
   });
   if (choice === IDENTIFIER_SCOPE_ONE || choice === IDENTIFIER_SCOPE_ALL) return choice;
   return IDENTIFIER_SCOPE_CANCEL;

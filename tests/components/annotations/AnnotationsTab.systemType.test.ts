@@ -322,12 +322,39 @@ describe('AnnotationsTab — anotações Sistema vindas do GCDR (ED-1413)', () =
     expect(saved).toHaveLength(2);
   });
 
-  it('falha no GCDR mantém as anotações do TB e só avisa no console', async () => {
-    const { container } = await mountWithGcdr([pending], async () => new Response('{}', { status: 403 }));
+  const notice = (container: HTMLElement) => container.querySelector<HTMLElement>('.annotations-gcdr-notice');
+
+  it('GCDR 403 (chave sem annotations:read) → mantém as do TB e mostra o aviso de permissão na aba', async () => {
+    const { container } = await mountWithGcdr(
+      [pending],
+      async () =>
+        new Response(JSON.stringify({ success: false, error: { code: 'FORBIDDEN', message: 'missing scope' } }), {
+          status: 403,
+        })
+    );
 
     expect(container.querySelector('.annotation-card[data-id="pend-1"]')).not.toBeNull();
     expect(container.querySelectorAll('.annotation-card')).toHaveLength(1);
-    expect((console.warn as unknown as ReturnType<typeof vi.fn>).mock.calls.some((c) => String(c[0]).includes('ED-1413'))).toBe(true);
+    expect(notice(container)?.getAttribute('data-gcdr-status')).toBe('403');
+    expect(notice(container)?.textContent).toContain('annotations:read');
+    const warn = (console.warn as unknown as ReturnType<typeof vi.fn>).mock.calls.find((c) =>
+      String(c[0]).includes('ED-1413')
+    );
+    expect(warn?.[1]).toMatchObject({ gcdrDeviceId: 'gcdr-dev-1', status: 403, code: 'FORBIDDEN' });
+  });
+
+  it('outro erro do GCDR → aviso genérico (sem falar em permissão)', async () => {
+    const { container } = await mountWithGcdr([pending], async () => new Response('{}', { status: 404 }));
+
+    expect(container.querySelectorAll('.annotation-card')).toHaveLength(1);
+    expect(notice(container)?.getAttribute('data-gcdr-status')).toBe('404');
+    expect(notice(container)?.textContent).toContain('Não foi possível carregar as anotações do GCDR');
+    expect(notice(container)?.textContent).not.toContain('annotations:read');
+  });
+
+  it('GCDR ok → sem aviso, mesmo sem nenhuma Sistema', async () => {
+    const { container } = await mountWithGcdr([pending], okList([]));
+    expect(notice(container)).toBeNull();
   });
 
   it('a lista do TB aparece antes de o GCDR responder (GCDR lento não atrasa a aba)', async () => {
