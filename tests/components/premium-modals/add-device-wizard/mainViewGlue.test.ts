@@ -21,12 +21,20 @@ function block(): string {
 interface Env {
   superAdmin?: boolean;
   hasCore?: boolean;
+  /** núcleo de uma lib anterior ao Slice D (sem planUndo/undo) */
+  coreWithoutUndo?: boolean;
   ingestionToken?: string | null | Error;
   fetch?: (url: string, init: any) => Promise<any>;
 }
 
 function load(env: Env = {}) {
-  const core = { context: vi.fn(async () => 'ctx'), plan: vi.fn(async () => 'plan'), apply: vi.fn(async () => 'applied'), lookup: vi.fn(async () => 'journal') };
+  const core: Record<string, any> = {
+    context: vi.fn(async () => 'ctx'),
+    plan: vi.fn(async () => 'plan'),
+    apply: vi.fn(async () => 'applied'),
+    lookup: vi.fn(async () => 'journal'),
+    ...(env.coreWithoutUndo ? {} : { planUndo: vi.fn(async () => 'undo-plan'), undo: vi.fn(async () => 'undone') }),
+  };
   const create = vi.fn(() => core);
   const fetchMock = vi.fn(env.fetch || (async () => ({ status: 200, text: async () => '{"ok":true}' })));
   const win: any = {
@@ -147,7 +155,14 @@ describe('MAIN_VIEW — provisioner publicado', () => {
 
   it('gate MYIO repetido no host: sem SuperAdmin, toda chamada é recusada e o núcleo nem é criado', async () => {
     const { api, create, fetchMock } = load({ superAdmin: false });
-    for (const call of [() => api._addDeviceProvisioner.context(), () => api._addDeviceProvisioner.plan([], 'd'), () => api._addDeviceProvisioner.apply({}, () => undefined, () => undefined), () => api._addDeviceProvisioner.lookup({}, 'k')]) {
+    for (const call of [
+      () => api._addDeviceProvisioner.context(),
+      () => api._addDeviceProvisioner.plan([], 'd'),
+      () => api._addDeviceProvisioner.apply({}, () => undefined, () => undefined),
+      () => api._addDeviceProvisioner.lookup({}, 'k'),
+      () => api._addDeviceProvisioner.planUndo({}),
+      () => api._addDeviceProvisioner.undo({}, null, () => undefined, () => undefined),
+    ]) {
       await expect(call()).rejects.toThrow('Cadastro disponível apenas para usuários MYIO.');
     }
     expect(create).not.toHaveBeenCalled();
@@ -162,12 +177,40 @@ describe('MAIN_VIEW — provisioner publicado', () => {
     expect(core.apply).not.toHaveBeenCalled();
   });
 
+  it('Slice D: planUndo/undo delegam à biblioteca, atrás do MESMO gate MYIO, conferido a cada chamada', async () => {
+    const { api, win, core } = load();
+    const p = api._wizardPublishedProvisioner();
+    const onEvent = () => undefined;
+    const persist = () => undefined;
+    const acceptance = { plan: { ok: true }, acceptedAt: 'x' };
+    expect(await p.planUndo({ batchId: 'b' })).toBe('undo-plan');
+    expect(await p.undo({ batchId: 'b' }, acceptance, onEvent, persist)).toBe('undone');
+    expect(await p.undo({ batchId: 'b' }, null, onEvent, persist)).toBe('undone');
+    expect(core.planUndo).toHaveBeenCalledWith({ batchId: 'b' });
+    expect(core.undo).toHaveBeenNthCalledWith(1, { batchId: 'b' }, acceptance, onEvent, persist);
+    expect(core.undo).toHaveBeenNthCalledWith(2, { batchId: 'b' }, null, onEvent, persist);
+
+    // perder o SuperAdmin com o modal aberto bloqueia o desfazer (inclusive a retomada)
+    win.MyIOUtils.SuperAdmin = false;
+    await expect(p.planUndo({ batchId: 'b' })).rejects.toThrow(/apenas para usuários MYIO/);
+    await expect(p.undo({ batchId: 'b' }, null, onEvent, persist)).rejects.toThrow(/apenas para usuários MYIO/);
+    expect(core.planUndo).toHaveBeenCalledTimes(1);
+    expect(core.undo).toHaveBeenCalledTimes(2);
+  });
+
+  it('Slice D: núcleo de uma lib sem o desfazer ⇒ erro claro, nenhuma requisição', async () => {
+    const { api, fetchMock } = load({ coreWithoutUndo: true });
+    await expect(api._addDeviceProvisioner.planUndo({})).rejects.toThrow(/sem o desfazer do wizard/);
+    await expect(api._addDeviceProvisioner.undo({}, null, () => undefined, () => undefined)).rejects.toThrow(/sem o desfazer do wizard/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('biblioteca antiga (sem createAddDeviceProvisioner) ⇒ nada é publicado: o TELEMETRY cai no modal anterior', () => {
     const { api } = load({ hasCore: false });
     expect(api._wizardPublishedProvisioner()).toBeUndefined();
   });
 
-  it('o bloco não introduz credencial nova nem DELETE/PUT', () => {
+  it('o bloco não introduz credencial nova nem monta DELETE/PUT por conta própria (o método vem da biblioteca)', () => {
     const b = block();
     expect(b).not.toMatch(/DELETE|'PUT'|"PUT"/);
     expect(b).not.toMatch(/(api[_-]?key|secret|password|senha)\s*[:=]\s*['"`]/i);

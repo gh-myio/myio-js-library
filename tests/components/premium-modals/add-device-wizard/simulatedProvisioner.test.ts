@@ -54,7 +54,7 @@ describe('dry run (plan)', () => {
     // endereço CALCULADO do slaveId (regra: > 253 ⇒ addr_high 249, addr_low recomeça em 1)
     expect(plan.items.map((i) => [i.addrLow, i.addrHigh])).toEqual([[70, 249], [71, 249], [72, 249]]);
     expect(plan.items.every((i) => i.identifier === 'L501' && i.deviceProfile === '3F_MEDIDOR')).toBe(true);
-    expect(plan.centrals).toEqual([{ id: CENTRAL_ID, name: 'Central SMG-LOJAS', online: true, mqtt: 'enable' }]);
+    expect(plan.centrals).toEqual([{ id: CENTRAL_ID, name: 'Central SMG-LOJAS', online: true, mqtt: 'enable', hardwareId: null }]);
     expect(plan.assetsToCreate).toEqual([]);
     expect(plan.warnings.length).toBe(3); // "já existe; o nome será _n"
   });

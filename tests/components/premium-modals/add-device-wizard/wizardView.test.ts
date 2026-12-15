@@ -516,7 +516,7 @@ describe('wizard — rascunhos e operações', () => {
     expect(storage.listDrafts()).toHaveLength(1);
   });
 
-  it('operação com efeito externo: só "Retomar" — sem editar, remover nem descartar; a retomada repete o plano congelado', async () => {
+  it('operação com efeito externo: "Retomar" ou "Desfazer lote…" (Slice D) — sem editar, remover nem descartar; a retomada repete o plano congelado', async () => {
     const o = await open({ failures: [{ op: 'tb.createDevice', mode: 'reject', match: '3F SMG_L501_3' }] });
     await fillSiblings(o, 3);
     await press(o, 'next');
@@ -536,16 +536,18 @@ describe('wizard — rascunhos e operações', () => {
     expect(rec.textContent).toContain('3F SMG_L501_3');
     expect(rec.textContent).toMatch(/slaveId 324/);
     expect(rec.querySelector('[data-act="verify"]')?.textContent).toBe('Verificar de novo');
-    expect(o.root.querySelector('[data-act*="delete"], [data-act*="undo"]')).toBeNull();
+    // não há exclusão direta: a única remoção é o "Desfazer lote…" (Slice D), que só abre o plano de desfazer (dry run)
+    expect(o.root.querySelector('[data-act*="delete"]')).toBeNull();
+    expect(Array.from(o.root.querySelectorAll('[data-act*="undo"]')).map((b) => b.textContent)).toEqual(['Desfazer lote…']);
     o.w.close();
 
-    // reabrir: a operação aparece em "Operações em andamento", só com Retomar
+    // reabrir: a operação aparece em "Operações em andamento", com Retomar e Desfazer lote…
     const again = await open({ world: o.world, backend: o.backend });
     expect(again.w.getState().phase).toBe('entry');
     expect(text(again.root)).toContain('Operações em andamento');
     expect(text(again.root)).toContain('Gravação parcial — retomar');
     const card = again.root.querySelector('[data-op]')!;
-    expect(Array.from(card.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Retomar']);
+    expect(Array.from(card.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Retomar', 'Desfazer lote…']);
     expect(again.root.querySelector('[data-act="discard-draft"], [data-act="archive-op"], [data-act="edit"], [data-act="remove"]')).toBeNull();
 
     click(again.root, '[data-act="resume-op"]');

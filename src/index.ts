@@ -1648,6 +1648,8 @@ export type {
 export {
   openAddDeviceWizard,
   DEVICES_PROVISIONED_EVENT,
+  // Slice D — "Desfazer lote": evento dos devices removidos
+  DEVICES_UNPROVISIONED_EVENT,
   pickCentral as pickAddDeviceCentral,
   deviceNameFor as addDeviceNameFor,
   assetNameFor as addDeviceAssetNameFor,
@@ -1660,6 +1662,9 @@ export {
   // Slice C: provisioner REAL — o transporte (URLs, tokens) é injetado pelo MAIN_VIEW
   createAddDeviceProvisioner,
   modbusAddressFor as addDeviceModbusAddressFor,
+  // ids da central: host físico (`hardwareId || id`) × referência (`id`, inclusive o gatewayId do Ingestion)
+  centralHostIdOf as addDeviceCentralHostIdOf,
+  ingestionGatewayIdOf as addDeviceIngestionGatewayIdOf,
 } from './components/premium-modals/add-device-wizard';
 export type {
   OpenAddDeviceWizardParams,
@@ -1682,6 +1687,9 @@ export type {
   WizardHttp as AddDeviceWizardHttp,
   WizardHttpResponse as AddDeviceWizardHttpResponse,
   WizardHttpSystems as AddDeviceWizardHttpSystems,
+  UndoBatchPlan as AddDeviceUndoBatchPlan,
+  UndoBatchResult as AddDeviceUndoBatchResult,
+  UndoAcceptance as AddDeviceUndoAcceptance,
 } from './components/premium-modals/add-device-wizard';
 export type {
   ConfirmDialogParams,
