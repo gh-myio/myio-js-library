@@ -1,6 +1,7 @@
-// RFC-0243 O-11 (união) — dados comerciais (ABL / contrato / segmento / atividade) sincronizam com
-// (a) o gêmeo do ThingsBoard (findCommercialTwins, como hoje) + (b) os irmãos do espaço no painel
-// (findSpaceSiblings), de-duplicados por TB id, sem o device aberto, sem diálogo.
+// RFC-0243 O-11 (união) + ED-1517 — os dispositivos do mesmo LUC são (a) o gêmeo do ThingsBoard
+// (findCommercialTwins) + (b) os irmãos do espaço no painel (findSpaceSiblings), de-duplicados por
+// TB id, sem o device aberto. ED-1517: deixam de receber os dados comerciais em silêncio — só com
+// "Aplicar em todos" no diálogo dos associados (o controller resolve a lista e grava).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // central-settings estende SettingsModalView: importar antes evita o ciclo de import no jsdom
 import '../../../src/components/premium-modals/central-settings';
@@ -116,6 +117,8 @@ interface Opts {
   panel?: Record<string, SpaceSibling[]>;
   panelThrows?: boolean;
   failIds?: string[];
+  /** TB ids whose current values cannot be read (ED-1517) */
+  currentFails?: string[];
 }
 
 async function openModal(opts: Opts = {}) {
@@ -144,10 +147,14 @@ async function openModal(opts: Opts = {}) {
     }),
   };
   const fetcher = {
-    fetchCurrentSettings: vi.fn(async () => ({
-      entity: { label: 'LOJA 101 ÁGUA' },
-      attributes: { identifier: 'L101', abl: 'antigo' },
-    })),
+    fetchCurrentSettings: vi.fn(async (id: string) => {
+      if (id === 'tb-open') return { entity: { label: 'LOJA 101 ÁGUA' }, attributes: { identifier: 'L101', abl: 'antigo' } };
+      if (opts.currentFails?.includes(id)) return { attributes: { identifier: 'L101' } }; // entidade falhou
+      return {
+        entity: { label: `Label ${id}` },
+        attributes: { identifier: 'L101', abl: `abl-${id}`, ...(id === 'tb-e1' ? { gcdrDeviceId: 'g-e1' } : {}) },
+      };
+    }),
   };
   if (opts.panel) {
     (window as any).MyIOOrchestrator.findDevicesByIdentifier = vi.fn((identifier: string) => {
@@ -184,127 +191,141 @@ async function openModal(opts: Opts = {}) {
 }
 
 const FORM = { identifier: 'L101', abl: '120 m²', contract: 'C-1' };
+const CHANGES = [
+  { field: 'abl', label: 'ABL', from: 'antigo', to: '120 m²' },
+  { field: 'contract', label: 'Contrato', from: '', to: 'C-1' },
+];
+const resolve = (m: { controller: any }, identifier = 'L101') => m.controller.resolveLucAssociates(identifier);
+const ids = (list: Array<{ tbId: string }>) => list.map((a) => a.tbId);
+const allMeta = (associates: any[], generalChanges: any[] = CHANGES) => ({
+  generalChanges,
+  associatesChange: {
+    scope: 'all',
+    associates,
+    lookupIdentifier: 'L101',
+    origin: { tbDeviceId: 'tb-open', label: 'LOJA 101 ÁGUA', identifier: 'L101' },
+  },
+  changedBy: { id: '', email: 'operador@example.com', name: '' },
+});
 
-describe('SettingsController — O-11 união gêmeo do TB + irmãos do painel', () => {
-  it('união com de-dup: o device achado pelos dois lados é gravado uma vez; irmão fora de loja não', async () => {
+describe('SettingsController — ED-1517 associados do LUC (gêmeo do TB + irmãos do painel)', () => {
+  it('resolução: união com de-dup, qualquer domínio (temperatura entra), valores atuais lidos do TB', async () => {
     const m = await openModal({
       tb: { L101: [tbRow('tb-e1', 'L101', { abl: '90' })] },
       panel: { L101: [sib('tb-e1', '3F_MEDIDOR'), sib('tb-h2', 'HIDROMETRO'), sib('tb-term', 'TERMOSTATO')] },
     });
-    await m.save(FORM);
+    const list = await resolve(m);
 
-    expect(m.writes()).toEqual(['tb-open', 'tb-e1', 'tb-h2']);
-    expect(m.persister.saveServerScopeAttributes.mock.calls[1][1]).toMatchObject({ abl: '120 m²', contract: 'C-1' });
+    expect(ids(list)).toEqual(['tb-e1', 'tb-h2', 'tb-term']);
+    expect(list[0]).toMatchObject({ source: 'both', gcdrDeviceId: 'g-e1', label: 'Label tb-e1' });
+    expect(list[0].current).toMatchObject({ label: 'Label tb-e1', abl: 'abl-tb-e1' }); // TB vence o índice
+    expect(list[2].source).toBe('sibling');
     expect(m.tbQueries()).toHaveLength(1); // só a da abertura (LUC inalterado → reaproveita)
   });
 
-  it('só gêmeo do TB (painel sem irmãos)', async () => {
+  it('só gêmeo do TB (painel sem irmãos) → perfil oposto ao aberto', async () => {
     const m = await openModal({ tb: { L101: [tbRow('tb-e1', 'L101')] }, panel: { L101: [] } });
-    await m.save(FORM);
-    expect(m.writes()).toEqual(['tb-open', 'tb-e1']);
+    const list = await resolve(m);
+    expect(ids(list)).toEqual(['tb-e1']);
+    expect(list[0]).toMatchObject({ source: 'twin', deviceProfile: '3F_MEDIDOR', domain: 'energy' });
   });
 
-  it('só irmãos do painel (TB sem gêmeo) — inclusive outro sensor do MESMO perfil', async () => {
-    const m = await openModal({ tb: {}, panel: { L101: [sib('tb-h2', 'HIDROMETRO'), sib('tb-e3', '3F_MEDIDOR')] } });
-    await m.save(FORM);
-    expect(m.writes()).toEqual(['tb-open', 'tb-h2', 'tb-e3']);
-  });
-
-  it('sem resolver (MAIN antiga) → exatamente o comportamento de hoje: só o gêmeo do TB', async () => {
+  it('sem resolver (MAIN antiga) → só o gêmeo do TB; a nota avisa que a escolha é no salvar', async () => {
     const m = await openModal({ tb: { L101: [tbRow('tb-e1', 'L101')] } });
-    await m.save(FORM);
-    expect(m.writes()).toEqual(['tb-open', 'tb-e1']);
-    expect(m.tbQueries()).toHaveLength(1);
-    // nota de abertura continua mostrando o gêmeo
-    expect(document.querySelector('#commercial-twin-note')?.textContent).toContain('Label tb-e1');
+    expect(ids(await resolve(m))).toEqual(['tb-e1']);
+    const note = document.querySelector('#commercial-twin-note')?.textContent || '';
+    expect(note).toContain('Label tb-e1');
+    expect(note).toContain('você escolhe se aplica em todos');
   });
 
-  it('busca no TB falha → os irmãos do painel ainda são sincronizados', async () => {
+  it('busca no TB falha → os irmãos do painel ainda entram (nova tentativa no TB)', async () => {
     const m = await openModal({ tbFails: true, panel: { L101: [sib('tb-h2', 'HIDROMETRO')] } });
-    await m.save(FORM);
-    expect(m.commercialWrites()).toEqual(['tb-open', 'tb-h2']);
-    expect(m.tbQueries()).toHaveLength(2); // abertura falhou → nova tentativa no save
+    expect(ids(await resolve(m))).toEqual(['tb-h2']);
+    expect(m.tbQueries()).toHaveLength(2); // abertura falhou → nova tentativa
   });
 
-  it('resolver do painel falha → o gêmeo do TB ainda é sincronizado', async () => {
-    const m = await openModal({ tb: { L101: [tbRow('tb-e1', 'L101')] }, panel: { L101: [] }, panelThrows: true });
-    await m.save(FORM);
-    expect(m.writes()).toEqual(['tb-open', 'tb-e1']);
+  it('resolver do painel falha → o gêmeo do TB ainda entra; leitura do valor atual que falha → currentFailed', async () => {
+    const m = await openModal({
+      tb: { L101: [tbRow('tb-e1', 'L101')] },
+      panel: { L101: [] },
+      panelThrows: true,
+      currentFails: ['tb-e1'],
+    });
+    const list = await resolve(m);
+    expect(ids(list)).toEqual(['tb-e1']);
+    expect(list[0].currentFailed).toBe(true);
   });
 
-  it('falha parcial → resultado por id; a modal lista o sensor não atualizado; evento só com os gravados', async () => {
+  it('LUC diferente do da abertura → consulta o TB de novo com ele', async () => {
+    const m = await openModal({ tb: { L101: [tbRow('tb-e1', 'L101')], L102: [tbRow('tb-e9', 'L102')] }, panel: { L102: [] } });
+    expect(ids(await resolve(m, 'L102'))).toEqual(['tb-e9']);
+    expect(m.tbQueries()).toHaveLength(2);
+  });
+
+  it('salvar sem "Aplicar em todos" → SÓ o device aberto (O-11 automático removido)', async () => {
+    const m = await openModal({
+      tb: { L101: [tbRow('tb-e1', 'L101')] },
+      panel: { L101: [sib('tb-h2', 'HIDROMETRO')] },
+    });
+    await m.save(FORM, { generalChanges: CHANGES });
+    expect(m.writes()).toEqual(['tb-open']);
+    expect(events).toHaveLength(1);
+    expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-open']);
+
+    const scoped = { ...allMeta([]), associatesChange: { ...allMeta([]).associatesChange, scope: 'one' } };
+    await m.save(FORM, scoped);
+    expect(m.writes()).toEqual(['tb-open', 'tb-open']);
+  });
+
+  it('"Aplicar em todos" → grava os campos em cada associado (temperatura não recebe ABL), evento único + GCDR com origem', async () => {
+    const m = await openModal({
+      tb: { L101: [tbRow('tb-e1', 'L101', { abl: '90' })] },
+      panel: { L101: [sib('tb-h2', 'HIDROMETRO'), sib('tb-term', 'TERMOSTATO')] },
+    });
+    const associates = await resolve(m);
+    await m.save(FORM, allMeta(associates));
+
+    // irmãos do painel primeiro, depois o gêmeo só do TB; tb-term só receberia ABL/contrato → nada
+    expect(m.writes()).toEqual(['tb-open', 'tb-h2', 'tb-e1']);
+    expect(m.persister.saveServerScopeAttributes.mock.calls[1][1]).toMatchObject({ abl: '120 m²', contract: 'C-1' });
+    expect(m.persister.saveServerScopeAttributes.mock.calls[1][1]).not.toHaveProperty('identifier');
+
+    expect(events).toHaveLength(1);
+    const [evt] = events;
+    expect(evt.batchId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(evt.entities.map((e: any) => e.deviceId)).toEqual(['tb-open', 'tb-h2', 'tb-e1']);
+    const byId = Object.fromEntries(evt.entities.map((e: any) => [e.deviceId, e.changes]));
+    // `from` = valor atual lido antes do diálogo
+    expect(byId['tb-e1'].attributes.abl).toEqual({ from: 'abl-tb-e1', to: '120 m²' });
+
+    // GCDR: tb-e1 tem gcdrDeviceId → uma entrada com a origem e o batchId; tb-h2 não tem → só TB
+    await vi.waitFor(() => expect(m.g2Calls()).toHaveLength(1));
+    const [url, init] = m.g2Calls()[0] as any;
+    expect(url).toContain('/devices/g-e1/changes');
+    const body = JSON.parse(String(init.body));
+    expect(body.changes).toEqual([
+      { field: 'abl', from: 'abl-tb-e1', to: '120 m²' },
+      { field: 'contract', from: '', to: 'C-1' },
+    ]);
+    expect(body.origin).toEqual({ tbDeviceId: 'tb-open', gcdrDeviceId: null, label: 'LOJA 101 ÁGUA', identifier: 'L101' });
+    expect(body.batchId).toBe(evt.batchId);
+  });
+
+  it('falha parcial → resultado por id; a modal lista o dispositivo; evento só com os gravados', async () => {
     const m = await openModal({
       tb: { L101: [tbRow('tb-e1', 'L101')] },
       panel: { L101: [sib('tb-h2', 'HIDROMETRO')] },
       failIds: ['tb-h2'],
     });
-    await m.save(FORM);
+    await m.save(FORM, allMeta(await resolve(m)));
 
-    expect(m.writes()).toEqual(['tb-open', 'tb-e1', 'tb-h2']);
+    expect(m.writes()).toEqual(['tb-open', 'tb-h2', 'tb-e1']);
     await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('Dados de cadastro não replicados em Loja tb-h2 – TB-H2')
+      expect(document.body.textContent).toContain(
+        'Alteração não aplicada em 1 dispositivo do mesmo LUC: Label tb-h2 – TB-H2 (ABL, Contrato)'
+      )
     );
     expect(events).toHaveLength(1);
     expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-open', 'tb-e1']);
-  });
-
-  it('evento: UM myio:device-settings-changed com os irmãos gravados e os campos comerciais; sem fila GCDR', async () => {
-    const m = await openModal({
-      tb: { L101: [tbRow('tb-e1', 'L101', { abl: '90', contract: 'C-1' })] },
-      panel: { L101: [sib('tb-h2', 'HIDROMETRO')] },
-    });
-    await m.save(FORM);
-
-    expect(events).toHaveLength(1);
-    const [evt] = events;
-    expect(evt.source).toBe('general');
-    expect(evt.entities.map((e: any) => e.deviceId)).toEqual(['tb-open', 'tb-e1', 'tb-h2']);
-    const byId = Object.fromEntries(evt.entities.map((e: any) => [e.deviceId, e.changes]));
-    // gêmeo: `from` = valores lidos do TB; contrato igual → não é mudança
-    expect(byId['tb-e1']).toEqual({ attributes: { abl: { from: '90', to: '120 m²' } } });
-    // irmão do painel: valores anteriores desconhecidos → só `to`
-    expect(byId['tb-h2']).toEqual({ attributes: { abl: { to: '120 m²' }, contract: { to: 'C-1' } } });
-    // campos comerciais vão em `attributes` (informativos na MAIN, sem rehydrate) e nunca na fila GCDR
-    expect(byId['tb-h2'].identifier).toBeUndefined();
-    expect(m.g2Calls()).toHaveLength(0);
-  });
-
-  it('LUC trocado no mesmo save ("apenas este") → sincroniza com o espaço NOVO, não com o antigo', async () => {
-    const m = await openModal({
-      tb: { L101: [tbRow('tb-e1', 'L101')], L102: [tbRow('tb-e9', 'L102')] },
-      panel: { L101: [sib('tb-h2', 'HIDROMETRO')], L102: [sib('tb-h5', 'HIDROMETRO', 'L102')] },
-    });
-    await m.save(
-      { ...FORM, identifier: 'L102' },
-      { identifierChange: { from: 'L101', to: 'L102', scope: 'one', siblings: [sib('tb-h2', 'HIDROMETRO')] } }
-    );
-
-    expect(m.writes()).toEqual(['tb-open', 'tb-e9', 'tb-h5']);
-    expect(m.tbQueries()).toHaveLength(2); // abertura (L101) + save (L102)
-    const lastQuery = JSON.parse(String((m.tbQueries()[1] as any)[1].body));
-    expect(lastQuery.keyFilters[0].predicate.value.defaultValue).toBe('L102');
-  });
-
-  it('LUC trocado no mesmo save ("atualizar todos") → irmãos que receberam o LUC novo também recebem os dados', async () => {
-    const m = await openModal({
-      tb: { L101: [tbRow('tb-e1', 'L101')], L102: [] },
-      // índice da MAIN ainda não viu o LUC novo dos irmãos (só depois do evento)
-      panel: { L101: [sib('tb-h2', 'HIDROMETRO')], L102: [] },
-    });
-    await m.save(
-      { ...FORM, identifier: 'L102' },
-      { identifierChange: { from: 'L101', to: 'L102', scope: 'all', siblings: [sib('tb-h2', 'HIDROMETRO')] } }
-    );
-
-    // device, LUC do irmão, comercial do irmão
-    expect(m.writes()).toEqual(['tb-open', 'tb-h2', 'tb-h2']);
-    expect(m.persister.saveServerScopeAttributes.mock.calls[2][1]).toMatchObject({ abl: '120 m²' });
-    expect(m.commercialWrites()).not.toContain('tb-e1');
-    // um evento, o irmão aparece uma vez com LUC + dados comerciais
-    expect(events).toHaveLength(1);
-    const h2 = events[0].entities.find((e: any) => e.deviceId === 'tb-h2');
-    expect(events[0].entities.filter((e: any) => e.deviceId === 'tb-h2')).toHaveLength(1);
-    expect(h2.changes.identifier).toEqual({ from: 'L101', to: 'L102' });
-    expect(h2.changes.attributes.abl).toEqual({ to: '120 m²' });
   });
 });

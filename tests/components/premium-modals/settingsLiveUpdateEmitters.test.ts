@@ -129,10 +129,15 @@ async function openGeral(
   } = {}
 ) {
   const fetcher = {
-    fetchCurrentSettings: vi.fn(async () => ({
-      entity: { label: opts.tbLabel ?? 'outback' },
-      attributes: { floor: 'L1', identifier: 'L-112', ...(opts.attributes || {}) },
-    })),
+    fetchCurrentSettings: vi.fn(async (id: string) =>
+      // ED-1517: current values of the TB twin (associate), read before the dialog
+      id === 'tb-twin'
+        ? { entity: { label: 'LOJA 112 AGUA' }, attributes: { identifier: 'L-112', abl: '100' } }
+        : {
+            entity: { label: opts.tbLabel ?? 'outback' },
+            attributes: { floor: 'L1', identifier: 'L-112', ...(opts.attributes || {}) },
+          }
+    ),
   };
   const controller = new SettingsController({
     deviceId: 'tb-dev-1',
@@ -154,10 +159,18 @@ async function openGeral(
     el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  const save = async (confirmLabel = false) => {
+  // ED-1413 (aba Geral): any changed field asks for one confirmation before saving
+  /** `confirm`: the primary button (Confirmar / "Apenas este"); a label: that dialog button. */
+  const save = async (confirm: boolean | string = false) => {
     document.querySelector<HTMLButtonElement>('.btn-save')!.click();
     await flush();
-    if (confirmLabel) {
+    await flush();
+    if (typeof confirm === 'string') {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.myio-dialog__btn'))
+        .find((b) => b.textContent === confirm)
+        ?.click();
+      await flush();
+    } else if (confirm) {
       document.querySelector<HTMLButtonElement>('.myio-dialog__btn--primary')?.click();
       await flush();
     }
@@ -201,7 +214,7 @@ describe('SettingsController — evento construído a partir das gravações (AC
     const { setField, save } = await openGeral({ deviceType: 'ELEVADOR', deviceProfile: 'ELEVADOR' });
     setField('normalLimitDownConsumption', '10');
     setField('normalLimitUpConsumption', '500');
-    await save();
+    await save(true);
 
     await vi.waitFor(() => expect(events).toHaveLength(1));
     const body = writesTo(requests, 'tb-dev-1')[0].body;
@@ -263,17 +276,18 @@ describe('SettingsController — evento construído a partir das gravações (AC
     await vi.waitFor(() => expect(events).toHaveLength(1));
 
     installTransport(); // agora os atributos passam
-    await save(); // etiqueta já está no TB (estado carregado atualizado) → só o andar
+    // etiqueta já está no TB (estado carregado atualizado) → só o andar, que ainda pede confirmação
+    await save(true);
     await vi.waitFor(() => expect(events).toHaveLength(2));
     expect(events[1].entities[0].changes.label).toBeUndefined();
     expect(events[1].entities[0].changes.attributes.floor.to).toBe('L3');
   });
 
-  it('gêmeo da loja com falha → emite o device; gêmeo OK → uma entidade por device gravado', async () => {
+  it('gêmeo da loja ("Aplicar em todos") com falha → emite o device; gêmeo OK → uma entidade por device gravado', async () => {
     installTransport({ twin: true, attrs: { 'tb-twin': 500 } });
     const a = await openGeral({ customerId: 'cust-1' });
     a.setField('abl', '200');
-    await a.save();
+    await a.save('Aplicar em todos');
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-dev-1']);
     expect(events[0].entities[0].changes.attributes.abl.to).toBe('200');
@@ -283,11 +297,21 @@ describe('SettingsController — evento construído a partir das gravações (AC
     const requests = installTransport({ twin: true });
     const b = await openGeral({ customerId: 'cust-1' });
     b.setField('abl', '200');
-    await b.save();
+    await b.save('Aplicar em todos');
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-dev-1', 'tb-twin']);
     expect(events[0].entities[1].changes.attributes.abl).toEqual({ from: '100', to: '200' });
     expect(writesTo(requests, 'tb-twin')[0].body.abl).toBe('200');
+  });
+
+  it('ED-1517: gêmeo da loja com "Apenas este" → só o device aberto é gravado (sem sincronização automática)', async () => {
+    const requests = installTransport({ twin: true });
+    const c = await openGeral({ customerId: 'cust-1' });
+    c.setField('abl', '200');
+    await c.save('Apenas este');
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(events[0].entities.map((e: any) => e.deviceId)).toEqual(['tb-dev-1']);
+    expect(writesTo(requests, 'tb-twin')).toHaveLength(0);
   });
 });
 

@@ -22,7 +22,7 @@
  */
 import { MyIOToast } from '../../../MyIOToast';
 import { resolveApi, type DeviceOpsApiConfig } from '../myio-ops/DeviceOpsTabs';
-import type { ChangeAuthor } from '../types';
+import type { ChangeAuthor, ChangeOrigin } from '../types';
 
 export const DEVICE_CHANGES_QUEUE_KEY = 'myio:gcdr-device-changes:queue';
 export const DEVICE_CHANGE_SOURCE = 'tb-settings-modal';
@@ -41,6 +41,10 @@ export const LABEL_CHANGE_FATAL_WARNING = 'Etiqueta salva, mas o registro no his
 export const IDENTIFIER_CHANGE_RETRY_WARNING =
   'LUC salvo, mas o registro no histórico falhou — tentaremos de novo';
 export const IDENTIFIER_CHANGE_FATAL_WARNING = 'LUC salvo, mas o registro no histórico falhou.';
+/** ED-1413 (aba Geral): one save that changed several fields (or a field other than label/LUC). */
+export const GENERAL_CHANGE_RETRY_WARNING =
+  'Alterações salvas, mas o registro no histórico falhou — tentaremos de novo';
+export const GENERAL_CHANGE_FATAL_WARNING = 'Alterações salvas, mas o registro no histórico falhou.';
 
 export interface DeviceFieldChange {
   field: string;
@@ -62,6 +66,12 @@ export interface DeviceChangeBody {
    * zod schema strips unknown keys, so sending it is harmless.
    */
   batchId?: string;
+  /**
+   * ED-1517: the change was replicated from another device of the same LUC ("Aplicar em
+   * todos"). GCDR (ED-1517 back) appends "· replicado de **X** (mesmo LUC **Y**)" to the
+   * `system` annotation; parsed apart from the change set, so the idempotency hash is the same.
+   */
+  origin?: ChangeOrigin;
 }
 
 export interface DeviceChangeEntry {
@@ -190,13 +200,21 @@ function removeEntry(storage: Storage | null, changeId: string): void {
 
 // ─── Entry + transport ───────────────────────────────────────────────────────
 
-export function buildLabelChangeEntry(input: {
+/**
+ * ED-1413 (aba Geral): ONE entry for every field a save changed on a device — GCDR turns
+ * the change set into one `system` annotation. `changes` in form order, each field once.
+ * `batchId` = the "atualizar todos" of a changed identifier (RFC-0243 A2) or the "Aplicar em
+ * todos" of the associates (ED-1517), if any; `origin` = replicated from another device (ED-1517).
+ */
+export function buildDeviceChangesEntry(input: {
   gcdrDeviceId: string;
   tbDeviceId?: string;
-  from: string;
-  to: string;
+  changes: DeviceFieldChange[];
   changedBy?: ChangeAuthor;
   scope?: string;
+  batchId?: string;
+  /** ED-1517: replicated from another device of the same LUC. */
+  origin?: ChangeOrigin;
   now?: () => number;
 }): DeviceChangeEntry {
   const changeId = newChangeId();
@@ -210,10 +228,35 @@ export function buildLabelChangeEntry(input: {
     body: {
       changeId,
       source: DEVICE_CHANGE_SOURCE,
-      changes: [{ field: 'label', from: input.from, to: input.to }],
+      changes: input.changes.map((c) => ({ field: c.field, from: c.from, to: c.to })),
       ...(input.changedBy ? { changedBy: input.changedBy } : {}),
+      ...(input.batchId ? { batchId: input.batchId } : {}),
+      ...(input.origin ? { origin: input.origin } : {}),
     },
   };
+}
+
+/** Warnings of a recorded change: label-only and LUC-only keep their own texts. */
+export function deviceChangeMessages(fields: string[]): RecordMessages {
+  if (fields.length === 1 && fields[0] === 'label') {
+    return { retry: LABEL_CHANGE_RETRY_WARNING, fatal: LABEL_CHANGE_FATAL_WARNING };
+  }
+  if (fields.length === 1 && fields[0] === 'identifier') {
+    return { retry: IDENTIFIER_CHANGE_RETRY_WARNING, fatal: IDENTIFIER_CHANGE_FATAL_WARNING };
+  }
+  return { retry: GENERAL_CHANGE_RETRY_WARNING, fatal: GENERAL_CHANGE_FATAL_WARNING };
+}
+
+export function buildLabelChangeEntry(input: {
+  gcdrDeviceId: string;
+  tbDeviceId?: string;
+  from: string;
+  to: string;
+  changedBy?: ChangeAuthor;
+  scope?: string;
+  now?: () => number;
+}): DeviceChangeEntry {
+  return buildDeviceChangesEntry({ ...input, changes: [{ field: 'label', from: input.from, to: input.to }] });
 }
 
 /**
@@ -230,22 +273,7 @@ export function buildIdentifierChangeEntry(input: {
   batchId?: string;
   now?: () => number;
 }): DeviceChangeEntry {
-  const changeId = newChangeId();
-  return {
-    changeId,
-    gcdrDeviceId: input.gcdrDeviceId,
-    tbDeviceId: input.tbDeviceId,
-    scope: input.scope || undefined,
-    createdAt: new Date((input.now ?? Date.now)()).toISOString(),
-    attempts: 0,
-    body: {
-      changeId,
-      source: DEVICE_CHANGE_SOURCE,
-      changes: [{ field: 'identifier', from: input.from, to: input.to }],
-      ...(input.changedBy ? { changedBy: input.changedBy } : {}),
-      ...(input.batchId ? { batchId: input.batchId } : {}),
-    },
-  };
+  return buildDeviceChangesEntry({ ...input, changes: [{ field: 'identifier', from: input.from, to: input.to }] });
 }
 
 /** One device whose identifier reached ThingsBoard (RFC-0243 A2). */

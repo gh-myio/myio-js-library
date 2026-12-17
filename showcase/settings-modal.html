@@ -272,6 +272,22 @@ MyIOLibrary.openDashboardPopupSettings({
     </div>
 
     <div class="demo-container">
+        <h2>🔗 LUC com dispositivos associados (ED-1517)</h2>
+        <p class="description">
+            Loja <code>LUC-101</code> com medidor de energia (aberto), hidrômetro e sensor de temperatura.
+            Altere Etiqueta / Andar / ABL / Identificador e salve: um único diálogo lista o de/para, os associados
+            com o valor atual de cada um e as opções <b>Cancelar / Apenas este / Aplicar em todos</b>.
+            ThingsBoard e GCDR são simulados (stub de <code>fetch</code>); o painel abaixo mostra o que foi gravado.
+        </p>
+        <button class="demo-button" onclick="openLucDemo('with')">Abrir medidor com associados (LUC-101)</button>
+        <button class="demo-button secondary" onclick="openLucDemo('alone')">Abrir medidor sem associados (LUC-999)</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-left:12px;">
+            <input type="checkbox" id="lucFailHid" /> falhar a gravação no hidrômetro
+        </label>
+        <pre id="lucLog" class="code-block" style="max-height:260px;overflow:auto;white-space:pre-wrap;">(nada gravado ainda)</pre>
+    </div>
+
+    <div class="demo-container">
         <h2>🧪 Interactive Testing</h2>
         <p class="description">
             Configure your own settings modal parameters and test the API.
@@ -558,6 +574,113 @@ function openDeviceSettings() {
             }, 5000);
         }
         
+        // ─── ED-1517: LUC com dispositivos associados (TB + GCDR simulados) ───────────
+        const lucDevices = {
+            'demo-3f-luc': { name: '3F-LUC-101', label: 'OUTBACK', profile: '3F_MEDIDOR', domain: 'energy', gcdr: 'gcdr-3f-luc',
+                attrs: { identifier: 'LUC-101', floor: 'L1', abl: '120', contract: 'C-77', gcdrDeviceId: 'gcdr-3f-luc' } },
+            'demo-hid-luc': { name: 'HID-LUC-101', label: 'OUTBACK ÁGUA', profile: 'HIDROMETRO', domain: 'water', gcdr: 'gcdr-hid-luc',
+                attrs: { identifier: 'luc-101', floor: '', abl: '90', gcdrDeviceId: 'gcdr-hid-luc' } },
+            'demo-temp-luc': { name: 'TEMP-LUC-101', label: 'OUTBACK SALÃO', profile: 'TERMOSTATO', domain: 'temperature', gcdr: null,
+                attrs: { identifier: 'LUC-101 ', floor: 'L1' } },
+            'demo-3f-alone': { name: '3F-LUC-999', label: 'QUIOSQUE', profile: '3F_MEDIDOR', domain: 'energy', gcdr: 'gcdr-3f-alone',
+                attrs: { identifier: 'LUC-999', floor: 'L2', abl: '12', gcdrDeviceId: 'gcdr-3f-alone' } },
+        };
+        let lucLogLines = [];
+        let lucFetchInstalled = false;
+        const lucRealFetch = window.fetch.bind(window);
+
+        function lucLog(line) {
+            lucLogLines.push(line);
+            document.getElementById('lucLog').textContent = lucLogLines.join('\n');
+        }
+        function lucJson(body, status = 200) {
+            return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        }
+        function installLucFetchStub() {
+            if (lucFetchInstalled) return;
+            lucFetchInstalled = true;
+            window.fetch = async (input, init = {}) => {
+                const url = String(input && input.url ? input.url : input);
+                const method = (init.method || 'GET').toUpperCase();
+                const body = init.body ? JSON.parse(String(init.body)) : undefined;
+                let m;
+                if ((m = url.match(/\/api\/v1\/devices\/([^/]+)\/changes$/)) && method === 'POST') {
+                    const origin = body.origin ? ` · replicado de ${body.origin.label} (LUC ${body.origin.identifier})` : '';
+                    lucLog(`GCDR ${m[1]}: ${body.changes.map((c) => `${c.field} "${c.from ?? ''}" → "${c.to}"`).join('; ')}${origin}${body.batchId ? ` [batch ${body.batchId.slice(0, 8)}]` : ''}`);
+                    return lucJson({ data: { duplicate: false } }, 201);
+                }
+                if (url.includes('/api/v1/annotations')) return lucJson({ data: { items: [], pagination: { hasMore: false } } });
+                if (url.includes('/api/auth/user')) return lucJson({ id: { id: 'user-1' }, email: 'operador@myio.com.br', firstName: 'Operador' });
+                if ((m = url.match(/\/api\/plugins\/telemetry\/DEVICE\/([^/]+)\/values\/attributes/))) {
+                    const d = lucDevices[m[1]];
+                    return lucJson(d ? Object.entries(d.attrs).map(([key, value]) => ({ key, value, lastUpdateTs: Date.now() })) : []);
+                }
+                if ((m = url.match(/\/api\/plugins\/telemetry\/DEVICE\/([^/]+)\/attributes\/SERVER_SCOPE$/)) && method === 'POST') {
+                    const d = lucDevices[m[1]];
+                    if (m[1] === 'demo-hid-luc' && document.getElementById('lucFailHid').checked) {
+                        lucLog(`TB  ${m[1]}: ✗ HTTP 500 (simulado)`);
+                        return new Response('falha simulada', { status: 500 });
+                    }
+                    const shown = Object.entries(body).filter(([k]) => k !== 'lastUpdatedTime').map(([k, v]) => `${k}="${v}"`).join(', ');
+                    lucLog(`TB  ${m[1]}: ${shown}`);
+                    if (d) Object.assign(d.attrs, body);
+                    return lucJson({});
+                }
+                if ((m = url.match(/\/api\/device\/([^/?]+)$/)) && method === 'GET') {
+                    const d = lucDevices[m[1]];
+                    if (d) return lucJson({ id: { id: m[1], entityType: 'DEVICE' }, name: d.name, label: d.label, createdTime: Date.now() - 86400000 * 200, customerId: { id: 'demo-customer' } });
+                }
+                if (/\/api\/device$/.test(url) && method === 'POST') {
+                    const id = body?.id?.id;
+                    if (id === 'demo-hid-luc' && document.getElementById('lucFailHid').checked) {
+                        lucLog(`TB  ${id}: ✗ etiqueta HTTP 500 (simulado)`);
+                        return new Response('falha simulada', { status: 500 });
+                    }
+                    if (lucDevices[id]) lucDevices[id].label = body.label;
+                    lucLog(`TB  ${id}: label="${body.label}"`);
+                    return lucJson(body);
+                }
+                if (url.endsWith('/api/entitiesQuery/find')) return lucJson({ data: [] });
+                if (url.includes('demo-') || url.includes('/api/')) return lucJson([]);
+                return lucRealFetch(input, init);
+            };
+        }
+
+        function openLucDemo(kind) {
+            installLucFetchStub();
+            lucLogLines = [];
+            document.getElementById('lucLog').textContent = '(nada gravado ainda)';
+            const deviceId = kind === 'with' ? 'demo-3f-luc' : 'demo-3f-alone';
+            const d = lucDevices[deviceId];
+            window.MyIOOrchestrator = Object.assign(window.MyIOOrchestrator || {}, {
+                gcdrApiBaseUrl: 'https://gcdr.demo',
+                gcdrApiKey: 'gcdr_demo_key',
+                gcdrTenantId: 'demo-tenant',
+                gcdrCustomerId: 'demo-customer',
+                // MAIN_VIEW v-5.2.0: devices of this dashboard with the same identifier, any domain
+                findDevicesByIdentifier: (identifier) =>
+                    Object.entries(lucDevices)
+                        .filter(([, x]) => String(x.attrs.identifier).trim().toLowerCase() === String(identifier).trim().toLowerCase())
+                        .map(([tbId, x]) => ({ tbId, name: x.name, label: x.label, deviceProfile: x.profile, domain: x.domain, identifier: x.attrs.identifier, gcdrDeviceId: x.gcdr })),
+            });
+            MyIOLibrary.openDashboardPopupSettings({
+                deviceId,
+                deviceName: d.name,
+                label: d.label,
+                jwtToken: 'demo-jwt-token',
+                domain: 'energy',
+                deviceType: '3F_MEDIDOR',
+                deviceProfile: '3F_MEDIDOR',
+                customerId: 'demo-customer',
+                gcdrDeviceId: d.gcdr,
+                userEmail: 'operador@myio.com.br',
+                holdingAdmin: true, // Identificador e dados comerciais editáveis
+                api: { tbBaseUrl: window.location.origin },
+                onSaved: () => showStatus('Salvo — veja o painel do ED-1517', 'success'),
+                onError: (error) => showStatus(`Erro: ${error.message}`, 'error'),
+            });
+        }
+
         // Initialize demo
         console.log('[Demo] Settings Modal Demo loaded');
         console.log('[Demo] MyIOLibrary available:', typeof MyIOLibrary !== 'undefined');
