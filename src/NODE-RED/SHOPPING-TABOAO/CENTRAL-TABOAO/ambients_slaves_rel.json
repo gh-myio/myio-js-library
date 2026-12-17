@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Shopping Taboão - 2026-10-19 (Shopping Taboão)",
     "table": "ambients_rfir_slaves_rel",
-    "rowCount": 340,
-    "capturedAt": "2026-12-12 15:58 UTC",
+    "rowCount": 344,
+    "capturedAt": "2026-12-15 21:31 UTC",
     "source": "dump-cadastro.py → ssh root@200:223e:1e9f:71b9:f655:ed55:a5e8:295c · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -346,6 +346,10 @@
     {"created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T18:59:26.09786+00:00", "slave_id": 338, "ambient_id": 194},
     {"created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T18:59:26.09786+00:00", "slave_id": 339, "ambient_id": 194},
     {"created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T18:59:26.09786+00:00", "slave_id": 340, "ambient_id": 194},
-    {"created_at": "2026-11-18T14:15:26.604806+00:00", "updated_at": "2026-11-18T14:15:26.604806+00:00", "slave_id": 341, "ambient_id": 201}
+    {"created_at": "2026-11-18T14:15:26.604806+00:00", "updated_at": "2026-11-18T14:15:26.604806+00:00", "slave_id": 341, "ambient_id": 201},
+    {"created_at": "2026-12-15T21:13:08.026+00:00", "updated_at": "2026-12-15T21:13:08.026+00:00", "slave_id": 342, "ambient_id": 203},
+    {"created_at": "2026-12-15T21:13:08.057+00:00", "updated_at": "2026-12-15T21:13:08.057+00:00", "slave_id": 268, "ambient_id": 203},
+    {"created_at": "2026-12-15T21:15:25.444+00:00", "updated_at": "2026-12-15T21:15:25.444+00:00", "slave_id": 343, "ambient_id": 204},
+    {"created_at": "2026-12-15T21:15:25.463+00:00", "updated_at": "2026-12-15T21:15:25.463+00:00", "slave_id": 267, "ambient_id": 204}
   ]
 }

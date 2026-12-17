@@ -90,7 +90,8 @@ ssh -i id_rsa root@<ipv6-da-central>
 | Melicidade                                                                                                                                                                      | `200:43cb:c66:59be:9966:7330:8b9a:224`       | `05148707-6011-42fb-8b78-46f33a5ca988`     | —                    | —          |
 | Shopping Contagem                                                                                                                                                               | `200:12b0:b768:7ba0:32b5:1c15:bec7:33aa`     | `70b6d878-090f-4326-af18-2695396cbc67`     | —                    | —          |
 | ~~Shopping Capim Dourado~~ ⚠️ **INATIVADA 2026-07-30** — substituída pela central nova abaixo (central nova de fábrica, **sem restauração de banco**; pré-setup ainda pendente) | ~~`200:1e47:5d5e:d011:a88c:6f1b:fda2:622d`~~ | ~~`988433ae-88c1-49b1-b43b-e08592ae3005`~~ | —                    | —          |
-| Shopping Capim Dourado 2.0 - 2026-07-30                                                                                                                                         | `200:9738:d165:f821:68d3:2852:d822:a748`     | `84638207-ac49-4adf-a033-4731dbb920c2`     | `75.216.106.156`     | `102`      |
+| ~~Shopping Capim Dourado 2.0 - 2026-07-30~~ ⚠️ **SUBSTITUÍDA 2026-12-17** — substituída pela central nova abaixo (restore do banco desta; ainda estava ligada e medindo no momento do restore) | ~~`200:9738:d165:f821:68d3:2852:d822:a748`~~ | ~~`84638207-ac49-4adf-a033-4731dbb920c2`~~ | ~~`75.216.106.156`~~ | ~~`102`~~  |
+| Shopping Capim Dourado - NOVA - 2026-12-17 (restore do backup de 2026-12-17 04:40 UTC da central 2.0; Central ID/Freq. herdados do restore, conferidos no `environment`)          | `200:48fd:3d72:aa98:72a0:cec3:dc4f:3e5c`     | `849e256a-bcc5-4916-9860-c957ef612a34`     | `75.216.106.156`     | `102`      |
 | ~~West Plaza~~ ⚠️ **SUBSTITUÍDA 2026-09-28** — substituída pela central nova abaixo                                                                                             | ~~`203:1211:7a3a:89f:4ce2:4482:13:e8b`~~     | ~~`1982b47d-2e82-40df-94cc-f89ae12cba58`~~ | ~~`137.177.222.39`~~ | ~~`1117`~~ |
 | West Plaza - NOVA - 2026-09-28 (hardware da antiga central HCor NOVO 514-520; Central ID/Freq. conferidos no `environment` da central em 2026-12-09)                              | `200:4bfa:32e0:da5f:74bd:ab68:202b:20a7`     | `61b789a3-23cc-45b2-91a3-5ec1dfc2ac6d`     | `137.177.222.39`     | `117`      |
 | Goiabeiras Shopping                                                                                                                                                             | `200:658:d18d:2fc2:26ce:e013:29ac:5831`      | `9a99a1e2-b6de-47b7-962e-8675c8e81721`     | —                    | —          |
@@ -176,6 +177,15 @@ ssh -i id_rsa root@<ipv6-da-central>
 | Central Mogi Shopping - 2026-11-22 | `201:92b:2197:6dcc:9167:4be7:b2aa:896f` | `da4f38b5-06e6-4f86-8705-c1e23f2639f9` | `141.5.106.155` | `99`       |
 
 > **Central Mogi Shopping** (2026-11-22) — é a ex-**Central Deodoro - 2026-10-22** (Supervia), ex-"Central Backup Vitória 2", realocada. `central_uuid` = `da4f38b5-06e6-4f86-8705-c1e23f2639f9`. Central id `[141,5,106,155]` (`141.5.106.155`), frequência `99` (na Deodoro eram `18.196.25.155` / `20`). Holding ainda não informada. Scripts MQTT Sync em `src/NODE-RED/MOGI_SHOPPING/CENTRAL-MOGI/mqtt-sync/` **2026-11-22:** cadastro da Deodoro salvo em `src/NODE-RED/SUPERVIA/DEODORO/BKP-CADASTRO-2026-11-22/` + dump completo `/tmp/bkp-deodoro-full-2026-11-22.sql.gz` na central; banco limpo com `clear_all_data_central()` e MQTT Sync recriado (slave #1, addr 200/249). `provision_central` v5.7 instalado e `environment` gravado (`CENTRAL_ID` = `141.5.106.155`, `FREQUENCY` = `99`). Pendente: provisionar os devices do Mogi (`01`).
+
+#### Cliente: PARK LAGOS
+
+| Central            | IPv6                                     | Gateway ID                             | Central ID     | Frequência |
+| ------------------ | ---------------------------------------- | -------------------------------------- | -------------- | ---------- |
+| Park Lagos Energia | `200:90a0:828f:bb04:59f5:5790:75dd:2eb9` | `7670cc2c-6871-40d6-b7e7-2f76f48a1076` | `18.236.116.2` | `122`      |
+| Park Lagos Entrada | `202:a0f7:a11f:3adf:9e41:4720:e18c:3a31` | `7d6b329e-fe4c-4a44-b6e8-747af9e5ace8` | `84.58.33.223` | `24`       |
+
+> **Park Lagos** (adicionadas 2026-12-15, dados informados pelo Rodrigo) — **Energia**: `central_uuid` = `7670cc2c-6871-40d6-b7e7-2f76f48a1076`; central id `[18,236,116,2]`, frequência `122`. **Entrada**: `central_uuid` = `7d6b329e-fe4c-4a44-b6e8-747af9e5ace8`; central id `[84,58,33,223]`, frequência `24`. Holding ainda não informada.
 
 #### MYIO — PRÉ-SETUP (bancada / referência)
 
@@ -304,8 +314,11 @@ ssh -i id_rsa root@200:12b0:b768:7ba0:32b5:1c15:bec7:33aa
 # Shopping Capim Dourado (Soul Malls) — ⚠️ INATIVADA 2026-07-30 (substituída pela 2.0 abaixo)
 # ssh -i id_rsa root@200:1e47:5d5e:d011:a88c:6f1b:fda2:622d
 
-# Shopping Capim Dourado 2.0 - 2026-07-30 (Soul Malls) — central nova (sem restore de banco; pré-setup pendente)
-ssh -i id_rsa root@200:9738:d165:f821:68d3:2852:d822:a748
+# Shopping Capim Dourado 2.0 - 2026-07-30 (Soul Malls) — ⚠️ SUBSTITUÍDA 2026-12-17 (substituída pela NOVA abaixo)
+# ssh -i id_rsa root@200:9738:d165:f821:68d3:2852:d822:a748
+
+# Shopping Capim Dourado - NOVA - 2026-12-17 (Soul Malls) — restore do banco da 2.0 · Central ID 75.216.106.156 · Freq. 102
+ssh -i id_rsa root@200:48fd:3d72:aa98:72a0:cec3:dc4f:3e5c
 
 # West Plaza (Soul Malls) — ⚠️ SUBSTITUÍDA 2026-09-28
 # ssh -i id_rsa root@203:1211:7a3a:89f:4ce2:4482:13:e8b
@@ -371,6 +384,12 @@ ssh -i id_rsa root@200:223e:1e9f:71b9:f655:ed55:a5e8:295c
 
 # Central Mogi Shopping - 2026-11-22 (Mogi Shopping) — ex-"Central Deodoro - 2026-10-22"
 ssh -i id_rsa root@201:92b:2197:6dcc:9167:4be7:b2aa:896f
+
+# Park Lagos Energia (Park Lagos)
+ssh -i id_rsa root@200:90a0:828f:bb04:59f5:5790:75dd:2eb9
+
+# Park Lagos Entrada (Park Lagos)
+ssh -i id_rsa root@202:a0f7:a11f:3adf:9e41:4720:e18c:3a31
 
 # Central Pre-Setup (bancada / referência)
 ssh -i id_rsa root@204:12fb:5518:d04:d9e1:360d:4ab0:125b

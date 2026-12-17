@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Shopping Taboão - 2026-10-19 (Shopping Taboão)",
     "table": "slaves",
-    "rowCount": 340,
-    "capturedAt": "2026-12-12 15:58 UTC",
+    "rowCount": 342,
+    "capturedAt": "2026-12-15 21:31 UTC",
     "source": "dump-cadastro.py → ssh root@200:223e:1e9f:71b9:f655:ed55:a5e8:295c · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -346,6 +346,8 @@
     {"id": 338, "type": "infrared", "addr_low": 85, "addr_high": 249, "channels": 1, "name": "RM STB_RESERVA_13", "color": null, "code": "002-002-002-014", "clamp_type": null, "aggregate": true, "version": "7.0.0", "temperature_correction": 0, "config": null, "created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T18:59:26.09786+00:00"},
     {"id": 339, "type": "infrared", "addr_low": 86, "addr_high": 249, "channels": 1, "name": "RM STB_RESERVA_14", "color": null, "code": "002-002-002-014", "clamp_type": null, "aggregate": true, "version": "7.0.0", "temperature_correction": 0, "config": null, "created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T18:59:26.09786+00:00"},
     {"id": 340, "type": "infrared", "addr_low": 87, "addr_high": 249, "channels": 1, "name": "RM STB_RESERVA_15", "color": null, "code": "002-002-002-014", "clamp_type": null, "aggregate": true, "version": "7.0.0", "temperature_correction": 0, "config": null, "created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T18:59:26.09786+00:00"},
-    {"id": 341, "type": "three_phase_sensor", "addr_low": 88, "addr_high": 249, "channels": 0, "name": "3F STB_LOJA_004_MANUAL", "color": null, "code": null, "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-18T14:15:26.604806+00:00", "updated_at": "2026-11-18T14:15:26.604806+00:00"}
+    {"id": 341, "type": "three_phase_sensor", "addr_low": 88, "addr_high": 249, "channels": 0, "name": "3F STB_LOJA_004_MANUAL", "color": null, "code": null, "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": null, "created_at": "2026-11-18T14:15:26.604806+00:00", "updated_at": "2026-11-18T14:15:26.604806+00:00"},
+    {"id": 342, "type": "outlet", "addr_low": 254, "addr_high": 249, "channels": 2, "name": "Francoiu 3", "color": null, "code": "002-002-002-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"channelConfig": {"channel0": {"slaveId": 342, "channel": 0, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}}}, "created_at": "2026-12-15T16:59:29.733615+00:00", "updated_at": "2026-12-15T17:01:26.86+00:00"},
+    {"id": 343, "type": "outlet", "addr_low": 199, "addr_high": 249, "channels": 2, "name": "Francoiu 2", "color": null, "code": "002-002-002-012", "clamp_type": null, "aggregate": true, "version": "6.0.0", "temperature_correction": null, "config": {"channelConfig": {"channel0": {"slaveId": 343, "channel": 0, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}, "channel1": {"slaveId": 343, "channel": 1, "channel_type": "REMOTE_INPUT", "pulses": 1, "output": "HOLDING"}}}, "created_at": "2026-12-15T18:09:48.652367+00:00", "updated_at": "2026-12-15T21:23:51.591+00:00"}
   ]
 }

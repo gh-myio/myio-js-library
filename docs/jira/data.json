@@ -11,42 +11,42 @@
       "end": "2026-09-21",
       "state": "future"
     },
-    "generatedAt": "2026-12-14",
+    "generatedAt": "2026-12-15",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian",
     "scope": "Tickets em aberto (status != Concluído). Inclui Tarefa, Subtarefa e Bug. Exclui Épicos e História/Story."
   },
   "summary": {
-    "sprintOpen": 116,
-    "backlogOpen": 618,
-    "total": 734
+    "sprintOpen": 117,
+    "backlogOpen": 631,
+    "total": 748
   },
   "aggregates": {
     "sprint": {
       "byStatus": {
-        "PENDENTE": 9,
+        "PENDENTE": 10,
         "EM REVISÃO": 5,
-        "Itens Novos": 97,
-        "Em Andamento": 5
+        "Itens Novos": 96,
+        "Em Andamento": 6
       },
       "byType": {
-        "Tarefa": 109,
+        "Tarefa": 110,
         "Bug": 7
       },
       "byPriority": {
-        "Medium": 82,
+        "Medium": 83,
         "Highest": 13,
         "Low": 4,
         "High": 17
       },
       "byAssignee": {
         "Letícia Camargo": 20,
-        "Rodrigo Lago": 68,
+        "Rodrigo Lago": 69,
         "Victor Hugo da Silva": 25,
         "Luiz Guilherme Martinho Sampaio Ito": 2,
         "Leandro Gadioli Rodrigues": 1
       },
       "byGroup": {
-        "GCDR / Plataforma": 63,
+        "GCDR / Plataforma": 64,
         "Relatórios / Dashboard": 31,
         "Souza Aguiar": 2,
         "Shopping da Ilha / SDI": 2,
@@ -62,25 +62,25 @@
     },
     "backlog": {
       "byStatus": {
-        "Itens Novos": 216,
-        "EM REVISÃO": 13,
+        "Itens Novos": 228,
+        "EM REVISÃO": 14,
         "PENDENTE": 387,
         "Em Andamento": 2
       },
       "byType": {
-        "Tarefa": 468,
+        "Tarefa": 481,
         "Subtarefa": 106,
         "Bug": 44
       },
       "byPriority": {
         "High": 23,
-        "Medium": 576,
+        "Medium": 589,
         "Low": 11,
         "Lowest": 5,
         "Highest": 3
       },
       "byAssignee": {
-        "Rodrigo Lago": 143,
+        "Rodrigo Lago": 156,
         "Letícia Camargo": 38,
         "Luiz Guilherme Martinho Sampaio Ito": 382,
         "Leticia Saraiva": 5,
@@ -91,26 +91,26 @@
       "byGroup": {
         "Souza Aguiar": 3,
         "Relatórios / Dashboard": 19,
-        "GCDR / Plataforma": 131,
+        "GCDR / Plataforma": 134,
         "Raiz Educação": 2,
-        "Central / Firmware / HW": 393,
+        "Central / Firmware / HW": 395,
         "Contagem": 2,
         "Outros": 18,
-        "Sá Cavalcante": 6,
+        "Sá Cavalcante": 7,
         "Mestre Álvaro": 3,
         "Rio Poty": 2,
-        "Moxuara": 3,
+        "Moxuara": 5,
         "Campinas": 3,
         "BAS": 10,
-        "West Plaza": 3,
+        "West Plaza": 5,
         "Melicidade": 2,
-        "Shopping da Ilha / SDI": 4,
+        "Shopping da Ilha / SDI": 6,
         "TrensRJ": 2,
         "Taboão": 7,
         "Praia da Costa": 2,
         "Montserrat": 1,
         "Mogi": 1,
-        "Ilha Plaza": 1
+        "Ilha Plaza": 2
       }
     }
   },
@@ -1563,11 +1563,11 @@
       "summary": "[Validação 1h] Dashboards do ThingsBoard: anotações continuam funcionando depois das mudanças no GCDR",
       "type": "Tarefa",
       "sub": false,
-      "status": "Itens Novos",
-      "cat": "new",
+      "status": "PENDENTE",
+      "cat": "indeterminate",
       "priority": "High",
       "assignee": "Letícia Camargo",
-      "updated": "2026-12-08",
+      "updated": "2026-12-14",
       "group": "GCDR / Plataforma",
       "kind": "theme"
     },
@@ -1621,6 +1621,19 @@
       "assignee": "Rodrigo Lago",
       "updated": "2026-12-11",
       "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1548",
+      "summary": "Migração de OSs Visitas técnicas",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Em Andamento",
+      "cat": "indeterminate",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "GCDR / Plataforma",
       "kind": "theme"
     }
   ],
@@ -9443,11 +9456,11 @@
       "summary": "Ilha Plaza: atualizar as centrais AL2 e AL3 apontando para o novo Cloud da MYIO",
       "type": "Tarefa",
       "sub": false,
-      "status": "Itens Novos",
-      "cat": "new",
+      "status": "EM REVISÃO",
+      "cat": "indeterminate",
       "priority": "Medium",
       "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-12-11",
+      "updated": "2026-12-14",
       "group": "Ilha Plaza",
       "kind": "unit"
     },
@@ -9657,6 +9670,175 @@
       "assignee": "Rodrigo Lago",
       "updated": "2026-12-12",
       "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1535",
+      "summary": "Migrar o Ingestion de produção do Dokploy para o ECS, mantendo os endereços antigos durante a transição",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-14",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1536",
+      "summary": "[Shopping da Ilha] Analisar temperaturas todas offline no dashboard",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-14",
+      "group": "Shopping da Ilha / SDI",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1537",
+      "summary": "[Metrópole Ananindeua] Node-RED da central com fluxos parados por nó \"global-config\" — corrigido em 14/12",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-14",
+      "group": "Sá Cavalcante",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1538",
+      "summary": "[Centrais] Telemetria bruta em blocos de 15 min: componentes Node-RED telemetries-constructor-data e telemetry-fetcher (piloto Mestre Álvaro L2AC)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-14",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1539",
+      "summary": "Incidente crítico sem gap no app — West Plaza / Central West Plaza / 3F SMWP2109A2121",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "West Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1540",
+      "summary": "Incidente crítico sem gap no app — West Plaza / Central West Plaza / 3F SMWPESTACAO",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "West Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1541",
+      "summary": "Incidente crítico sem gap no app — Ilha Plaza / Central Ilha Plaza AL2 / 3F C&A N_139(AL1) x200A x200A",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "Ilha Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1542",
+      "summary": "Incidente crítico sem gap no app — Shopping da Ilha / Central Shopping da Ilha / 3F SCSDI218A",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "Shopping da Ilha / SDI",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1543",
+      "summary": "Incidente crítico sem gap no app — Moxuara / Central Shopping Moxuara / 3F SCMOXUARAAC_AR6_L2",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "Moxuara",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1544",
+      "summary": "Incidente crítico sem gap no app — Moxuara / Central Shopping Moxuara / 3F SCMOXUARAAC_ER12_L2",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "Moxuara",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1545",
+      "summary": "Telemetria bruta (RFC 0017): gravar o TC (clamp) enviado pela central no slave_meta dos blocos de 15 min",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1546",
+      "summary": "[Centrais] Pulsos de hidrômetro: confirmar quando o acumulado reinicia (virada do dia x volta em 65.535) e tratar saltos falsos",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "Central / Firmware / HW",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1547",
+      "summary": "Telemetria bruta (RFC 0017): tela para hidrômetros e gravação do multiplicador de pulso (channel_meta)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
+      "group": "GCDR / Plataforma",
       "kind": "theme"
     }
   ]

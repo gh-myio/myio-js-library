@@ -4,8 +4,8 @@
     "projectName": "Engineer Dashboard",
     "board": 166,
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-14",
-    "today": "2026-12-14",
+    "generatedAt": "2026-12-15",
+    "today": "2026-12-15",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian"
   },
   "rules": {
@@ -694,7 +694,7 @@
       "end": "2026-09-21",
       "complete": "",
       "state": "future",
-      "scope": 158,
+      "scope": 159,
       "done": 42,
       "burndown": [
         {
@@ -810,6 +810,11 @@
         {
           "date": "2026-12-14",
           "remaining": 116,
+          "ideal": 0
+        },
+        {
+          "date": "2026-12-15",
+          "remaining": 117,
           "ideal": 0
         }
       ],

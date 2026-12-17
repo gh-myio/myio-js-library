@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Shopping Taboão - 2026-10-19 (Shopping Taboão)",
     "table": "channels",
-    "rowCount": 151,
-    "capturedAt": "2026-12-12 15:58 UTC",
+    "rowCount": 155,
+    "capturedAt": "2026-12-15 21:31 UTC",
     "source": "dump-cadastro.py → ssh root@200:223e:1e9f:71b9:f655:ed55:a5e8:295c · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -157,6 +157,10 @@
     {"id": 543, "type": "flow_sensor", "channel": 1, "name": "Vazão x10", "channel_id": null, "slave_id": 235, "scene_up_id": null, "scene_down_id": null, "config": {"pulses": 1, "countingPulseOnPower": true}, "created_at": "2026-11-16T18:59:26.09786+00:00", "updated_at": "2026-11-16T19:29:57.368738+00:00"},
     {"id": 544, "type": "lamp", "channel": 0, "name": "Test", "channel_id": null, "slave_id": 213, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-16T20:46:24.937+00:00", "updated_at": "2026-11-16T20:46:24.937+00:00"},
     {"id": 545, "type": "lamp", "channel": 0, "name": "Test", "channel_id": null, "slave_id": 85, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-16T20:48:13.617+00:00", "updated_at": "2026-11-16T20:48:13.617+00:00"},
-    {"id": 546, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 310, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-24T14:45:08.909+00:00", "updated_at": "2026-11-24T14:45:08.909+00:00"}
+    {"id": 546, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 310, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-24T14:45:08.909+00:00", "updated_at": "2026-11-24T14:45:08.909+00:00"},
+    {"id": 547, "type": "lamp", "channel": 0, "name": "Francoiu 3", "channel_id": null, "slave_id": 342, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-12-15T17:00:11.911+00:00", "updated_at": "2026-12-15T17:00:11.911+00:00"},
+    {"id": 548, "type": "presence_sensor", "channel": 0, "name": "Automático ", "channel_id": null, "slave_id": 342, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-12-15T17:00:35.484+00:00", "updated_at": "2026-12-15T17:00:35.484+00:00"},
+    {"id": 549, "type": "lamp", "channel": 0, "name": "Francoiu 2", "channel_id": null, "slave_id": 343, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-12-15T18:10:54.126+00:00", "updated_at": "2026-12-15T18:10:54.126+00:00"},
+    {"id": 550, "type": "presence_sensor", "channel": 0, "name": "Automático ", "channel_id": null, "slave_id": 343, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-12-15T18:11:11.218+00:00", "updated_at": "2026-12-15T18:11:11.218+00:00"}
   ]
 }

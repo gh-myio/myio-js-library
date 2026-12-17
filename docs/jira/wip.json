@@ -2,7 +2,7 @@
   "meta": {
     "project": "ED",
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-14",
+    "generatedAt": "2026-12-15",
     "status": [
       "Em Andamento",
       "EM REVISÃO"
@@ -10,8 +10,8 @@
     "wipLimit": 1,
     "note": "WIP = tickets com status \"Em Andamento\" ou \"EM REVISÃO\". Acordo: 1 por pessoa (inclui \"Aguardando Demanda\" quando ocioso)."
   },
-  "total": 25,
-  "peopleOver": 4,
+  "total": 27,
+  "peopleOver": 5,
   "people": [
     {
       "name": "Letícia Camargo",
@@ -89,11 +89,11 @@
     },
     {
       "name": "Luiz Guilherme Martinho Sampaio Ito",
-      "count": 6,
+      "count": 7,
       "over": true,
       "byStatus": {
         "Em Andamento": 3,
-        "EM REVISÃO": 3
+        "EM REVISÃO": 4
       },
       "tickets": [
         {
@@ -116,6 +116,13 @@
           "status": "Em Andamento",
           "summary": "[CENTRAL] Detecção preditiva de falha do medidor 3F (anomalia antes da parada total)",
           "updated": "2026-10-29"
+        },
+        {
+          "key": "ED-1514",
+          "type": "Tarefa",
+          "status": "EM REVISÃO",
+          "summary": "Ilha Plaza: atualizar as centrais AL2 e AL3 apontando para o novo Cloud da MYIO",
+          "updated": "2026-12-14"
         },
         {
           "key": "ED-1349",
@@ -226,12 +233,20 @@
     },
     {
       "name": "Rodrigo Lago",
-      "count": 1,
-      "over": false,
+      "count": 2,
+      "over": true,
       "byStatus": {
+        "Em Andamento": 1,
         "EM REVISÃO": 1
       },
       "tickets": [
+        {
+          "key": "ED-1548",
+          "type": "Tarefa",
+          "status": "Em Andamento",
+          "summary": "Migração de OSs Visitas técnicas",
+          "updated": "2026-12-15"
+        },
         {
           "key": "ED-1220",
           "type": "Tarefa",

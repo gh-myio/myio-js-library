@@ -2,11 +2,11 @@
 
 > Central: **Central Shopping Taboão - 2026-10-19 (Shopping Taboão)** · Gateway `8324c829-1bc9-4ab8-9bcb-2793ee0f436a` · Central ID `207.160.244.105` · Frequência `102`
 > IPv6: `200:223e:1e9f:71b9:f655:ed55:a5e8:295c`
-> Total slaves: **340** · channels: **151** · ambients: **202** · `ambients_rfir_slaves_rel`: **340** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **342** · channels: **155** · ambients: **204** · `ambients_rfir_slaves_rel`: **344** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **15** · `rfir_remotes`: **15** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-12 15:58 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-15 21:31 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
-> Tipos de slave: `three_phase_sensor` 249 · `outlet` 76 · `infrared` 15
+> Tipos de slave: `three_phase_sensor` 249 · `outlet` 78 · `infrared` 15
 
 ## Environment
 
@@ -289,8 +289,8 @@
 | 264 | 11 | 249 | three_phase_sensor | 3F RESERVA-15 | 0 | — | 194 RESERVA | — |
 | 265 | 12 | 249 | outlet | HIDR. RESERVA-15 | 2 | — | 194 RESERVA | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. RESERVA-15 |
 | 266 | 13 | 249 | three_phase_sensor | 3F MOTR. STBCM01_AR_01 | 0 | — | 186 ASSET_STB_AR_CONDICIONADO | — |
-| 267 | 14 | 249 | three_phase_sensor | 3F MOTR. STBCM02_AR_02 | 0 | 2 | 186 ASSET_STB_AR_CONDICIONADO | — |
-| 268 | 15 | 249 | three_phase_sensor | 3F MOTR. STBCM03_AR_03 | 0 | 1 | 186 ASSET_STB_AR_CONDICIONADO | — |
+| 267 | 14 | 249 | three_phase_sensor | 3F MOTR. STBCM02_AR_02 | 0 | 2 | 186 ASSET_STB_AR_CONDICIONADO, 204 Automação Francoiu 2 | — |
+| 268 | 15 | 249 | three_phase_sensor | 3F MOTR. STBCM03_AR_03 | 0 | 1 | 186 ASSET_STB_AR_CONDICIONADO, 203 Automacao Francoiu 3 | — |
 | 269 | 16 | 249 | three_phase_sensor | 3F MOTR. STBCM04_AR_04 | 0 | 2 | 186 ASSET_STB_AR_CONDICIONADO | — |
 | 270 | 17 | 249 | three_phase_sensor | 3F MOTR. STBCM05_AR_05 | 0 | 1 | 186 ASSET_STB_AR_CONDICIONADO | — |
 | 271 | 18 | 249 | three_phase_sensor | 3F MOTR. STBCM06_AR_06 | 0 | 1 | 186 ASSET_STB_AR_CONDICIONADO | — |
@@ -364,6 +364,8 @@
 | 339 | 86 | 249 | infrared | RM STB_RESERVA_14 | 1 | — | 194 RESERVA | — |
 | 340 | 87 | 249 | infrared | RM STB_RESERVA_15 | 1 | — | 194 RESERVA | — |
 | 341 | 88 | 249 | three_phase_sensor | 3F STB_LOJA_004_MANUAL | 0 | — | 201 ASSET_STB_DEVICES_MANUAIS | — |
+| 342 | 254 | 249 | outlet | Francoiu 3 | 2 | — | 203 Automacao Francoiu 3 | 0 · lamp · Francoiu 3<br>0 · presence_sensor · `Automático ` ⚠ espaço |
+| 343 | 199 | 249 | outlet | Francoiu 2 | 2 | — | 204 Automação Francoiu 2 | 0 · lamp · Francoiu 2<br>0 · presence_sensor · `Automático ` ⚠ espaço |
 
 ## Ambients
 
@@ -571,6 +573,8 @@
 | 200 | STB_QI03 | 322 |
 | 201 | ASSET_STB_DEVICES_MANUAIS | 323, 324, 325, 341 |
 | 202 | Repetidores | ⚠ vazio |
+| 203 | Automacao Francoiu 3 | 268, 342 |
+| 204 | Automação Francoiu 2 | 267, 343 |
 
 ## RFIR devices
 
