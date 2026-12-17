@@ -3185,6 +3185,8 @@ export class AnnotationsTab {
   // ED-1413: GCDR access for read-only `system` annotations + ids that must not be persisted in TB
   private gcdrSystem?: AnnotationsTabConfig['gcdrSystem'];
   private gcdrReadOnlyIds: Set<string> = new Set();
+  /** ED-1516: falhas da última carga (a Timeline mostra erro/aviso em vez de lista vazia). */
+  private loadErrors = { tb: false, gcdr: false };
   // RFC-0243: context of myio:device-settings-changed
   private eventDomain?: AnnotationsTabConfig['domain'];
   private dashboardCustomerId?: string;
@@ -3217,7 +3219,24 @@ export class AnnotationsTab {
 
   /** Non-archived annotations currently listed (TB + GCDR `system`) — used for the tab badge. */
   public getActiveCount(): number {
-    return this.annotations.filter((a) => a.status !== 'archived').length;
+    return this.getActiveAnnotations().length;
+  }
+
+  /** ED-1516: anotações ativas (TB + GCDR, sem duplicatas) — a mesma lista do badge da aba; usada pela Timeline. */
+  public getActiveAnnotations(): Annotation[] {
+    return this.annotations.filter((a) => a.status !== 'archived');
+  }
+
+  /** ED-1516: a última carga falhou no TB e/ou no GCDR? */
+  public getLoadErrors(): { tb: boolean; gcdr: boolean } {
+    return { ...this.loadErrors };
+  }
+
+  /** ED-1516: recarrega TB + GCDR (botão Atualizar da Timeline, ex.: depois de um Salvar na aba Geral). */
+  public async reload(): Promise<void> {
+    await this.loadTbAnnotations();
+    await this.mergeGcdrSystemAnnotations();
+    this.render();
   }
 
   // ============================================
@@ -3814,6 +3833,7 @@ export class AnnotationsTab {
 
   private async mergeGcdrSystemAnnotations(): Promise<boolean> {
     this.gcdrReadOnlyIds = new Set();
+    this.loadErrors.gcdr = false;
     const cfg = this.gcdrSystem;
     if (!cfg?.gcdrDeviceId || !cfg.domainPath || !cfg.apiKey) return false;
 
@@ -3861,11 +3881,13 @@ export class AnnotationsTab {
       return true;
     } catch (error) {
       console.warn('[AnnotationsTab] ED-1413: failed to load GCDR annotations:', error);
+      this.loadErrors.gcdr = true;
       return false;
     }
   }
 
   private async loadTbAnnotations(): Promise<void> {
+    this.loadErrors.tb = false;
     try {
       const response = await fetch(
         `${this.tbBaseUrl}/api/plugins/telemetry/DEVICE/${this.deviceId}/values/attributes/SERVER_SCOPE?keys=log_annotations`,
@@ -3880,6 +3902,7 @@ export class AnnotationsTab {
       if (!response.ok) {
         console.warn('[AnnotationsTab] Failed to load annotations:', response.status);
         this.annotations = [];
+        this.loadErrors.tb = true;
         return;
       }
 
@@ -3898,6 +3921,7 @@ export class AnnotationsTab {
     } catch (error) {
       console.error('[AnnotationsTab] Error loading annotations:', error);
       this.annotations = [];
+      this.loadErrors.tb = true;
     }
   }
 
