@@ -1,9 +1,9 @@
 {
   "_meta": {
-    "central": "Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)",
+    "central": "Central Moxuara 2.0 - 2026-07-13",
     "table": "ambients_rfir_slaves_rel",
     "rowCount": 382,
-    "capturedAt": "2026-12-12 15:54 UTC",
+    "capturedAt": "2026-12-17 17:11 UTC",
     "source": "dump-cadastro.py → ssh root@201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [

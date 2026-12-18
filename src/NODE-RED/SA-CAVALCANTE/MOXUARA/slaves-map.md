@@ -1,10 +1,10 @@
-# Slaves Map — Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)
+# Slaves Map — Central Moxuara 2.0 - 2026-07-13
 
-> Central: **Central Moxuara 2.0 - 2026-07-13 (Sá Cavalcante)** · Gateway `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` · Central ID `137.177.27.19` · Frequência `121`
+> Central: **Central Moxuara 2.0 - 2026-07-13** · Gateway `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` · Central ID `137.177.27.19` · Frequência `121`
 > IPv6: `201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097`
 > Total slaves: **350** · channels: **194** · ambients: **260** · `ambients_rfir_slaves_rel`: **382** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-12 15:54 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-17 17:11 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 244 · `outlet` 106
 

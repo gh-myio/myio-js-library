@@ -11,42 +11,42 @@
       "end": "2026-09-21",
       "state": "future"
     },
-    "generatedAt": "2026-12-15",
+    "generatedAt": "2026-12-18",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian",
     "scope": "Tickets em aberto (status != Concluído). Inclui Tarefa, Subtarefa e Bug. Exclui Épicos e História/Story."
   },
   "summary": {
-    "sprintOpen": 117,
-    "backlogOpen": 631,
-    "total": 748
+    "sprintOpen": 118,
+    "backlogOpen": 638,
+    "total": 756
   },
   "aggregates": {
     "sprint": {
       "byStatus": {
         "PENDENTE": 10,
         "EM REVISÃO": 5,
-        "Itens Novos": 96,
+        "Itens Novos": 97,
         "Em Andamento": 6
       },
       "byType": {
-        "Tarefa": 110,
+        "Tarefa": 111,
         "Bug": 7
       },
       "byPriority": {
-        "Medium": 83,
+        "Medium": 84,
         "Highest": 13,
         "Low": 4,
         "High": 17
       },
       "byAssignee": {
         "Letícia Camargo": 20,
-        "Rodrigo Lago": 69,
+        "Rodrigo Lago": 70,
         "Victor Hugo da Silva": 25,
         "Luiz Guilherme Martinho Sampaio Ito": 2,
         "Leandro Gadioli Rodrigues": 1
       },
       "byGroup": {
-        "GCDR / Plataforma": 64,
+        "GCDR / Plataforma": 65,
         "Relatórios / Dashboard": 31,
         "Souza Aguiar": 2,
         "Shopping da Ilha / SDI": 2,
@@ -62,27 +62,27 @@
     },
     "backlog": {
       "byStatus": {
-        "Itens Novos": 228,
+        "Itens Novos": 236,
         "EM REVISÃO": 14,
-        "PENDENTE": 387,
+        "PENDENTE": 386,
         "Em Andamento": 2
       },
       "byType": {
-        "Tarefa": 481,
-        "Subtarefa": 106,
+        "Tarefa": 489,
+        "Subtarefa": 105,
         "Bug": 44
       },
       "byPriority": {
         "High": 23,
-        "Medium": 589,
+        "Medium": 596,
         "Low": 11,
         "Lowest": 5,
         "Highest": 3
       },
       "byAssignee": {
-        "Rodrigo Lago": 156,
-        "Letícia Camargo": 38,
-        "Luiz Guilherme Martinho Sampaio Ito": 382,
+        "Rodrigo Lago": 163,
+        "Letícia Camargo": 37,
+        "Luiz Guilherme Martinho Sampaio Ito": 383,
         "Leticia Saraiva": 5,
         "Victor Hugo da Silva": 44,
         "Leandro Gadioli Rodrigues": 5,
@@ -91,18 +91,18 @@
       "byGroup": {
         "Souza Aguiar": 3,
         "Relatórios / Dashboard": 19,
-        "GCDR / Plataforma": 134,
+        "GCDR / Plataforma": 136,
         "Raiz Educação": 2,
         "Central / Firmware / HW": 395,
         "Contagem": 2,
-        "Outros": 18,
+        "Outros": 17,
         "Sá Cavalcante": 7,
         "Mestre Álvaro": 3,
-        "Rio Poty": 2,
-        "Moxuara": 5,
+        "Rio Poty": 3,
+        "Moxuara": 6,
         "Campinas": 3,
         "BAS": 10,
-        "West Plaza": 5,
+        "West Plaza": 6,
         "Melicidade": 2,
         "Shopping da Ilha / SDI": 6,
         "TrensRJ": 2,
@@ -110,7 +110,8 @@
         "Praia da Costa": 2,
         "Montserrat": 1,
         "Mogi": 1,
-        "Ilha Plaza": 2
+        "Ilha Plaza": 3,
+        "Plaza Macaé": 2
       }
     }
   },
@@ -1633,6 +1634,19 @@
       "priority": "Medium",
       "assignee": "Rodrigo Lago",
       "updated": "2026-12-15",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1558",
+      "summary": "Migrar credenciais do Ingestion dos customers do ThingsBoard para o GCDR e depois removê-las do ThingsBoard",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
       "group": "GCDR / Plataforma",
       "kind": "theme"
     }
@@ -6488,19 +6502,6 @@
       "kind": "theme"
     },
     {
-      "key": "ED-841",
-      "summary": "Documentar processo gravação de evidência de erros via JAM",
-      "type": "Tarefa",
-      "sub": false,
-      "status": "PENDENTE",
-      "cat": "indeterminate",
-      "priority": "Medium",
-      "assignee": "Letícia Camargo",
-      "updated": "2026-09-21",
-      "group": "Outros",
-      "kind": "other"
-    },
-    {
       "key": "ED-842",
       "summary": "Criar um Planejamento para testes automatizados do BACKEND API",
       "type": "Subtarefa",
@@ -6757,19 +6758,6 @@
       "priority": "High",
       "assignee": "Rodrigo Lago",
       "updated": "2026-11-24",
-      "group": "GCDR / Plataforma",
-      "kind": "theme"
-    },
-    {
-      "key": "ED-920",
-      "summary": "[BUG] [GCDR] Sistema não realiza envio de e-mails",
-      "type": "Bug",
-      "sub": false,
-      "status": "Itens Novos",
-      "cat": "new",
-      "priority": "Medium",
-      "assignee": "Rodrigo Lago",
-      "updated": "2026-09-22",
       "group": "GCDR / Plataforma",
       "kind": "theme"
     },
@@ -8113,19 +8101,6 @@
       "kind": "theme"
     },
     {
-      "key": "ED-1122",
-      "summary": "[BUG] [GCDR] Navegação entre semanas mantém o período \"Esta semana\" incorretamente",
-      "type": "Subtarefa",
-      "sub": true,
-      "status": "Itens Novos",
-      "cat": "new",
-      "priority": "Medium",
-      "assignee": "Rodrigo Lago",
-      "updated": "2026-08-13",
-      "group": "GCDR / Plataforma",
-      "kind": "theme"
-    },
-    {
       "key": "ED-1200",
       "summary": "Fix: three defects found by first static analysis run",
       "type": "Subtarefa",
@@ -9459,8 +9434,8 @@
       "status": "EM REVISÃO",
       "cat": "indeterminate",
       "priority": "Medium",
-      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
-      "updated": "2026-12-14",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-15",
       "group": "Ilha Plaza",
       "kind": "unit"
     },
@@ -9472,8 +9447,8 @@
       "status": "Itens Novos",
       "cat": "new",
       "priority": "Medium",
-      "assignee": "Rodrigo Lago",
-      "updated": "2026-12-11",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "updated": "2026-12-15",
       "group": "Central / Firmware / HW",
       "kind": "theme"
     },
@@ -9511,8 +9486,8 @@
       "status": "Itens Novos",
       "cat": "new",
       "priority": "Medium",
-      "assignee": "Rodrigo Lago",
-      "updated": "2026-12-11",
+      "assignee": "Luiz Guilherme Martinho Sampaio Ito",
+      "updated": "2026-12-15",
       "group": "Central / Firmware / HW",
       "kind": "theme"
     },
@@ -9838,6 +9813,136 @@
       "priority": "Medium",
       "assignee": "Rodrigo Lago",
       "updated": "2026-12-15",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1549",
+      "summary": "Incidente crítico sem gap no app — Shopping Plaza Macaé / Central Shopping Plaza Macaé / 3F SPM0Q11A (registro sem nome, SOFT)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-16",
+      "group": "Plaza Macaé",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1551",
+      "summary": "Incidente crítico sem gap no app — Moxuara / Central Shopping Moxuara / 3F SCMOXUARAQ316 (MINI POWER CAR, slave 347)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "Moxuara",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1552",
+      "summary": "Incidente crítico sem gap no app — West Plaza / Central West Plaza / 3F SMWPESTACAO",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "West Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1553",
+      "summary": "Incidente crítico sem gap no app — Ilha Plaza / Central Ilha Plaza AL2 / 3F C&A N_139(AL1) x200A x200A",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "Ilha Plaza",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1554",
+      "summary": "Incidente crítico sem gap no app — Shopping Plaza Macaé / Central Shopping Plaza Macaé / 3F SPM0Q11A (SOFT)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "Plaza Macaé",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1555",
+      "summary": "Ingestion: resumo do Insights de telemetria bruta muito lento para clientes com muitas séries",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1556",
+      "summary": "Ingestion: telemetria bruta começa por um seletor de central (uma só) antes de carregar os dispositivos",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1557",
+      "summary": "Central Rio Poty sem coleta desde 17/12 17:38: rádio subiu com Central ID e frequência diferentes dos medidores após reboot",
+      "type": "Bug",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "Rio Poty",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1559",
+      "summary": "Ingestion: habilitação de coleta por domínio (energia, água, temperatura) em cada central",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-17",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1560",
+      "summary": "Ingestion: rotas de telemetria leem o histórico inteiro a cada chamada (totais por device lentos)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "updated": "2026-12-18",
       "group": "GCDR / Plataforma",
       "kind": "theme"
     }

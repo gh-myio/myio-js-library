@@ -1,6 +1,6 @@
 # Cockpit Jira — ED (Sprint 20 + Backlog)
 
-Dashboards estáticos gerados a partir do Jira Cloud (`myio.atlassian.net`, projeto **ED / Engineer Dashboard**, board **166**), via MCP Atlassian. **Snapshot: 15/12/2026** (incremental completa, corte `>= 2026-12-13` — ver notas abaixo).
+Dashboards estáticos gerados a partir do Jira Cloud (`myio.atlassian.net`, projeto **ED / Engineer Dashboard**, board **166**), via MCP Atlassian. **Snapshot: 18/12/2026** (incremental completa, corte `>= 2026-12-15` — ver notas abaixo).
 
 ## Arquivos
 
@@ -316,13 +316,25 @@ start-server.bat        # abre http://localhost:3340/docs/jira/
   4. **Sprint 20 live = 117** (`sprint = 629 AND statusCategory != Done`, 2 páginas) = 116 + ED-1548, conferido chave a chave; **0 movimentações sprint↔backlog**. A Sprint 20 (id 629) segue **future**.
   5. **WIP 25→27** (`peopleOver` **4→5**): entraram **ED-1514** (Ito, EM REVISÃO) e **ED-1548** (Rodrigo, Em Andamento). Letícia Camargo 9, Ito 7, Leandro Gadioli Rodrigues 5, Victor Hugo da Silva 4, Rodrigo Lago 2 (`ED-1220` em revisão + `ED-1548`) — Rodrigo passa a estar acima do limite de 1.
   6. **Sprint 20 burndown:** novo ponto **15/12** com `remaining: 117`, `ideal: 0`; `done` inalterado em **42**, `scope` 158→**159** (117 abertos + 42 concluídos). `metrics.json.meta.today` → `2026-12-15`.
+- **18/12/2026 (incremental completa — corte `>= 2026-12-15`, a partir do snapshot de 15/12):** totais sobem de 748 para **756** (**631→638** backlog / **117→118** Sprint 20), **+8** líquido: 11 tickets novos menos 3 que deixaram de existir no Jira. O total local bate com a contagem ao vivo (`statusCategory != Done`, tipos do escopo = **756**).
+  1. **1 concluído, fora dos totais de abertos:** **ED-1550** (Moxuara — Mahai: lacuna de energia e remoção do consumo antigo, Rodrigo) foi criado em 17/12 e concluído em 18/12, dentro da própria janela; nunca apareceu como aberto no cockpit. Entra em `completions[]` (**402→403**) com data 18/12. Não pertencia à Sprint 20, então `done` segue **42**.
+  2. **11 tickets novos** (ED-1549, ED-1551…ED-1560, criados de 16 a 18/12), todos de Rodrigo Lago, Medium. **1 direto na Sprint 20**: **ED-1558** (migrar as credenciais do Ingestion dos customers do ThingsBoard para o GCDR, GCDR / Plataforma). **10 no backlog**:
+     - **Incidente crítico sem gap no app 5**, cada um no grupo do cliente citado no título: **Plaza Macaé 2** (ED-1549, ED-1554 — grupo novo no cockpit), **Moxuara 1** (ED-1551), **West Plaza 1** (ED-1552) e **Ilha Plaza 1** (ED-1553, central AL2).
+     - **GCDR / Plataforma 4**, todos do Ingestion: ED-1555 (resumo do Insights de telemetria bruta lento), ED-1556 (telemetria bruta começa por um seletor de central), ED-1559 (habilitação de coleta por domínio em cada central) e ED-1560 (rotas de telemetria leem o histórico inteiro a cada chamada).
+     - **Rio Poty 1**: **ED-1557** (Bug — central sem coleta desde 17/12 17:38: rádio subiu com Central ID e frequência diferentes dos medidores após reboot).
+  3. **3 tickets saíram por não existirem mais no Jira** (a busca por chave devolve "O item não existe ou você não tem permissão para vê-lo"; não estão em `Done`): **ED-841** (documentar gravação de evidência via JAM, Letícia, PENDENTE), **ED-920** (GCDR não envia e-mails, Bug, Rodrigo) e **ED-1122** (navegação entre semanas, Subtarefa, Rodrigo), todos do backlog. Foram achados comparando a contagem ao vivo por faixa de chave com a local (diferença só em ED-801…ED-1200); não se sabe quando nem por quem foram removidos. Não entram em `completions[]`.
+  4. **3 alterações in-place**, todas de responsável: **ED-1514** (Ilha Plaza — centrais AL2 e AL3 no novo Cloud, EM REVISÃO) Ito → **Rodrigo Lago**; **ED-1518** e **ED-1521** (subtarefas de Central: agenda de reboot e conectividade) Rodrigo → **Ito**. A query de abertos alterados (`updated >= "2026-12-15"`) devolveu 24 tickets: esses 3, os 11 novos e 10 já conhecidos sem diferença.
+  5. **Sprint 20 live = 118** (`sprint = 629 AND statusCategory != Done`, 2 páginas) = 117 + ED-1558, conferido chave a chave; **0 movimentações sprint↔backlog**. A Sprint 20 (id 629) segue **future**.
+  6. **WIP inalterado em 27** (`peopleOver` **5**), mas a composição mudou: **ED-1514** passou de Ito para Rodrigo. Letícia Camargo 9, Ito **7→6**, Leandro Gadioli Rodrigues 5, Victor Hugo da Silva 4, Rodrigo Lago **2→3** (`ED-1548` em andamento + `ED-1514` e `ED-1220` em revisão).
+  7. **Sprint 20 burndown:** novo ponto **18/12** com `remaining: 118`, `ideal: 0`; `done` inalterado em **42**, `scope` 159→**160** (118 abertos + 42 concluídos). `metrics.json.meta.today` → `2026-12-18`.
+  ⚠️ **Nota de JQL desta rodada:** as consultas usaram `issuetype in (Task, Subtarefa, Bug)` (os nomes `Tarefa` e `Subtask` são recusados pelo Jira neste site); a contagem ao vivo fechou com o total local, então nenhum ticket ficou de fora.
 - **Backlog (cockpit):** `project = ED`, fora da sprint corrente (Sprint 20), `statusCategory != Done`, tipos acima.
 - **Sprint 20:** `sprint = 629` (**future** no Jira em 14/09/2026 — criada e populada, mas o board ainda não foi formalmente "iniciado"; tratada aqui como a sprint corrente porque é a intenção clara do time). Janela: 14/09 → 21/09/2026. Sprint 19 (`sprint = 596`) fechou em 14/09/2026 com escopo 99/done 26 — ver delta acima. Sprints 15–19 fechadas; ao fechar, itens incompletos migram pra próxima sprint (ou backlog), então o escopo visível de sprint fechada ≈ o que foi concluído.
 - **Subtarefas:** herdam o `group`/tema do ticket pai quando o conteúdo da subtarefa não indica algo mais específico (ex.: subtarefa citando um shopping/cliente pelo nome vai para o grupo daquele cliente, mesmo que o pai seja um container genérico).
 
 ## Regenerar
 
-Os JSONs foram gerados a partir de consultas JQL via MCP Atlassian (paginadas em `searchJiraIssuesUsingJql`). Para atualizar, refaça as consultas e reprocesse — os scripts de geração ficaram no scratchpad da sessão. Snapshot atual: **15/12/2026** (incremental completa, corte `>= 2026-12-13`; full pull mais antigo: 15/09/2026 — o de 17/09 foi um upsert manual pontual de 3 tickets, ver deltas acima).
+Os JSONs foram gerados a partir de consultas JQL via MCP Atlassian (paginadas em `searchJiraIssuesUsingJql`). Para atualizar, refaça as consultas e reprocesse — os scripts de geração ficaram no scratchpad da sessão. Snapshot atual: **18/12/2026** (incremental completa, corte `>= 2026-12-15`; full pull mais antigo: 15/09/2026 — o de 17/09 foi um upsert manual pontual de 3 tickets, ver deltas acima).
 
 > ⚠️ **Armadilha de JQL (aprendida em 01/09):** `issuetype in (Tarefa, Subtarefa, Bug)` NÃO retorna issues criadas via API com o nome de tipo em inglês ("Task"), mesmo que o Jira as exiba como "Tarefa" (mesmo id 10267). Para não perder tickets, filtre por **id**: `issuetype in (10267, 10271, 10268)` (Tarefa, Subtarefa, Bug).
 
