@@ -4,6 +4,7 @@ import { toISOWithOffset, rangeDaysInclusive } from '../internal/engines/DateEng
 import { toCsv } from '../internal/engines/CsvExporter';
 import { fmtPt } from '../internal/engines/NumberFmt';
 import { AuthClient } from '../internal/engines/AuthClient';
+import { MyIOToast } from '../../MyIOToast.js';
 import { attach as attachDateRangePicker, DateRangeControl } from '../internal/DateRangePickerJQ';
 import {
   attachFilterOrderingModal,
@@ -12,7 +13,7 @@ import {
 } from '../internal/filter-ordering/FilterOrderingModal';
 import { OpenAllReportParams, ModalHandle, StoreItem } from '../types';
 import { InfoTooltip } from '../../../utils/tooltips/InfoTooltip';
-import { exportGridPdf, exportGridXls } from '../../telemetry-grid-shopping/export';
+import { exportGridPdf, exportGridXls, fmtPeriod } from '../../telemetry-grid-shopping/export';
 import type { TelemetryDevice } from '../../telemetry-grid-shopping/types';
 import { createParticipationChart } from '../../graphs';
 import type { ParticipationChartInstance } from '../../graphs';
@@ -132,6 +133,9 @@ interface TemperatureStats {
 export class AllReportModal {
   private modal: any;
   private authClient: AuthClient;
+  // Token do Ingestion renovado por este modal após um 401 (o do host venceu)
+  private refreshedIngestionToken: string | null = null;
+  private reauthInFlight: Promise<string> | null = null;
   private data: StoreReading[] = [];
   private isLoading = false;
   private eventHandlers: { [key: string]: (() => void)[] } = {};
@@ -790,8 +794,11 @@ ${
       // ED-1391: modo R$ abre no período do dashboard (onde o R$ foi calculado)
       const moneyPreset = this.moneyPresetDates();
       this.dateRangePicker = await attachDateRangePicker(dateRangeInput, {
-        presetStart: moneyPreset?.start ?? this.getDefaultStartDate(),
-        presetEnd: moneyPreset?.end ?? this.getDefaultEndDate(),
+        // Período com hora (HH:mm): o /totals respeita a hora mesmo com granularity=1d.
+        // Os presets são datas; abrem em 00:00 do primeiro dia e 23:59 do último.
+        includeTime: true,
+        presetStart: `${moneyPreset?.start ?? this.getDefaultStartDate()}T00:00:00`,
+        presetEnd: `${moneyPreset?.end ?? this.getDefaultEndDate()}T23:59:59`,
         // Ciclo de rateio (dia D → dia D do mês seguinte) tem até 32 dias corridos (ex.: 15/08→15/09)
         maxRangeDays: 32,
         parentEl: this.modal.element,
@@ -829,8 +836,8 @@ ${
     spinner!.style.display = 'inline-block';
 
     try {
-      // Sem resolveQueryWindow aqui, de propósito: o picker é só-data e já devolve
-      // 00:00:00 / 23:59:59 dos dias exibidos (fim no fim do dia N — buildMaxSpan).
+      // Sem resolveQueryWindow aqui, de propósito: o picker devolve exatamente o
+      // intervalo exibido (data + hora; por padrão 00:00 do dia inicial → 23:59 do final).
       // O DeviceReportModal normaliza porque monta uma linha por dia (zero-fill) a partir
       // dessas datas; aqui só há totais por loja. Não "alinhar" os dois modais.
       const { startISO, endISO } = this.dateRangePicker.getDates();
@@ -1450,9 +1457,7 @@ ${
     if (!startISO || !endISO || !token || !baseUrl) throw new Error('API/período indisponível');
 
     const url = `${baseUrl}/telemetry/devices/${id}/${this.domainConfig.endpoint}?startTime=${encodeURIComponent(startISO)}&endTime=${encodeURIComponent(endISO)}&granularity=${gran}&deep=0`;
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    });
+    const res = await this.fetchIngestion(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     const parsed = this.parseSeries(body);
@@ -1892,11 +1897,10 @@ ${
 
     // Cabeçalho do relatório + KPIs da tela
     const p = this.exportPeriod;
-    const fmtD = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '');
     const meta: string[][] = [
       ['Relatório', this.resolveTitle()],
       ...(this.params.customerName ? [['Cliente', this.params.customerName]] : []),
-      ...(p?.startISO ? [['Período', `${fmtD(p.startISO)} — ${fmtD(p.endISO)}`]] : []),
+      ...(p?.startISO ? [['Período', fmtPeriod(p)]] : []),
       ['Granularidade', { '15m': '15 minutos', '30m': '30 minutos', '1h': 'Hora', '1d': 'Dia' }[gran]],
       ['Gerado em', new Date().toLocaleString('pt-BR')],
       [],
@@ -2063,9 +2067,7 @@ ${
         targets.slice(i, i + BATCH).map(async (row) => {
           try {
             const url = `${baseUrl}/telemetry/devices/${row.id}/${endpoint}?startTime=${startTime}&endTime=${endTime}&granularity=1h&deep=0`;
-            const res = await fetch(url, {
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            });
+            const res = await this.fetchIngestion(url);
             if (!res.ok) return;
             const body = await res.json();
             const ent = Array.isArray(body) ? body[0] : body;
@@ -2250,6 +2252,57 @@ ${
     );
   }
 
+  /** Token em uso: o renovado por este modal (após um 401) ou o recebido do host. */
+  private currentIngestionToken(): string | undefined {
+    return this.refreshedIngestionToken || this.params.api.ingestionToken;
+  }
+
+  /**
+   * GET no Data API. Token vencido (401): avisa por toast, autentica de novo com as
+   * credenciais do cliente e repete a chamada UMA vez. Chamadas paralelas compartilham
+   * a mesma reautenticação.
+   */
+  private async fetchIngestion(url: string): Promise<Response> {
+    const call = (token: string | undefined) =>
+      fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      });
+    const sentToken = this.currentIngestionToken();
+    const res = await call(sentToken);
+    if (res.status !== 401) return res;
+    // Outra chamada já renovou enquanto esta estava em voo: só repete com o token novo.
+    const current = this.currentIngestionToken();
+    const fresh = current && current !== sentToken ? current : await this.reauthenticateIngestion();
+    return call(fresh);
+  }
+
+  private reauthenticateIngestion(): Promise<string> {
+    if (this.reauthInFlight) return this.reauthInFlight;
+    MyIOToast.warning('Sessão do Ingestion expirada. Autenticando novamente…', 5000);
+    this.reauthInFlight = (async () => {
+      try {
+        this.authClient.clearCache();
+        const token = await this.authClient.getBearer();
+        this.refreshedIngestionToken = token;
+        try {
+          this.params.api.onIngestionTokenRefreshed?.(token);
+        } catch (err) {
+          this.debugLog('onIngestionTokenRefreshed failed', err);
+        }
+        MyIOToast.success('Autenticação renovada.');
+        return token;
+      } catch (err) {
+        this.debugLog('Ingestion re-authentication failed', err);
+        MyIOToast.error('Não foi possível renovar a autenticação do Ingestion. Recarregue a página.', 8000);
+        throw new Error('sessão do Ingestion expirada e a nova autenticação falhou. Recarregue a página.');
+      } finally {
+        this.reauthInFlight = null;
+      }
+    })();
+    return this.reauthInFlight;
+  }
+
   private async fetchCustomerTotals(startISO: string, endISO: string): Promise<any> {
     // Check if custom fetcher is provided (for testing/demo)
     if (this.params.fetcher) {
@@ -2291,14 +2344,7 @@ ${
       domain: this.params.domain || 'energy',
     });
 
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        // Using ingestionToken for Data API endpoints (data.apps.myio-bas.com)
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-    });
+    const response = await this.fetchIngestion(url);
 
     if (!response.ok) {
       throw new Error(`Erro na API: ${response.status} ${response.statusText}`);
@@ -2353,9 +2399,7 @@ ${
           const offset = this.temperatureOffsetFor(id);
           try {
             const url = `${baseUrl}/telemetry/devices/${id}/temperature?startTime=${startTime}&endTime=${endTime}&granularity=1h&deep=0`;
-            const res = await fetch(url, {
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            });
+            const res = await this.fetchIngestion(url);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const stats = this.computeTemperatureStats(this.parseSeries(await res.json()), offset, valid);
             this.temperatureStats.set(id, stats);

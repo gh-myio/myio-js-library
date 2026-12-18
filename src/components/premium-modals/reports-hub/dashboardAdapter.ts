@@ -72,6 +72,8 @@ export function createDashboardReportsHubContext(opts: DashboardAdapterOptions):
         clientSecret: creds.CLIENT_SECRET || '',
         dataApiBaseUrl: opts.getDataApiHost?.() || undefined,
         ingestionToken: orch.tokenManager?.getToken('ingestionToken') || '',
+        // 401 no relatório: o modal reautentica e devolve o token novo para o painel
+        onIngestionTokenRefreshed: (token: string) => orch.tokenManager?.setToken?.('ingestionToken', token),
       },
       ui: { theme: 'light' },
     } as AllReportBase;

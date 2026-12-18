@@ -324,9 +324,11 @@ const MyIOToast = (function() {
 
     toastContainer.appendChild(toastEl);
 
-    // Cap the stack: drop the oldest toasts beyond MAX_TOASTS.
+    // Cap the stack: drop the oldest toasts beyond MAX_TOASTS. Removed SYNCHRONOUSLY:
+    // removeToast() only detaches the element 320 ms later (hide animation), so looping
+    // on it never shrank `children` and the 7th stacked toast froze the page.
     while (toastContainer.children.length > MAX_TOASTS) {
-      removeToast(toastContainer.firstElementChild);
+      toastContainer.removeChild(toastContainer.firstElementChild);
     }
 
     // Force browser reflow so the slide-in animation always plays.

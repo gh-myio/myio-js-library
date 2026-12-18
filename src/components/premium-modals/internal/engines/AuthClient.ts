@@ -9,7 +9,8 @@ export class AuthClient {
   constructor(private cfg: { clientId?: string; clientSecret?: string; base?: string }) {
     if (cfg.clientId && cfg.clientSecret && cfg.base) {
       this.auth = buildMyioIngestionAuth({
-        dataApiHost: cfg.base,
+        // buildMyioIngestionAuth monta `${host}/api/v1/auth`: aceita base com ou sem o sufixo.
+        dataApiHost: cfg.base.replace(/\/api\/v1\/?$/, ''),
         clientId: cfg.clientId,
         clientSecret: cfg.clientSecret,
       });

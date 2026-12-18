@@ -84,6 +84,8 @@ export interface BaseApiCfg {
   timezone?: string;        // default: "America/Sao_Paulo"
   tbJwtToken?: string;      // required only for Settings writes
   ingestionToken?: string;  // NEW: token for data ingestion access
+  /** Chamado quando o modal renova o token do Ingestion após um 401 (para o host guardar o novo). */
+  onIngestionTokenRefreshed?: (token: string) => void;
 }
 
 export interface BaseUiCfg {

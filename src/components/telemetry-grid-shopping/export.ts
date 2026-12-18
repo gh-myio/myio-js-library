@@ -124,9 +124,19 @@ function countDataRows(devices: TelemetryDevice[]): number {
   return devices.filter((d) => !extras(d).groupHeader).length;
 }
 
-function fmtPeriod(period?: ExportPeriod | null): string {
+/**
+ * Rótulo do período dos exports. Dias inteiros (00:00 → 23:59) saem só com a data;
+ * um intervalo com hora (ex.: 06:00 → 12:00) sai com data e hora, senão o arquivo
+ * diria "17/12 — 17/12" para um recorte de 6 horas.
+ */
+export function fmtPeriod(period?: ExportPeriod | null): string {
   if (!period?.startISO) return '';
-  const fmt = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
+  const tz = 'America/Sao_Paulo';
+  const date = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: tz });
+  const time = (iso: string) =>
+    new Date(iso).toLocaleTimeString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
+  const wholeDays = time(period.startISO) === '00:00' && (!period.endISO || time(period.endISO) === '23:59');
+  const fmt = (iso: string) => (wholeDays ? date(iso) : `${date(iso)} ${time(iso)}`);
   return period.endISO
     ? `${fmt(period.startISO)} — ${fmt(period.endISO)}`
     : fmt(period.startISO);

@@ -536,9 +536,16 @@ export const DATERANGEPICKER_STYLES = `
 .daterangepicker .calendar-time select {
   border: 1px solid #e0e0e0;
   border-radius: 6px;
-  padding: 6px 10px;
+  /* A lib fixa width:50px; com padding e a seta nativa sobrava espaço para 1 dígito ("23" virava "2"). */
+  width: auto;
+  min-width: 64px;
+  height: 34px;
+  padding: 4px 6px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
   background: #ffffff;
   color: #333333;
   margin: 0 2px;
@@ -879,7 +886,14 @@ export const DATERANGEPICKER_STYLES = `
 .myio-modal-scope .daterangepicker .calendar-time select {
   border: 1px solid var(--myio-border);
   border-radius: var(--myio-radius-sm);
-  padding: 4px 8px;
+  width: auto;
+  min-width: 64px;
+  height: 34px;
+  padding: 4px 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
   font-family: var(--myio-font);
   background: var(--myio-card);
   color: var(--myio-text);
