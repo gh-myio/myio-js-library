@@ -143,7 +143,11 @@ export interface ReportsHubOrchestrator {
   getWaterGroups?(): Record<string, ReportsHubDevice[]>;
   getTemperatureGroups?(): Record<string, ReportsHubDevice[]>;
   getCredentials?(): { CUSTOMER_ING_ID?: string; CLIENT_ID?: string; CLIENT_SECRET?: string };
-  tokenManager?: { getToken(name: string): string | undefined | null };
+  tokenManager?: {
+    getToken(name: string): string | undefined | null;
+    /** Opcional: grava o token renovado pelo relatório após um 401. */
+    setToken?(name: string, value: string): void;
+  };
   hydrateDomain?(domain: string, period: unknown): Promise<unknown>;
   getCurrentPeriod?(): unknown;
   gcdrCustomerId?: string;
