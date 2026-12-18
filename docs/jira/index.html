@@ -106,6 +106,7 @@
   .pr-Highest{color:#c92a2f} .pr-High{color:#e5484d} .pr-Medium{color:#b26a00} .pr-Low{color:#3b82f6} .pr-Lowest{color:#9aa0b4}
   .grp{font-size:11px;color:var(--muted);font-weight:700}
   .who{font-size:12px;color:var(--ink);font-weight:600;white-space:nowrap}
+  .who.rep{font-weight:500;color:var(--muted,#64748b)}
   .sum{max-width:640px}
   footer{max-width:1440px;margin:6px auto 30px;padding:0 22px;color:var(--muted);font-size:12px}
   .legend-mini{font-size:11px;color:var(--muted);margin-top:8px;font-weight:600;text-align:center}
@@ -156,11 +157,12 @@
       <button class="tab active" data-view="backlog">Backlog</button>
       <button class="tab" data-view="sprint"><span data-sprint-name>Sprint 19</span></button>
     </div>
-    <input type="text" id="q" placeholder="🔎 Buscar por chave, resumo, responsável…" />
+    <input type="text" id="q" placeholder="🔎 Buscar por chave, resumo, responsável, relator…" />
     <select id="fGroup"><option value="">Todos os grupos</option></select>
     <select id="fType"><option value="">Todos os tipos</option></select>
     <select id="fStatus"><option value="">Todos os status</option></select>
     <select id="fPrio"><option value="">Toda prioridade</option></select>
+    <select id="fReporter" title="Filtra por quem abriu o ticket (relator)"><option value="">Todos os relatores</option></select>
     <select id="fPeriod" title="Filtra por data de atualização (updated)"><option value="">Qualquer período</option></select>
     <input type="date" id="pStart" class="dt" style="display:none" title="Atualizado de" />
     <input type="date" id="pEnd" class="dt" style="display:none" title="Atualizado até" />
@@ -179,6 +181,7 @@
             <th data-sort="status">Status</th>
             <th data-sort="group">Grupo</th>
             <th data-sort="assignee">Responsável</th>
+            <th data-sort="reporter">Relator</th>
             <th data-sort="summary">Resumo</th>
           </tr>
         </thead>
@@ -296,24 +299,27 @@ function renderCharts(){
 let sortKey='key', sortDir=1;
 function populateFilters(){
   const list=filteredList(DATA[VIEW]);
-  const uniq=(k)=>[...new Set(list.map(r=>r[k]))].sort((a,b)=>a.localeCompare(b,'pt'));
+  const uniq=(k)=>[...new Set(list.map(r=>r[k]||''))].sort((a,b)=>a.localeCompare(b,'pt'));
   const fill=(id,vals,ph)=>{const s=document.getElementById(id);const cur=s.value;
     s.innerHTML=`<option value="">${ph}</option>`+vals.map(v=>`<option ${v===cur?'selected':''}>${v}</option>`).join('');};
   fill('fGroup',uniq('group'),'Todos os grupos');
   fill('fType',uniq('type'),'Todos os tipos');
   fill('fStatus',uniq('status'),'Todos os status');
   fill('fPrio',uniq('priority'),'Toda prioridade');
+  fill('fReporter',uniq('reporter').filter(Boolean),'Todos os relatores');
 }
 function currentRows(){
   let list=filteredList(DATA[VIEW]).slice();
   const q=document.getElementById('q').value.trim().toLowerCase();
   const fg=document.getElementById('fGroup').value, ft=document.getElementById('fType').value,
-        fs=document.getElementById('fStatus').value, fp=document.getElementById('fPrio').value;
-  if(q)list=list.filter(r=>(r.key+' '+r.summary+' '+r.assignee).toLowerCase().includes(q));
+        fs=document.getElementById('fStatus').value, fp=document.getElementById('fPrio').value,
+        fr=document.getElementById('fReporter').value;
+  if(q)list=list.filter(r=>(r.key+' '+r.summary+' '+r.assignee+' '+(r.reporter||'')).toLowerCase().includes(q));
   if(fg)list=list.filter(r=>r.group===fg);
   if(ft)list=list.filter(r=>r.type===ft);
   if(fs)list=list.filter(r=>r.status===fs);
   if(fp)list=list.filter(r=>r.priority===fp);
+  if(fr)list=list.filter(r=>r.reporter===fr);
   const ps=document.getElementById('pStart').value, pe=document.getElementById('pEnd').value;
   if(ps)list=list.filter(r=>r.updated&&r.updated>=ps);
   if(pe)list=list.filter(r=>r.updated&&r.updated<=pe);
@@ -329,7 +335,7 @@ function currentRows(){
 function renderTable(){
   const rows=currentRows(), base=DATA.meta.jiraBase, tb=document.getElementById('tbody');
   document.getElementById('rowCount').textContent=`${rows.length} de ${filteredList(DATA[VIEW]).length}`;
-  if(!rows.length){tb.innerHTML=`<tr><td colspan="7" class="empty">Nenhum ticket com os filtros atuais.</td></tr>`;return;}
+  if(!rows.length){tb.innerHTML=`<tr><td colspan="8" class="empty">Nenhum ticket com os filtros atuais.</td></tr>`;return;}
   tb.innerHTML=rows.map(r=>`<tr>
     <td class="k">${jiraLink(r.key,base)}</td>
     <td><span class="badge ${typeClass(r.type)}">${r.type}</span></td>
@@ -337,13 +343,14 @@ function renderTable(){
     <td><span class="st ${statusClass(r.status)}">${r.status}</span></td>
     <td class="grp">${r.group}</td>
     <td class="who">${r.assignee}</td>
+    <td class="who rep">${r.reporter||'—'}</td>
     <td class="sum">${r.summary.replace(/</g,'&lt;')}</td>
   </tr>`).join('');
 }
 function setView(v){
   VIEW=v;
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.view===v));
-  ['q','fGroup','fType','fStatus','fPrio'].forEach(id=>{const e=document.getElementById(id);if(e.tagName==='INPUT')e.value='';else e.value='';});
+  ['q','fGroup','fType','fStatus','fPrio','fReporter'].forEach(id=>{const e=document.getElementById(id);if(e.tagName==='INPUT')e.value='';else e.value='';});
   populateFilters(); renderTable();
 }
 
@@ -411,8 +418,8 @@ function init(){
   renderKPIs(); renderCharts(); populateFilters(); renderTable();
 
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>setView(t.dataset.view));
-  ['q','fGroup','fType','fStatus','fPrio'].forEach(id=>document.getElementById(id).addEventListener('input',renderTable));
-  document.getElementById('clear').onclick=()=>{['q','fGroup','fType','fStatus','fPrio','fPeriod','pStart','pEnd'].forEach(id=>document.getElementById(id).value='');document.getElementById('pStart').style.display='none';document.getElementById('pEnd').style.display='none';renderTable();};
+  ['q','fGroup','fType','fStatus','fPrio','fReporter'].forEach(id=>document.getElementById(id).addEventListener('input',renderTable));
+  document.getElementById('clear').onclick=()=>{['q','fGroup','fType','fStatus','fPrio','fReporter','fPeriod','pStart','pEnd'].forEach(id=>document.getElementById(id).value='');document.getElementById('pStart').style.display='none';document.getElementById('pEnd').style.display='none';renderTable();};
   document.querySelectorAll('thead th').forEach(th=>th.onclick=()=>{
     const k=th.dataset.sort; if(!k)return;
     if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=1;}
