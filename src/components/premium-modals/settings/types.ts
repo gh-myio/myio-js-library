@@ -1,6 +1,7 @@
 import type { GCDRCustomerBundle } from '../gcdr-sync/types';
 import type { StoreSegmentCatalogSource } from './commercialCatalog';
 import type { SpaceSibling, SpaceSiblingsResolver } from './spaceSiblings';
+import type { GeneralFieldChange } from './generalFormChanges';
 
 export type TbScope = 'CLIENT_SCOPE' | 'SERVER_SCOPE';
 export type Domain = 'energy' | 'water' | 'temperature';
@@ -389,6 +390,12 @@ export interface IdentifierChange {
 
 /** ED-1413: extra context the view hands the controller on save. */
 export interface SaveMeta {
+  /**
+   * Every General-form field the user changed and confirmed (one dialog, one GCDR entry).
+   * `labelChange` / `identifierChange` below are the same label / identifier changes,
+   * kept for the label-specific paths and the identifier scope.
+   */
+  generalChanges?: GeneralFieldChange[];
   labelChange?: LabelChange;
   /** RFC-0243 A2 */
   identifierChange?: IdentifierChange;

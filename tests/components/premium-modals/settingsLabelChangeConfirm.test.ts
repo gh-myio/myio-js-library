@@ -106,6 +106,7 @@ describe('SettingsModalView — confirmação da troca de etiqueta (ED-1413)', (
     expect(formData.label).toBe('NOVA LOJA');
     expect(formData.floor).toBe('L3');
     expect(meta).toEqual({
+      generalChanges: [{ field: 'label', label: 'Etiqueta', from: 'outback', to: 'NOVA LOJA' }],
       labelChange: { from: 'outback', to: 'NOVA LOJA' },
       changedBy: { id: '', email: 'operador@example.com', name: '' },
     });

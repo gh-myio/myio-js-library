@@ -234,11 +234,18 @@ async function openModal(opts: { siblings?: SpaceSibling[]; failSibling?: string
 }
 
 describe('SettingsController — troca de LUC com irmãos do espaço (aba Geral)', () => {
-  it('sem irmãos no painel → sem diálogo; grava só o device e registra 1 entrada no GCDR', async () => {
+  it('sem irmãos no painel → só a confirmação de/para do LUC; grava só o device e registra 1 entrada no GCDR', async () => {
     const m = await openModal({ siblings: [] });
     await m.saveIdentifier('LOJA-102');
 
-    expect(document.querySelector('.myio-dialog-overlay')).toBeNull();
+    // ED-1413 (aba Geral): trocar só o LUC também pergunta — um diálogo, sem a parte dos irmãos
+    expect(document.querySelectorAll('.myio-dialog-overlay')).toHaveLength(1);
+    expect(document.querySelector('.myio-dialog__message')!.textContent).toContain(
+      'Trocar o identificador de "LOJA-101" para "LOJA-102"?'
+    );
+    expect(m.persister.saveServerScopeAttributes).not.toHaveBeenCalled();
+    clickDialog('Confirmar');
+    await flush();
     await vi.waitFor(() => expect(m.writtenIds()).toEqual(['tb-open']));
     await vi.waitFor(() => expect(m.g2Bodies()).toHaveLength(1));
     expect(m.g2Bodies()[0].changes).toEqual([{ field: 'identifier', from: 'LOJA-101', to: 'LOJA-102' }]);
