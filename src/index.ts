@@ -3276,3 +3276,37 @@ export type {
   MyIOBotTheme,
 } from './components/myio-bot';
 export type { LoadBotWidgetOptions } from './components/myio-bot/widget';
+
+// RFC-0245: Mall 3D — planta 3D do shopping (view + modal; three.js carregado sob demanda)
+export {
+  createMall3DView,
+  openMall3DModal,
+  buildMallModel,
+  aggregateStatus as aggregateMallStoreStatus,
+  parseAssetLuc as parseMallAssetLuc,
+  parsePlanLuc as parseMallPlanLuc,
+  MALL_STATUS_COLOR,
+  MALL_CATEGORY_COLOR,
+  MALL3D_DEFAULT_THREE_URL,
+} from './components/mall-3d';
+export type {
+  Mall3DColorBy,
+  Mall3DGcdrOptions,
+  Mall3DLocale,
+  Mall3DModalController,
+  Mall3DModalOptions,
+  Mall3DTheme,
+  Mall3DViewController,
+  Mall3DViewOptions,
+  MallCategory,
+  MallDeviceView,
+  MallGcdrAsset,
+  MallGcdrDevice,
+  MallLayout,
+  MallLayoutFloor,
+  MallLayoutStore,
+  MallModel,
+  MallOffPlanAsset,
+  MallStoreView,
+  StoreStatus as MallStoreStatus,
+} from './components/mall-3d';

@@ -1,0 +1,138 @@
+// RFC-0245: Mall 3D — view/modal sem WebGL (jsdom): estados, painel e limpeza
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
+import { createMall3DView, openMall3DModal } from '../../../src/components/mall-3d';
+import type { MallLayout } from '../../../src/components/mall-3d';
+
+const layout: MallLayout = {
+  name: 't',
+  source: 't',
+  pxPerM: 1,
+  bounds: { minX: 0, maxX: 10, minZ: 0, maxZ: 10 },
+  floors: [
+    { id: 'G1', name: 'G1', hasStores: false },
+    { id: 'L1', name: 'L1', hasStores: true },
+  ],
+  stores: [
+    { luc: '101A', floor: 'L1', kind: 'STORE', category: 'FOOD', areaM2: 12.5, approximate: false, polygon: [[0, 0], [1, 0], [1, 1]] },
+  ],
+};
+const assets = [{ id: 'a1', name: 'SCXX101A_L1' }, { id: 'a9', name: 'SCXXAC-ER1_L1' }];
+const devices = [
+  { id: 'd1', name: 'Medidor 1', assetId: 'a1', label: 'LOJA A', connectivityStatus: 'OFFLINE' },
+  { id: 'd9', name: 'Escada', assetId: 'a9', connectivityStatus: 'ONLINE' },
+];
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+beforeAll(() => {
+  // jsdom has no canvas: WebGL is simply unavailable.
+  HTMLCanvasElement.prototype.getContext = (() => null) as never;
+});
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('createMall3DView (jsdom, sem WebGL)', () => {
+  it('modo controlado: monta modelo, mostra aviso de WebGL e não busca nada', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch' as never);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createMall3DView(host, { layout, assets, devices });
+    await flush();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(view.getModel()?.stores[0]).toMatchObject({ key: 'L1:101A', status: 'OFFLINE', displayName: 'LOJA A' });
+    expect(host.querySelector('.myio-mall3d')?.getAttribute('data-state')).toBe('nowebgl');
+    expect(host.querySelector('.myio-mall3d__offplan')?.textContent).toContain('SCXXAC-ER1_L1');
+    view.destroy();
+    expect(host.querySelector('.myio-mall3d')).toBeNull();
+    fetchSpy.mockRestore();
+  });
+
+  it('selectStore preenche o painel e dispara os callbacks', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const onStoreSelect = vi.fn();
+    const onDeviceClick = vi.fn();
+    const view = createMall3DView(host, { layout, assets, devices, onStoreSelect, onDeviceClick });
+    await flush();
+    view.selectStore('L1:101A');
+    expect(onStoreSelect).toHaveBeenCalledWith(expect.objectContaining({ luc: '101A' }));
+    expect(host.querySelector('.myio-mall3d__panel-title')?.textContent).toBe('LOJA A');
+    (host.querySelector('.myio-mall3d__device') as HTMLButtonElement).click();
+    expect(onDeviceClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }), expect.objectContaining({ luc: '101A' }));
+    view.selectStore(null);
+    expect(onStoreSelect).toHaveBeenLastCalledWith(null);
+    view.destroy();
+  });
+
+  it('sem planta: estado vazio', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createMall3DView(host, {});
+    await flush();
+    expect(host.querySelector('.myio-mall3d')?.getAttribute('data-state')).toBe('empty');
+    view.destroy();
+  });
+
+  it('modo autônomo: 404 na planta vira estado vazio; headers vêm do chamador', async () => {
+    const getAuthHeaders = vi.fn(async () => ({ 'x-test': '1' }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch' as never)
+      .mockResolvedValue({ ok: false, status: 404, json: async () => ({}) } as never);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createMall3DView(host, { customerId: 'c1', gcdr: { baseUrl: 'https://gcdr.test/api/v1/', getAuthHeaders } });
+    await flush();
+    await flush();
+    expect(getAuthHeaders).toHaveBeenCalled();
+    expect(String((fetchSpy.mock.calls[0] as unknown[])[0])).toBe('https://gcdr.test/api/v1/customers/c1/mall-layout');
+    expect(host.querySelector('.myio-mall3d')?.getAttribute('data-state')).toBe('empty');
+    view.destroy();
+    fetchSpy.mockRestore();
+  });
+
+  it('modo autônomo: busca assets e devices por customerId no envelope do GCDR', async () => {
+    const urls: string[] = [];
+    const page = (items: unknown[], nextCursor?: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { items, pagination: { hasMore: !!nextCursor, nextCursor } } }),
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch' as never).mockImplementation((async (u: string) => {
+      urls.push(String(u));
+      if (u.includes('/assets')) return page(assets);
+      return u.includes('cursor=c2') ? page([devices[1]]) : page([devices[0]], 'c2');
+    }) as never);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createMall3DView(host, {
+      customerId: 'c1',
+      layout,
+      gcdr: { baseUrl: 'https://gcdr.test/api/v1', getAuthHeaders: () => ({}) },
+    });
+    await flush();
+    await flush();
+    await flush();
+    expect(urls).toContain('https://gcdr.test/api/v1/assets?customerId=c1&limit=100');
+    expect(urls).toContain('https://gcdr.test/api/v1/devices?customerId=c1&limit=100&cursor=c2');
+    expect(urls.some((u) => u.includes('mall-layout'))).toBe(false);
+    expect(view.getModel()?.stores[0].devices).toHaveLength(1);
+    expect(view.getModel()?.offPlan).toHaveLength(1);
+    view.destroy();
+    fetchSpy.mockRestore();
+  });
+});
+
+describe('openMall3DModal', () => {
+  it('abre, fecha com Esc e limpa o DOM', async () => {
+    const onClose = vi.fn();
+    const modal = openMall3DModal({ layout, assets, devices, title: 'Planta', onClose });
+    await flush();
+    expect(document.querySelector('.myio-mall3d-modal__title')?.textContent).toBe('Planta');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.querySelector('.myio-mall3d-overlay')).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    modal.close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
