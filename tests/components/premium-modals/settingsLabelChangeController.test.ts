@@ -7,6 +7,7 @@ import { SettingsController } from '../../../src/components/premium-modals/setti
 import { MyIOToast } from '../../../src/components/MyIOToast';
 import {
   DEVICE_CHANGES_QUEUE_KEY,
+  GENERAL_CHANGE_RETRY_WARNING,
   LABEL_CHANGE_RETRY_WARNING,
   buildLabelChangeEntry,
   readDeviceChangesQueue,
@@ -32,7 +33,9 @@ const g2Calls = (fetchMock: ReturnType<typeof installFetch>) =>
     .map((call, i) => ({ call: call as unknown as [string, RequestInit], order: fetchMock.mock.invocationCallOrder[i] }))
     .filter(({ call }) => isG2(call[0]));
 
-async function openModal(opts: { tbLabelOk?: boolean; gcdrDeviceId?: string | null; g2Status?: number } = {}) {
+async function openModal(
+  opts: { tbLabelOk?: boolean; attrsOk?: boolean; gcdrDeviceId?: string | null; g2Status?: number } = {}
+) {
   const fetchMock = installFetch(opts.g2Status ?? 201);
   const persister = {
     saveEntityLabel: vi.fn(async () =>
@@ -40,7 +43,11 @@ async function openModal(opts: { tbLabelOk?: boolean; gcdrDeviceId?: string | nu
         ? { ok: false, error: { code: 'NETWORK_ERROR', message: 'TB indisponível' } }
         : { ok: true }
     ),
-    saveServerScopeAttributes: vi.fn(async () => ({ ok: true, updatedKeys: [] })),
+    saveServerScopeAttributes: vi.fn(async (_id: string, attrs: Record<string, unknown>) =>
+      opts.attrsOk === false
+        ? { ok: false, failedKeys: Object.keys(attrs), error: { code: 'NETWORK_ERROR', message: 'HTTP 500' } }
+        : { ok: true, updatedKeys: [] }
+    ),
   };
   const attributes: Record<string, unknown> = { floor: 'L3' };
   if (opts.gcdrDeviceId !== null) attributes.gcdrDeviceId = opts.gcdrDeviceId ?? 'gcdr-dev-1';
@@ -200,5 +207,67 @@ describe('SettingsController — troca de etiqueta registrada no GCDR (ED-1413)'
     expect(call[0]).toBe('https://gcdr.test/api/v1/devices/gcdr-dev-9/changes');
     expect(JSON.parse(call[1].body as string).changeId).toBe(pending.changeId);
     await vi.waitFor(() => expect(readDeviceChangesQueue(localStorage)).toHaveLength(0));
+  });
+});
+
+// ED-1413 (aba Geral): um Salvar = UM registro no GCDR com todos os campos que chegaram ao TB
+describe('SettingsController — alterações da aba Geral num único registro G-2', () => {
+  const editAndConfirm = async (fields: Record<string, string>) => {
+    for (const [name, value] of Object.entries(fields)) {
+      const el = document.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    document.querySelector<HTMLButtonElement>('.btn-save')!.click();
+    await flush();
+    document.querySelector<HTMLButtonElement>('.myio-dialog__btn--primary')!.click();
+    await flush();
+  };
+
+  it('Etiqueta + Andar → 1 POST com os 2 campos, na ordem do form', async () => {
+    const { fetchMock } = await openModal();
+    await editAndConfirm({ label: 'nova loja', floor: 'L4' });
+
+    await vi.waitFor(() => expect(g2Calls(fetchMock)).toHaveLength(1));
+    const body = JSON.parse(g2Calls(fetchMock)[0].call[1].body as string);
+    expect(body.changes).toEqual([
+      { field: 'label', from: 'outback', to: 'NOVA LOJA' },
+      { field: 'floor', from: 'L3', to: 'L4' },
+    ]);
+    expect(body.batchId).toBeUndefined();
+    await flush();
+    expect(g2Calls(fetchMock)).toHaveLength(1);
+  });
+
+  it('só os atributos falharam no TB → o registro leva só a etiqueta (o que chegou ao TB)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { fetchMock } = await openModal({ attrsOk: false });
+    await editAndConfirm({ label: 'nova loja', floor: 'L4' });
+
+    await vi.waitFor(() => expect(g2Calls(fetchMock)).toHaveLength(1));
+    const body = JSON.parse(g2Calls(fetchMock)[0].call[1].body as string);
+    expect(body.changes).toEqual([{ field: 'label', from: 'outback', to: 'NOVA LOJA' }]);
+  });
+
+  it('G-2 falhou com 2 campos → aviso genérico e uma entrada na fila com os 2', async () => {
+    const toastSpy = vi.spyOn(MyIOToast, 'warning').mockImplementation(() => ({}) as any);
+    await openModal({ g2Status: 503 });
+    await editAndConfirm({ label: 'nova loja', floor: 'L4' });
+
+    await vi.waitFor(() => expect(toastSpy).toHaveBeenCalledWith(GENERAL_CHANGE_RETRY_WARNING, 8000));
+    const queue = readDeviceChangesQueue(localStorage);
+    expect(queue).toHaveLength(1);
+    expect(queue[0].body.changes.map((c) => c.field)).toEqual(['label', 'floor']);
+  });
+
+  it('sem gcdrDeviceId → nada vai ao GCDR, só o aviso no console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { fetchMock, persister } = await openModal({ gcdrDeviceId: null });
+    await editAndConfirm({ floor: 'L4' });
+
+    await vi.waitFor(() => expect(persister.saveServerScopeAttributes).toHaveBeenCalled());
+    await flush();
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('sem gcdrDeviceId'))).toBe(true);
+    expect(g2Calls(fetchMock)).toHaveLength(0);
   });
 });

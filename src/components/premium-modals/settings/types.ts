@@ -1,6 +1,8 @@
 import type { GCDRCustomerBundle } from '../gcdr-sync/types';
 import type { StoreSegmentCatalogSource } from './commercialCatalog';
 import type { SpaceSibling, SpaceSiblingsResolver } from './spaceSiblings';
+import type { GeneralFieldChange } from './generalFormChanges';
+import type { LucAssociate } from './lucAssociates';
 
 export type TbScope = 'CLIENT_SCOPE' | 'SERVER_SCOPE';
 export type Domain = 'energy' | 'water' | 'temperature';
@@ -202,6 +204,21 @@ export interface PersistResult {
   }>;
   /** RFC-0243 A2: shared id of the devices written by one "atualizar todos". */
   identifierBatchId?: string;
+  /**
+   * ED-1517: "Aplicar em todos" — one result per associated device (same LUC). A failed one
+   * keeps its values (no rollback); the modal lists it.
+   */
+  associates?: Array<{
+    deviceId: string;
+    name: string;
+    ok: boolean;
+    /** Fields written / failed on that device. */
+    written: string[];
+    failed: string[];
+    error?: { code: string; message: string };
+  }>;
+  /** ED-1517: shared id of the GCDR entries of one "Aplicar em todos". */
+  associatesBatchId?: string;
   timestamp?: string;
 }
 
@@ -355,6 +372,13 @@ export interface ModalConfig {
    */
   spaceSiblingsResolver?: SpaceSiblingsResolver | null;
 
+  /**
+   * ED-1517: devices associated by the identifier (dashboard siblings + TB commercial twins)
+   * with their current values — provided by the SettingsController. Absent → no associates
+   * dialog (ED-1515 simple confirmation).
+   */
+  resolveLucAssociates?: (identifier: string) => Promise<LucAssociate[]>;
+
   /** `meta` is set only when the user confirmed a label (ED-1413) or identifier (RFC-0243 A2) change. */
   onSave: (formData: Record<string, any>, meta?: SaveMeta) => Promise<void>;
   onClose: () => void;
@@ -376,9 +400,9 @@ export interface ChangeAuthor {
 }
 
 /**
- * RFC-0243 A2: identifier (LUC) change confirmed in the Settings modal. `siblings` are the
- * other sensors of the space (resolved with the OLD identifier, before the write) that must
- * also be written — non-empty only for "atualizar todos".
+ * RFC-0243 A2: identifier (LUC) change confirmed in the Settings modal (the open device).
+ * ED-1517: the General tab always sends `scope: 'one'` + `siblings: []` — the other devices of
+ * the LUC travel in `SaveMeta.associatesChange` (every field of the point, not only the LUC).
  */
 export interface IdentifierChange {
   from: string;
@@ -389,10 +413,42 @@ export interface IdentifierChange {
 
 /** ED-1413: extra context the view hands the controller on save. */
 export interface SaveMeta {
+  /**
+   * Every General-form field the user changed and confirmed (one dialog, one GCDR entry).
+   * `labelChange` / `identifierChange` below are the same label / identifier changes,
+   * kept for the label-specific paths and the identifier scope.
+   */
+  generalChanges?: GeneralFieldChange[];
   labelChange?: LabelChange;
   /** RFC-0243 A2 */
   identifierChange?: IdentifierChange;
+  /** ED-1517: the associates dialog (same LUC) — only when the device had associates. */
+  associatesChange?: AssociatesChange;
   changedBy?: ChangeAuthor;
+}
+
+/** ED-1517: where a change replicated on the associates came from (GCDR `origin` hint). */
+export interface ChangeOrigin {
+  tbDeviceId: string;
+  gcdrDeviceId?: string | null;
+  /** Label of the open device after the save. */
+  label: string;
+  /** TB technical name of the open device. */
+  name?: string;
+  /** The identifier (LUC) that links the devices — as before the save. */
+  identifier: string;
+}
+
+/**
+ * ED-1517: the user's choice in the associates dialog. `associates` = the devices to write
+ * (non-empty only for "Aplicar em todos"), resolved with the OLD identifier.
+ */
+export interface AssociatesChange {
+  scope: 'one' | 'all';
+  associates: LucAssociate[];
+  /** Identifier used to find the associates (the loaded one). */
+  lookupIdentifier: string;
+  origin: ChangeOrigin;
 }
 
 /**
