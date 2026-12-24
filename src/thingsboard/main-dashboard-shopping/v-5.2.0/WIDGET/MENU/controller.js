@@ -104,6 +104,7 @@ self.onInit = function () {
       temperature_content: '🌡️',
       alarm_content: '🔔',
       metas_content: '🎯',
+      customer3d_modal: '🏬', // RFC-0245
     };
     return icons[stateId] || '📄';
   };
@@ -569,13 +570,69 @@ self.onInit = function () {
     return domain ? MENU_KEY_BY_DOMAIN[domain] : null;
   }
 
+  // RFC-0245: Customer 3D — link dinâmico "3D". Não vem de settings.links: só existe quando a MAIN
+  // resolveu que o cliente tem o 3D habilitado no GCDR e o usuário tem a permissão
+  // (window.MyIOUtils.customer3d). restrict_view (menu.customer3d) ainda pode esconder.
+  const CUSTOMER3D_STATE_ID = 'customer3d_modal';
+  const CUSTOMER3D_MENU_LINK = { content: '3D', stateId: CUSTOMER3D_STATE_ID, enableLink: false };
+  let _customer3dHandle = null;
+
+  function _isCustomer3DLinkVisible() {
+    const m = window.MyIOUtils?.customer3d;
+    if (!m || !m.ready || !m.enabled || !m.canView || typeof m.open !== 'function') return false;
+    const isFV = window.MyIOUtils?.isFeatureVisible;
+    return !isFV || isFV(['menu', 'customer3d']);
+  }
+
+  function openCustomer3DFromMenu() {
+    // Segundo clique fecha, como no Relatórios.
+    if (_customer3dHandle) {
+      try {
+        _customer3dHandle.close();
+      } catch (_e) {
+        /* já fechado */
+      }
+      _customer3dHandle = null;
+      return;
+    }
+    const m = window.MyIOUtils?.customer3d;
+    if (!_isCustomer3DLinkVisible()) {
+      toastError('Visão 3D indisponível para este cliente ou usuário.');
+      return;
+    }
+    try {
+      _customer3dHandle = m.open();
+      // openCustomer3DModal não avisa o fechamento por Esc/×; zera o handle quando o overlay sai do DOM.
+      const overlay = document.querySelector('.myio-customer3d-overlay');
+      if (overlay && typeof MutationObserver === 'function') {
+        const mo = new MutationObserver(() => {
+          if (!overlay.isConnected) {
+            _customer3dHandle = null;
+            mo.disconnect();
+          }
+        });
+        mo.observe(overlay.parentNode || document.body, { childList: true });
+      }
+    } catch (err) {
+      _customer3dHandle = null;
+      LogHelper.error('[MENU RFC-0245] Customer 3D failed to open:', err?.message || err);
+      toastError('Não foi possível abrir a visão 3D agora.');
+    }
+  }
+
   function applyMenuFeatureVisibility() {
     const isFV = window.MyIOUtils?.isFeatureVisible;
-    if (!isFV) return; // resolver not attached yet — nothing to restrict
-    scope.links = _originalMenuLinks.filter((link) => {
-      const key = _menuFeatureKeyForLink(link);
-      return !key || isFV(['menu', key]);
-    });
+    const show3d = _isCustomer3DLinkVisible();
+    const has3d = (scope.links || []).indexOf(CUSTOMER3D_MENU_LINK) >= 0;
+    // resolver not attached yet and no 3D link to add or remove — nothing to do
+    if (!isFV && !show3d && !has3d) return;
+    const base = isFV
+      ? _originalMenuLinks.filter((link) => {
+          const key = _menuFeatureKeyForLink(link);
+          return !key || isFV(['menu', key]);
+        })
+      : _originalMenuLinks;
+    scope.links = show3d ? base.concat([CUSTOMER3D_MENU_LINK]) : base;
     self.ctx.detectChanges?.();
   }
 
@@ -594,6 +651,8 @@ self.onInit = function () {
     applyMenuFeatureVisibility();
     _applySettingsButtonVisibility();
   });
+  // RFC-0245: a MAIN resolve o Customer 3D de forma assíncrona (GCDR + permissões).
+  window.addEventListener('myio:customer3d-ready', applyMenuFeatureVisibility);
 
   // ===================== ED-1400: deep link no hash (#<domain>[&settings&<tbId>])
   // Parser/escrita moram na MAIN_VIEW (MyIOUtils.getDeepLink / setDeepLinkHash).
@@ -615,7 +674,7 @@ self.onInit = function () {
   // Relatórios / Metas abrem modais (interceptados em changeDashboardState) — nunca são aba
   function isInterceptedMenuLink(link) {
     const content = (link && link.content) || '';
-    return /relat/i.test(content) || /metas/i.test(content);
+    return /relat/i.test(content) || /metas/i.test(content) || link?.stateId === CUSTOMER3D_STATE_ID;
   }
 
   /** Índice (em links já filtrados por restrict_view) da aba do deep link, ou -1 */
@@ -751,6 +810,12 @@ self.onInit = function () {
 
     // RFC-0181: Intercept Relatórios link — open picker instead of navigating
     const clickedLink = scope.links[index];
+    // RFC-0245: link dinâmico "3D" abre a modal da planta 3D (nunca é aba)
+    if (clickedLink && clickedLink.stateId === CUSTOMER3D_STATE_ID) {
+      LogHelper.log('[MENU RFC-0245] 3D clicked – opening Customer 3D modal');
+      openCustomer3DFromMenu();
+      return;
+    }
     if (clickedLink && /relat/i.test(clickedLink.content || '')) {
       LogHelper.log('[MENU RFC-0181] Relatórios link clicked – opening reports picker');
       openReportsPickerModal();

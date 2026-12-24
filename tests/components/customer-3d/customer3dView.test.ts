@@ -1,19 +1,19 @@
-// RFC-0245: Mall 3D — view/modal sem WebGL (jsdom): estados, painel e limpeza
+// RFC-0245: Customer 3D — view/modal sem WebGL (jsdom): estados, painel e limpeza
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
-import { createMall3DView, openMall3DModal } from '../../../src/components/mall-3d';
-import type { MallLayout } from '../../../src/components/mall-3d';
+import { createCustomer3DView, openCustomer3DModal } from '../../../src/components/customer-3d';
+import type { Customer3DLayout } from '../../../src/components/customer-3d';
 
-const layout: MallLayout = {
+const layout: Customer3DLayout = {
   name: 't',
   source: 't',
   pxPerM: 1,
   bounds: { minX: 0, maxX: 10, minZ: 0, maxZ: 10 },
   floors: [
-    { id: 'G1', name: 'G1', hasStores: false },
-    { id: 'L1', name: 'L1', hasStores: true },
+    { id: 'G1', name: 'G1', hasUnits: false },
+    { id: 'L1', name: 'L1', hasUnits: true },
   ],
-  stores: [
-    { luc: '101A', floor: 'L1', kind: 'STORE', category: 'FOOD', areaM2: 12.5, approximate: false, polygon: [[0, 0], [1, 0], [1, 1]] },
+  units: [
+    { code: '101A', floor: 'L1', kind: 'UNIT', category: 'FOOD', areaM2: 12.5, approximate: false, polygon: [[0, 0], [1, 0], [1, 1]] },
   ],
 };
 const assets = [{ id: 'a1', name: 'SCXX101A_L1' }, { id: 'a9', name: 'SCXXAC-ER1_L1' }];
@@ -32,45 +32,45 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('createMall3DView (jsdom, sem WebGL)', () => {
+describe('createCustomer3DView (jsdom, sem WebGL)', () => {
   it('modo controlado: monta modelo, mostra aviso de WebGL e não busca nada', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch' as never);
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const view = createMall3DView(host, { layout, assets, devices });
+    const view = createCustomer3DView(host, { layout, assets, devices });
     await flush();
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(view.getModel()?.stores[0]).toMatchObject({ key: 'L1:101A', status: 'OFFLINE', displayName: 'LOJA A' });
-    expect(host.querySelector('.myio-mall3d')?.getAttribute('data-state')).toBe('nowebgl');
-    expect(host.querySelector('.myio-mall3d__offplan')?.textContent).toContain('SCXXAC-ER1_L1');
+    expect(view.getModel()?.units[0]).toMatchObject({ key: 'L1:101A', status: 'OFFLINE', displayName: 'LOJA A' });
+    expect(host.querySelector('.myio-customer3d')?.getAttribute('data-state')).toBe('nowebgl');
+    expect(host.querySelector('.myio-customer3d__offplan')?.textContent).toContain('SCXXAC-ER1_L1');
     view.destroy();
-    expect(host.querySelector('.myio-mall3d')).toBeNull();
+    expect(host.querySelector('.myio-customer3d')).toBeNull();
     fetchSpy.mockRestore();
   });
 
-  it('selectStore preenche o painel e dispara os callbacks', async () => {
+  it('selectUnit preenche o painel e dispara os callbacks', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const onStoreSelect = vi.fn();
+    const onUnitSelect = vi.fn();
     const onDeviceClick = vi.fn();
-    const view = createMall3DView(host, { layout, assets, devices, onStoreSelect, onDeviceClick });
+    const view = createCustomer3DView(host, { layout, assets, devices, onUnitSelect, onDeviceClick });
     await flush();
-    view.selectStore('L1:101A');
-    expect(onStoreSelect).toHaveBeenCalledWith(expect.objectContaining({ luc: '101A' }));
-    expect(host.querySelector('.myio-mall3d__panel-title')?.textContent).toBe('LOJA A');
-    (host.querySelector('.myio-mall3d__device') as HTMLButtonElement).click();
-    expect(onDeviceClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }), expect.objectContaining({ luc: '101A' }));
-    view.selectStore(null);
-    expect(onStoreSelect).toHaveBeenLastCalledWith(null);
+    view.selectUnit('L1:101A');
+    expect(onUnitSelect).toHaveBeenCalledWith(expect.objectContaining({ code: '101A' }));
+    expect(host.querySelector('.myio-customer3d__panel-title')?.textContent).toBe('LOJA A');
+    (host.querySelector('.myio-customer3d__device') as HTMLButtonElement).click();
+    expect(onDeviceClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }), expect.objectContaining({ code: '101A' }));
+    view.selectUnit(null);
+    expect(onUnitSelect).toHaveBeenLastCalledWith(null);
     view.destroy();
   });
 
   it('sem planta: estado vazio', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const view = createMall3DView(host, {});
+    const view = createCustomer3DView(host, {});
     await flush();
-    expect(host.querySelector('.myio-mall3d')?.getAttribute('data-state')).toBe('empty');
+    expect(host.querySelector('.myio-customer3d')?.getAttribute('data-state')).toBe('empty');
     view.destroy();
   });
 
@@ -81,12 +81,12 @@ describe('createMall3DView (jsdom, sem WebGL)', () => {
       .mockResolvedValue({ ok: false, status: 404, json: async () => ({}) } as never);
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const view = createMall3DView(host, { customerId: 'c1', gcdr: { baseUrl: 'https://gcdr.test/api/v1/', getAuthHeaders } });
+    const view = createCustomer3DView(host, { customerId: 'c1', gcdr: { baseUrl: 'https://gcdr.test/api/v1/', getAuthHeaders } });
     await flush();
     await flush();
     expect(getAuthHeaders).toHaveBeenCalled();
-    expect(String((fetchSpy.mock.calls[0] as unknown[])[0])).toBe('https://gcdr.test/api/v1/customers/c1/mall-layout');
-    expect(host.querySelector('.myio-mall3d')?.getAttribute('data-state')).toBe('empty');
+    expect(String((fetchSpy.mock.calls[0] as unknown[])[0])).toBe('https://gcdr.test/api/v1/customers/c1/layout-3d');
+    expect(host.querySelector('.myio-customer3d')?.getAttribute('data-state')).toBe('empty');
     view.destroy();
     fetchSpy.mockRestore();
   });
@@ -105,7 +105,7 @@ describe('createMall3DView (jsdom, sem WebGL)', () => {
     }) as never);
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const view = createMall3DView(host, {
+    const view = createCustomer3DView(host, {
       customerId: 'c1',
       layout,
       gcdr: { baseUrl: 'https://gcdr.test/api/v1', getAuthHeaders: () => ({}) },
@@ -115,22 +115,22 @@ describe('createMall3DView (jsdom, sem WebGL)', () => {
     await flush();
     expect(urls).toContain('https://gcdr.test/api/v1/assets?customerId=c1&limit=100');
     expect(urls).toContain('https://gcdr.test/api/v1/devices?customerId=c1&limit=100&cursor=c2');
-    expect(urls.some((u) => u.includes('mall-layout'))).toBe(false);
-    expect(view.getModel()?.stores[0].devices).toHaveLength(1);
+    expect(urls.some((u) => u.includes('layout-3d'))).toBe(false);
+    expect(view.getModel()?.units[0].devices).toHaveLength(1);
     expect(view.getModel()?.offPlan).toHaveLength(1);
     view.destroy();
     fetchSpy.mockRestore();
   });
 });
 
-describe('openMall3DModal', () => {
+describe('openCustomer3DModal', () => {
   it('abre, fecha com Esc e limpa o DOM', async () => {
     const onClose = vi.fn();
-    const modal = openMall3DModal({ layout, assets, devices, title: 'Planta', onClose });
+    const modal = openCustomer3DModal({ layout, assets, devices, title: 'Planta', onClose });
     await flush();
-    expect(document.querySelector('.myio-mall3d-modal__title')?.textContent).toBe('Planta');
+    expect(document.querySelector('.myio-customer3d-modal__title')?.textContent).toBe('Planta');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(document.querySelector('.myio-mall3d-overlay')).toBeNull();
+    expect(document.querySelector('.myio-customer3d-overlay')).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
     modal.close();
     expect(onClose).toHaveBeenCalledTimes(1);

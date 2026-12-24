@@ -1,6 +1,6 @@
-import type { Mall3DLocale, MallCategory, StoreStatus } from './types';
+import type { Customer3DLocale, Customer3DCategory, UnitStatus } from './types';
 
-export interface Mall3DStrings {
+export interface Customer3DStrings {
   title: string;
   close: string;
   floors: string;
@@ -17,7 +17,7 @@ export interface Mall3DStrings {
   clear: string;
   floor: string;
   kind: string;
-  store: string;
+  unit: string;
   kiosk: string;
   area: string;
   approx: string;
@@ -26,11 +26,11 @@ export interface Mall3DStrings {
   noDevice: string;
   offPlan: string;
   offPlanHint: string;
-  statusLabel: Record<StoreStatus, string>;
-  categoryLabel: Record<MallCategory, string>;
+  statusLabel: Record<UnitStatus, string>;
+  categoryLabel: Record<Customer3DCategory, string>;
 }
 
-export const MALL3D_I18N: Record<Mall3DLocale, Mall3DStrings> = {
+export const CUSTOMER3D_I18N: Record<Customer3DLocale, Customer3DStrings> = {
   'pt-BR': {
     title: 'Planta 3D',
     close: 'Fechar',
@@ -44,19 +44,19 @@ export const MALL3D_I18N: Record<Mall3DLocale, Mall3DStrings> = {
     error: 'Não foi possível carregar a planta 3D',
     contextLost: 'O navegador encerrou o contexto gráfico. Tente de novo.',
     retry: 'Tentar de novo',
-    selectHint: 'Clique em uma loja para ver o asset e os dispositivos.',
+    selectHint: 'Clique em uma unidade para ver o asset e os dispositivos.',
     clear: 'Limpar seleção',
     floor: 'Piso',
     kind: 'Tipo',
-    store: 'Loja',
+    unit: 'Unidade',
     kiosk: 'Quiosque',
     area: 'Área',
     approx: 'contorno aproximado',
     asset: 'Asset',
     devices: 'Dispositivos',
-    noDevice: 'Sem dispositivo cadastrado para esta loja.',
+    noDevice: 'Sem dispositivo cadastrado para esta unidade.',
     offPlan: 'Fora da planta',
-    offPlanHint: 'Assets com dispositivos que nenhuma loja da planta casou (asset · dispositivos).',
+    offPlanHint: 'Assets com dispositivos que nenhuma unidade da planta casou (asset · dispositivos).',
     statusLabel: {
       ONLINE: 'Online',
       PARTIAL: 'Parcial',
@@ -88,19 +88,19 @@ export const MALL3D_I18N: Record<Mall3DLocale, Mall3DStrings> = {
     error: 'Could not load the 3D floor plan',
     contextLost: 'The browser closed the graphics context. Try again.',
     retry: 'Try again',
-    selectHint: 'Click a store to see its asset and devices.',
+    selectHint: 'Click a unit to see its asset and devices.',
     clear: 'Clear selection',
     floor: 'Floor',
     kind: 'Type',
-    store: 'Store',
+    unit: 'Unit',
     kiosk: 'Kiosk',
     area: 'Area',
     approx: 'approximate outline',
     asset: 'Asset',
     devices: 'Devices',
-    noDevice: 'No device registered for this store.',
+    noDevice: 'No device registered for this unit.',
     offPlan: 'Off plan',
-    offPlanHint: 'Assets with devices that no store of the plan matched (asset · devices).',
+    offPlanHint: 'Assets with devices that no unit of the plan matched (asset · devices).',
     statusLabel: {
       ONLINE: 'Online',
       PARTIAL: 'Partial',

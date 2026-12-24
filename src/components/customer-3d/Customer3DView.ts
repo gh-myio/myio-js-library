@@ -1,50 +1,50 @@
 /**
- * RFC-0245 — Mall 3D view (planta 3D do shopping), vanilla three.js.
+ * RFC-0245 — Customer 3D view (planta 3D do cliente: shopping, loja de departamento, prédio), vanilla three.js.
  *
- * `createMall3DView(container, options)` mounts the whole feature inside
+ * `createCustomer3DView(container, options)` mounts the whole feature inside
  * `container`: toolbar (floors, colour mode, legend with counters), the 3D
- * scene, the side panel of the selected store and the "off plan" list.
- * `openMall3DModal` is only a premium shell around this view.
+ * scene, the side panel of the selected unit and the "off plan" list.
+ * `openCustomer3DModal` is only a premium shell around this view.
  *
  * - three.js is loaded on demand (see loadThree.ts), never bundled.
  * - Renders on demand (no permanent rAF loop) and disposes everything on
  *   destroy(): ThingsBoard re-creates widgets many times.
  * - Responsive by container width (ResizeObserver), never by viewport @media.
  */
-import { buildMallModel } from './mallModel';
-import { fetchMallAssets, fetchMallDevices, fetchMallLayout } from './gcdrFetch';
+import { buildCustomer3DModel } from './customer3dModel';
+import { fetchCustomer3DAssets, fetchCustomer3DDevices, fetchCustomer3DLayout } from './gcdrFetch';
 import { hasWebGL, loadThree } from './loadThree';
 import {
-  MALL_CATEGORY_COLOR,
-  MALL_CATEGORY_ORDER,
-  MALL_STATUS_COLOR,
-  MALL_STATUS_ORDER,
+  CUSTOMER3D_CATEGORY_COLOR,
+  CUSTOMER3D_CATEGORY_ORDER,
+  CUSTOMER3D_STATUS_COLOR,
+  CUSTOMER3D_STATUS_ORDER,
 } from './palette';
-import { MALL3D_CSS, MALL3D_STYLE_ID } from './styles';
-import { MALL3D_I18N } from './i18n';
+import { CUSTOMER3D_CSS, CUSTOMER3D_STYLE_ID } from './styles';
+import { CUSTOMER3D_I18N } from './i18n';
 import type {
-  Mall3DColorBy,
-  Mall3DTheme,
-  Mall3DViewController,
-  Mall3DViewOptions,
-  MallGcdrAsset,
-  MallGcdrDevice,
-  MallLayout,
-  MallModel,
-  MallStoreView,
+  Customer3DColorBy,
+  Customer3DTheme,
+  Customer3DViewController,
+  Customer3DViewOptions,
+  Customer3DGcdrAsset,
+  Customer3DGcdrDevice,
+  Customer3DLayout,
+  Customer3DModel,
+  Customer3DUnitView,
 } from './types';
 
 const FLOOR_GAP = 9; // m between floors (exaggerated a little for reading)
-const STORE_HEIGHT = 3.2;
+const UNIT_HEIGHT = 3.2;
 const KIOSK_HEIGHT = 1.4;
 const NARROW_PX = 760;
 const FONT_LINK_ID = 'myio-dialog-font-nunito'; // shared with the premium dialog
 
 function ensureStyles(doc: Document): void {
-  if (!doc.getElementById(MALL3D_STYLE_ID)) {
+  if (!doc.getElementById(CUSTOMER3D_STYLE_ID)) {
     const st = doc.createElement('style');
-    st.id = MALL3D_STYLE_ID;
-    st.textContent = MALL3D_CSS;
+    st.id = CUSTOMER3D_STYLE_ID;
+    st.textContent = CUSTOMER3D_CSS;
     doc.head.appendChild(st);
   }
   if (!doc.getElementById(FONT_LINK_ID)) {
@@ -91,26 +91,26 @@ interface SceneHandle {
   dispose(): void;
 }
 
-export function createMall3DView(container: HTMLElement, options: Mall3DViewOptions = {}): Mall3DViewController {
+export function createCustomer3DView(container: HTMLElement, options: Customer3DViewOptions = {}): Customer3DViewController {
   const opts = options;
   const locale = opts.locale === 'en' ? 'en' : 'pt-BR';
-  const t = MALL3D_I18N[locale];
-  let theme: Mall3DTheme = opts.theme === 'dark' ? 'dark' : 'light';
-  let colorBy: Mall3DColorBy = opts.initial?.colorBy === 'category' ? 'category' : 'status';
+  const t = CUSTOMER3D_I18N[locale];
+  let theme: Customer3DTheme = opts.theme === 'dark' ? 'dark' : 'light';
+  let colorBy: Customer3DColorBy = opts.initial?.colorBy === 'category' ? 'category' : 'status';
 
   // Controlled pieces are never fetched.
-  let givenLayout: MallLayout | undefined = opts.layout;
-  let givenAssets: MallGcdrAsset[] | undefined = opts.assets;
-  let givenDevices: MallGcdrDevice[] | undefined = opts.devices;
+  let givenLayout: Customer3DLayout | undefined = opts.layout;
+  let givenAssets: Customer3DGcdrAsset[] | undefined = opts.assets;
+  let givenDevices: Customer3DGcdrDevice[] | undefined = opts.devices;
 
-  let layout: MallLayout | null = null;
-  let model: MallModel | null = null;
+  let layout: Customer3DLayout | null = null;
+  let model: Customer3DModel | null = null;
   let visible = new Set<string>();
   let visibleInitialised = false;
-  let selectedKey: string | null = opts.initial?.selectedStoreKey ?? null;
+  let selectedKey: string | null = opts.initial?.selectedUnitKey ?? null;
   let hoverKey: string | null = null;
   let scene: SceneHandle | null = null;
-  let builtForLayout: MallLayout | null = null;
+  let builtForLayout: Customer3DLayout | null = null;
   let destroyed = false;
   let loadSeq = 0;
   let abort: AbortController | null = null;
@@ -119,34 +119,34 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
   ensureStyles(container.ownerDocument || document);
 
   // ── DOM skeleton ──────────────────────────────────────────────────────────
-  const root = el('div', 'myio-mall3d');
+  const root = el('div', 'myio-customer3d');
   root.setAttribute('data-theme', theme);
-  const toolbar = el('div', 'myio-mall3d__toolbar');
-  const floorsBox = el('div', 'myio-mall3d__group');
-  const colorBox = el('div', 'myio-mall3d__group');
-  const legendBox = el('div', 'myio-mall3d__legend');
+  const toolbar = el('div', 'myio-customer3d__toolbar');
+  const floorsBox = el('div', 'myio-customer3d__group');
+  const colorBox = el('div', 'myio-customer3d__group');
+  const legendBox = el('div', 'myio-customer3d__legend');
   toolbar.append(floorsBox, colorBox, legendBox);
 
-  const body = el('div', 'myio-mall3d__body');
-  const stage = el('div', 'myio-mall3d__stage');
-  const labels = el('div', 'myio-mall3d__labels');
-  const tooltip = el('div', 'myio-mall3d__tooltip');
+  const body = el('div', 'myio-customer3d__body');
+  const stage = el('div', 'myio-customer3d__stage');
+  const labels = el('div', 'myio-customer3d__labels');
+  const tooltip = el('div', 'myio-customer3d__tooltip');
   tooltip.hidden = true;
-  const stateBox = el('div', 'myio-mall3d__state');
+  const stateBox = el('div', 'myio-customer3d__state');
   stateBox.setAttribute('role', 'status');
   stage.append(labels, tooltip, stateBox);
-  const panel = el('aside', 'myio-mall3d__panel');
+  const panel = el('aside', 'myio-customer3d__panel');
   body.append(stage, panel);
 
-  const offPlanBox = el('details', 'myio-mall3d__offplan');
+  const offPlanBox = el('details', 'myio-customer3d__offplan');
   root.append(toolbar, body, offPlanBox);
   container.appendChild(root);
 
-  const storeByKey = (key: string | null): MallStoreView | null =>
-    (key && model?.stores.find((s) => s.key === key)) || null;
-  const storeColor = (s: MallStoreView): string =>
-    colorBy === 'status' ? MALL_STATUS_COLOR[s.status] : MALL_CATEGORY_COLOR[s.category];
-  const storeTitle = (s: MallStoreView): string => (s.displayName ? `${s.displayName} · ${s.luc}` : s.luc);
+  const unitByKey = (key: string | null): Customer3DUnitView | null =>
+    (key && model?.units.find((s) => s.key === key)) || null;
+  const unitColor = (s: Customer3DUnitView): string =>
+    colorBy === 'status' ? CUSTOMER3D_STATUS_COLOR[s.status] : CUSTOMER3D_CATEGORY_COLOR[s.category];
+  const unitTitle = (s: Customer3DUnitView): string => (s.displayName ? `${s.displayName} · ${s.code}` : s.code);
 
   function fail(error: unknown): void {
     const e = error instanceof Error ? error : new Error(String(error));
@@ -165,11 +165,11 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     if (kind === 'ready') return;
     const msg =
       kind === 'loading' ? t.loading : kind === 'empty' ? t.noLayout : kind === 'nowebgl' ? t.noWebgl : t.error;
-    if (kind === 'loading') stateBox.appendChild(el('div', 'myio-mall3d__spinner'));
-    stateBox.appendChild(el('div', 'myio-mall3d__state-title', msg));
-    if (detail) stateBox.appendChild(el('div', 'myio-mall3d__state-detail', detail));
+    if (kind === 'loading') stateBox.appendChild(el('div', 'myio-customer3d__spinner'));
+    stateBox.appendChild(el('div', 'myio-customer3d__state-title', msg));
+    if (detail) stateBox.appendChild(el('div', 'myio-customer3d__state-detail', detail));
     if (kind === 'error') {
-      const b = el('button', 'myio-mall3d__btn', t.retry);
+      const b = el('button', 'myio-customer3d__btn', t.retry);
       b.type = 'button';
       b.addEventListener('click', () => void load(true));
       stateBox.appendChild(b);
@@ -183,10 +183,10 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     legendBox.textContent = '';
     if (!model) return;
 
-    floorsBox.appendChild(el('span', 'myio-mall3d__label', t.floors));
+    floorsBox.appendChild(el('span', 'myio-customer3d__label', t.floors));
     // Top floor first, as people read a building.
     [...model.layout.floors].reverse().forEach((f) => {
-      const b = el('button', 'myio-mall3d__chip', f.name);
+      const b = el('button', 'myio-customer3d__chip', f.name);
       b.type = 'button';
       b.setAttribute('aria-pressed', String(visible.has(f.id)));
       b.addEventListener('click', () => {
@@ -198,10 +198,10 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
       floorsBox.appendChild(b);
     });
 
-    colorBox.appendChild(el('span', 'myio-mall3d__label', t.colorBy));
-    const seg = el('div', 'myio-mall3d__seg');
-    (['status', 'category'] as Mall3DColorBy[]).forEach((mode) => {
-      const b = el('button', 'myio-mall3d__seg-btn', mode === 'status' ? t.status : t.category);
+    colorBox.appendChild(el('span', 'myio-customer3d__label', t.colorBy));
+    const seg = el('div', 'myio-customer3d__seg');
+    (['status', 'category'] as Customer3DColorBy[]).forEach((mode) => {
+      const b = el('button', 'myio-customer3d__seg-btn', mode === 'status' ? t.status : t.category);
       b.type = 'button';
       b.setAttribute('aria-pressed', String(colorBy === mode));
       b.addEventListener('click', () => api.setColorBy(mode));
@@ -209,49 +209,49 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     });
     colorBox.appendChild(seg);
 
-    const shown = model.stores.filter((s) => visible.has(s.floor));
+    const shown = model.units.filter((s) => visible.has(s.floor));
     const add = (color: string, label: string, n: number): void => {
-      const item = el('span', 'myio-mall3d__legend-item');
-      const dot = el('i', 'myio-mall3d__dot');
+      const item = el('span', 'myio-customer3d__legend-item');
+      const dot = el('i', 'myio-customer3d__dot');
       dot.style.background = color;
       item.append(dot, el('span', undefined, label), el('b', undefined, String(n)));
       legendBox.appendChild(item);
     };
     if (colorBy === 'status') {
-      MALL_STATUS_ORDER.forEach((s) =>
-        add(MALL_STATUS_COLOR[s], t.statusLabel[s], shown.filter((x) => x.status === s).length),
+      CUSTOMER3D_STATUS_ORDER.forEach((s) =>
+        add(CUSTOMER3D_STATUS_COLOR[s], t.statusLabel[s], shown.filter((x) => x.status === s).length),
       );
     } else {
-      MALL_CATEGORY_ORDER.forEach((c) => {
+      CUSTOMER3D_CATEGORY_ORDER.forEach((c) => {
         const n = shown.filter((x) => x.category === c).length;
-        if (n > 0) add(MALL_CATEGORY_COLOR[c], t.categoryLabel[c], n);
+        if (n > 0) add(CUSTOMER3D_CATEGORY_COLOR[c], t.categoryLabel[c], n);
       });
       const unk = shown.filter((x) => x.category === 'UNKNOWN').length;
-      if (unk > 0) add(MALL_CATEGORY_COLOR.UNKNOWN, t.categoryLabel.UNKNOWN, unk);
+      if (unk > 0) add(CUSTOMER3D_CATEGORY_COLOR.UNKNOWN, t.categoryLabel.UNKNOWN, unk);
     }
   }
 
   // ── Side panel ────────────────────────────────────────────────────────────
   function renderPanel(): void {
     panel.textContent = '';
-    const s = storeByKey(selectedKey);
+    const s = unitByKey(selectedKey);
     if (!s) {
-      panel.appendChild(el('div', 'myio-mall3d__hint', model ? t.selectHint : ''));
+      panel.appendChild(el('div', 'myio-customer3d__hint', model ? t.selectHint : ''));
       return;
     }
-    const head = el('div', 'myio-mall3d__panel-head');
-    const dot = el('i', 'myio-mall3d__dot');
-    dot.style.background = MALL_STATUS_COLOR[s.status];
-    const title = el('div', 'myio-mall3d__panel-title', s.displayName ?? s.luc);
-    const close = el('button', 'myio-mall3d__x', '×');
+    const head = el('div', 'myio-customer3d__panel-head');
+    const dot = el('i', 'myio-customer3d__dot');
+    dot.style.background = CUSTOMER3D_STATUS_COLOR[s.status];
+    const title = el('div', 'myio-customer3d__panel-title', s.displayName ?? s.code);
+    const close = el('button', 'myio-customer3d__x', '×');
     close.type = 'button';
     close.setAttribute('aria-label', t.clear);
-    close.addEventListener('click', () => api.selectStore(null));
+    close.addEventListener('click', () => api.selectUnit(null));
     head.append(dot, title, close);
     panel.appendChild(head);
-    panel.appendChild(el('div', 'myio-mall3d__panel-sub', t.statusLabel[s.status]));
+    panel.appendChild(el('div', 'myio-customer3d__panel-sub', t.statusLabel[s.status]));
 
-    const dl = el('dl', 'myio-mall3d__facts');
+    const dl = el('dl', 'myio-customer3d__facts');
     const fact = (k: string, v: string | HTMLElement): void => {
       dl.appendChild(el('dt', undefined, k));
       const dd = el('dd');
@@ -259,9 +259,9 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
       else dd.appendChild(v);
       dl.appendChild(dd);
     };
-    fact('LUC', s.luc);
+    fact('Código', s.code);
     fact(t.floor, model?.layout.floors.find((f) => f.id === s.floor)?.name ?? s.floor);
-    fact(t.kind, s.kind === 'KIOSK' ? t.kiosk : t.store);
+    fact(t.kind, s.kind === 'KIOSK' ? t.kiosk : t.unit);
     fact(t.category, t.categoryLabel[s.category]);
     fact(
       t.area,
@@ -271,7 +271,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     );
     if (s.assetId && s.assetName) {
       if (opts.onAssetClick) {
-        const b = el('button', 'myio-mall3d__link', s.assetName);
+        const b = el('button', 'myio-customer3d__link', s.assetName);
         b.type = 'button';
         const assetId = s.assetId;
         const assetName = s.assetName;
@@ -281,25 +281,25 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     } else fact(t.asset, '—');
     panel.appendChild(dl);
 
-    panel.appendChild(el('div', 'myio-mall3d__section', `${t.devices} (${s.devices.length})`));
+    panel.appendChild(el('div', 'myio-customer3d__section', `${t.devices} (${s.devices.length})`));
     if (s.devices.length === 0) {
-      panel.appendChild(el('div', 'myio-mall3d__hint', t.noDevice));
+      panel.appendChild(el('div', 'myio-customer3d__hint', t.noDevice));
       return;
     }
-    const list = el('ul', 'myio-mall3d__devices');
+    const list = el('ul', 'myio-customer3d__devices');
     s.devices.forEach((d) => {
       const li = el('li');
-      const row = opts.onDeviceClick ? el('button', 'myio-mall3d__device is-click') : el('div', 'myio-mall3d__device');
+      const row = opts.onDeviceClick ? el('button', 'myio-customer3d__device is-click') : el('div', 'myio-customer3d__device');
       if (row instanceof HTMLButtonElement) {
         row.type = 'button';
         row.addEventListener('click', () => opts.onDeviceClick?.(d, s));
       }
-      const dd = el('i', 'myio-mall3d__dot');
-      dd.style.background = MALL_STATUS_COLOR[d.connectivityStatus];
-      const txt = el('span', 'myio-mall3d__device-txt');
-      txt.appendChild(el('span', 'myio-mall3d__device-name', d.name));
+      const dd = el('i', 'myio-customer3d__dot');
+      dd.style.background = CUSTOMER3D_STATUS_COLOR[d.connectivityStatus];
+      const txt = el('span', 'myio-customer3d__device-txt');
+      txt.appendChild(el('span', 'myio-customer3d__device-name', d.name));
       txt.appendChild(
-        el('span', 'myio-mall3d__device-sub', [d.deviceType, t.statusLabel[d.connectivityStatus]].filter(Boolean).join(' · ')),
+        el('span', 'myio-customer3d__device-sub', [d.deviceType, t.statusLabel[d.connectivityStatus]].filter(Boolean).join(' · ')),
       );
       row.append(dd, txt);
       li.appendChild(row);
@@ -315,22 +315,22 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     if (items.length === 0) return;
     const sum = el('summary', undefined, `${t.offPlan} (${items.length})`);
     offPlanBox.appendChild(sum);
-    offPlanBox.appendChild(el('div', 'myio-mall3d__hint', t.offPlanHint));
-    const list = el('div', 'myio-mall3d__offplan-list');
+    offPlanBox.appendChild(el('div', 'myio-customer3d__hint', t.offPlanHint));
+    const list = el('div', 'myio-customer3d__offplan-list');
     items.forEach((a) => {
       const label = `${a.assetName} · ${a.deviceCount}`;
       if (opts.onAssetClick) {
-        const b = el('button', 'myio-mall3d__chip is-plain', label);
+        const b = el('button', 'myio-customer3d__chip is-plain', label);
         b.type = 'button';
         b.addEventListener('click', () => opts.onAssetClick?.({ assetId: a.assetId, assetName: a.assetName }));
         list.appendChild(b);
-      } else list.appendChild(el('span', 'myio-mall3d__chip is-plain is-static', label));
+      } else list.appendChild(el('span', 'myio-customer3d__chip is-plain is-static', label));
     });
     offPlanBox.appendChild(list);
   }
 
   // ── 3D scene ──────────────────────────────────────────────────────────────
-  function buildScene(T: any, m: MallModel): SceneHandle {
+  function buildScene(T: any, m: Customer3DModel): SceneHandle {
     const { bounds, floors } = m.layout;
     const floorIndex = new Map(floors.map((f, i) => [f.id, i] as [string, number]));
     const baseIndex = floorIndex.get('L1') ?? 0; // L1 sits at y = 0; garages go below.
@@ -342,7 +342,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const canvas: HTMLCanvasElement = renderer.domElement;
-    canvas.className = 'myio-mall3d__canvas';
+    canvas.className = 'myio-customer3d__canvas';
     stage.insertBefore(canvas, labels);
 
     const scene3 = new T.Scene();
@@ -374,10 +374,10 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
       scene3.add(g);
     });
 
-    m.stores.forEach((s) => {
+    m.units.forEach((s) => {
       const g = groups.get(s.floor);
       if (!g || s.polygon.length < 3) return;
-      const h = s.kind === 'KIOSK' ? KIOSK_HEIGHT : STORE_HEIGHT;
+      const h = s.kind === 'KIOSK' ? KIOSK_HEIGHT : UNIT_HEIGHT;
       // Shape lives in XY; the mesh is rotated -90° on X, so (x, -z) lands on (x, z).
       const shape = new T.Shape();
       s.polygon.forEach(([x, z], i) => (i === 0 ? shape.moveTo(x, -z) : shape.lineTo(x, -z)));
@@ -422,11 +422,11 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     }
 
     const labelEls = new Map<string, HTMLElement>();
-    const selLabel = el('div', 'myio-mall3d__sel-label');
+    const selLabel = el('div', 'myio-customer3d__sel-label');
     selLabel.hidden = true;
     labels.appendChild(selLabel);
     floors.forEach((f) => {
-      const l = el('div', 'myio-mall3d__floor-label', f.name);
+      const l = el('div', 'myio-customer3d__floor-label', f.name);
       labels.appendChild(l);
       labelEls.set(f.id, l);
     });
@@ -447,12 +447,12 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
         node.hidden = !visible.has(f.id);
         if (!node.hidden) project(bounds.minX, yOf(f.id) + 1, bounds.maxZ, node);
       });
-      const s = storeByKey(selectedKey);
+      const s = unitByKey(selectedKey);
       selLabel.hidden = !s || !visible.has(s.floor);
       if (s && !selLabel.hidden) {
-        selLabel.textContent = storeTitle(s);
+        selLabel.textContent = unitTitle(s);
         const [px, pz] = polygonCenter(s.polygon);
-        project(px, yOf(s.floor) + (s.kind === 'KIOSK' ? KIOSK_HEIGHT : STORE_HEIGHT) + 2.5, pz, selLabel);
+        project(px, yOf(s.floor) + (s.kind === 'KIOSK' ? KIOSK_HEIGHT : UNIT_HEIGHT) + 2.5, pz, selLabel);
       }
     }
 
@@ -464,12 +464,12 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     }
 
     function applyColors(): void {
-      (model?.stores ?? []).forEach((s) => {
+      (model?.units ?? []).forEach((s) => {
         const mesh = meshes.get(s.key);
         if (!mesh) return;
         const selected = s.key === selectedKey;
         const hovered = s.key === hoverKey;
-        const c = storeColor(s);
+        const c = unitColor(s);
         mesh.material.color.set(c);
         mesh.material.opacity = selected ? 1 : s.approximate ? 0.6 : 0.88;
         mesh.material.emissive.set(selected || hovered ? c : '#000000');
@@ -498,7 +498,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     // ── Pointer handling ──
     const raycaster = new T.Raycaster();
     const ndc = new T.Vector2();
-    function pick(ev: PointerEvent): MallStoreView | null {
+    function pick(ev: PointerEvent): Customer3DUnitView | null {
       const r = canvas.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
@@ -507,7 +507,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
         if (mesh.parent?.visible) list.push(mesh);
       });
       const hit = raycaster.intersectObjects(list, false)[0];
-      return hit ? storeByKey(hit.object.userData.key) : null;
+      return hit ? unitByKey(hit.object.userData.key) : null;
     }
 
     const pointers = new Map<number, { x: number; y: number }>();
@@ -515,7 +515,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     let pinch = 0;
     let panning = false;
 
-    function setHover(s: MallStoreView | null, ev?: PointerEvent): void {
+    function setHover(s: Customer3DUnitView | null, ev?: PointerEvent): void {
       const key = s?.key ?? null;
       if (key !== hoverKey) {
         hoverKey = key;
@@ -524,7 +524,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
       }
       tooltip.hidden = !s;
       if (s && ev) {
-        tooltip.textContent = `${storeTitle(s)} — ${t.statusLabel[s.status]}`;
+        tooltip.textContent = `${unitTitle(s)} — ${t.statusLabel[s.status]}`;
         const r = stage.getBoundingClientRect();
         tooltip.style.transform = `translate(${ev.clientX - r.left + 14}px, ${ev.clientY - r.top + 14}px)`;
       }
@@ -577,7 +577,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
       const had = pointers.delete(ev.pointerId);
       canvas.releasePointerCapture?.(ev.pointerId);
       pinch = 0;
-      if (had && pointers.size === 0 && moved < 6 && ev.button !== 2) api.selectStore(pick(ev)?.key ?? null);
+      if (had && pointers.size === 0 && moved < 6 && ev.button !== 2) api.selectUnit(pick(ev)?.key ?? null);
     }
 
     function onCancel(ev: PointerEvent): void {
@@ -634,16 +634,16 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
   }
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  function rebuildModel(assets: MallGcdrAsset[], devices: MallGcdrDevice[]): void {
+  function rebuildModel(assets: Customer3DGcdrAsset[], devices: Customer3DGcdrDevice[]): void {
     if (!layout) return;
-    model = buildMallModel(layout, assets, devices);
+    model = buildCustomer3DModel(layout, assets, devices);
     if (!visibleInitialised) {
       const ids = new Set(model.layout.floors.map((f) => f.id));
       const wanted = (opts.initial?.visibleFloors ?? []).filter((id) => ids.has(id));
       visible = new Set(wanted.length ? wanted : [...ids]);
       visibleInitialised = true;
     }
-    if (selectedKey && !storeByKey(selectedKey)) selectedKey = null;
+    if (selectedKey && !unitByKey(selectedKey)) selectedKey = null;
   }
 
   async function ensureScene(): Promise<void> {
@@ -676,7 +676,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
     if (full || !model) setState('loading');
     try {
       if (full || !layout) {
-        layout = givenLayout ?? (canFetch ? await fetchMallLayout(opts.gcdr!, opts.customerId!, signal) : null);
+        layout = givenLayout ?? (canFetch ? await fetchCustomer3DLayout(opts.gcdr!, opts.customerId!, signal) : null);
         if (destroyed || seq !== loadSeq) return;
         if (!layout) {
           model = null;
@@ -691,8 +691,8 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
         }
       }
       const [assets, devices] = await Promise.all([
-        givenAssets ?? (canFetch ? fetchMallAssets(opts.gcdr!, opts.customerId!, signal) : Promise.resolve([])),
-        givenDevices ?? (canFetch ? fetchMallDevices(opts.gcdr!, opts.customerId!, signal) : Promise.resolve([])),
+        givenAssets ?? (canFetch ? fetchCustomer3DAssets(opts.gcdr!, opts.customerId!, signal) : Promise.resolve([])),
+        givenDevices ?? (canFetch ? fetchCustomer3DDevices(opts.gcdr!, opts.customerId!, signal) : Promise.resolve([])),
       ]);
       if (destroyed || seq !== loadSeq) return;
       rebuildModel(assets, devices);
@@ -711,7 +711,7 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
   }
 
   // ── Controller ────────────────────────────────────────────────────────────
-  const api: Mall3DViewController = {
+  const api: Customer3DViewController = {
     refresh: () => load(false),
     setColorBy(mode) {
       colorBy = mode === 'category' ? 'category' : 'status';
@@ -724,15 +724,15 @@ export function createMall3DView(container: HTMLElement, options: Mall3DViewOpti
       renderToolbar();
       scene?.setVisibleFloors();
     },
-    selectStore(key) {
-      const s = storeByKey(key);
+    selectUnit(key) {
+      const s = unitByKey(key);
       const next = s?.key ?? null;
       if (next === selectedKey) return;
       selectedKey = next;
       renderPanel();
       scene?.applyColors();
       try {
-        opts.onStoreSelect?.(s);
+        opts.onUnitSelect?.(s);
       } catch (e) {
         fail(e);
       }

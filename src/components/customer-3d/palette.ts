@@ -1,6 +1,6 @@
-import type { MallCategory, StoreStatus } from './types';
+import type { Customer3DCategory, UnitStatus } from './types';
 
-export const MALL_STATUS_COLOR: Record<StoreStatus, string> = {
+export const CUSTOMER3D_STATUS_COLOR: Record<UnitStatus, string> = {
   ONLINE: '#10b981',
   PARTIAL: '#f59e0b',
   OFFLINE: '#ef4444',
@@ -9,7 +9,7 @@ export const MALL_STATUS_COLOR: Record<StoreStatus, string> = {
 };
 
 /** Close to the legend colours of the commercial-mix plan. */
-export const MALL_CATEGORY_COLOR: Record<MallCategory, string> = {
+export const CUSTOMER3D_CATEGORY_COLOR: Record<Customer3DCategory, string> = {
   ANCHOR: '#facc15',
   MEGASTORE: '#6d8fd6',
   SATELLITE: '#5ec8d8',
@@ -20,8 +20,8 @@ export const MALL_CATEGORY_COLOR: Record<MallCategory, string> = {
   UNKNOWN: '#e2e8f0',
 };
 
-export const MALL_STATUS_ORDER: StoreStatus[] = ['ONLINE', 'PARTIAL', 'OFFLINE', 'UNKNOWN', 'NO_DEVICE'];
-export const MALL_CATEGORY_ORDER: MallCategory[] = [
+export const CUSTOMER3D_STATUS_ORDER: UnitStatus[] = ['ONLINE', 'PARTIAL', 'OFFLINE', 'UNKNOWN', 'NO_DEVICE'];
+export const CUSTOMER3D_CATEGORY_ORDER: Customer3DCategory[] = [
   'ANCHOR',
   'MEGASTORE',
   'SATELLITE',
