@@ -833,6 +833,66 @@ WHERE
 
 <!-- Caminho e formato do arquivo que mapeia slaveId → deviceName -->
 
+### 7.7 Habilitar o "Protocolo 101" (sensibilidade de envio de potência por device)
+
+O **Protocolo 101** define, por device, o nível de sensibilidade para o envio de dados de potência. Ele é
+habilitado gravando as chaves `tolerance` e `min_variance` na coluna `config` do slave (as demais chaves do
+`config` são preservadas).
+
+| Onde usar                  | Efeito            | Valor a gravar em `config`              |
+| -------------------------- | ----------------- | --------------------------------------- |
+| Slaves 3F de **lojas**     | **Desligado**     | `{"tolerance": 0, "min_variance": 5}`   |
+| Slaves de **área comum**   | Sensibilidade 30% | `{"tolerance": 30, "min_variance": 20}` |
+| (referência)               | Sensibilidade 10% | `{"tolerance": 10, "min_variance": 5}`  |
+
+`tolerance: 0` desliga o protocolo no device.
+
+#### Padrões do código (quando o campo não está salvo)
+
+`tolerance` 30 e `min_variance` 20 viram o byte `0x23` no comando de check.
+
+A coluna `config` NULL é tratada como `{}` (`db.erl`, `row_to_slave`), e cada campo que falta usa o padrão
+do código:
+
+| Campo             | Sem nada salvo | Onde vale                  |
+| ----------------- | -------------- | -------------------------- |
+| `tolerance`       | `30`           | light_switch e trifásico   |
+| `min_variance`    | `20`           | light_switch e trifásico   |
+| `add_kback_delay` | `false`        | só light_switch            |
+| `ignore_rip`      | `false`        | light_switch e trifásico   |
+
+- O padrão é **por campo**: salvando só `{"min_variance": 5}`, o `tolerance` continua 30.
+- Consequência: um slave **sem configuração** já opera em 30 / 20 (protocolo ativo). Para desligar é preciso
+  gravar `tolerance: 0` explicitamente.
+- Em **firmware abaixo da v3**, `tolerance`, `min_variance` e `add_kback_delay` não entram na conta, com ou
+  sem `config`. Vai sempre o byte fixo: `33` (`0x21`) no light_switch e `1` (`0x01`) no trifásico.
+
+> ⚠️ Antes de alterar slaves: parar o `myio-api.service` (com a API no ar, o MQTT Sync replica a alteração no
+> ThingsBoard) e fazer o backup das tabelas de cadastro (seção 9.4).
+
+```sql
+BEGIN;
+
+-- Antes: anote o valor atual
+SELECT id, name, type, version, config FROM slaves WHERE id = 123;
+
+UPDATE slaves
+SET config = (
+  COALESCE(NULLIF(config::jsonb, 'null'::jsonb), '{}'::jsonb)
+  || '{"tolerance": 10, "min_variance": 5}'::jsonb
+)::json
+WHERE id = 123
+RETURNING id, name, config;
+
+-- Conferir o RETURNING e só então confirmar:
+-- COMMIT;
+```
+
+Trocar o JSON do `UPDATE` conforme a tabela: lojas 3F `{"tolerance": 0, "min_variance": 5}` (desligado),
+área comum `{"tolerance": 30, "min_variance": 20}`.
+
+Sem o `COMMIT` a transação fica aberta e nada é gravado (`ROLLBACK;` desfaz).
+
 ---
 
 ## 8. RFIR — Controle Remoto Infravermelho (Modelo de Dados)
