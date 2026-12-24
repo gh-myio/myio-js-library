@@ -20,6 +20,11 @@ export interface WizardCentral {
   deviceCount: number;
   role: CentralRole | null;
   /**
+   * UUID do hardware físico (GCDR `centrals.hardware_id`); null/ausente = o hardware usa o próprio `id`.
+   * Só serve para falar COM a central (`centralHostIdOf`); toda referência (GCDR, Ingestion, plano) usa `id`.
+   */
+  hardwareId?: string | null;
+  /**
    * Extensão aditiva: maior slaveId conhecido (GCDR + `/api/state`); só alimenta o slaveId e o endereço
    * PRELIMINARES da Revisão. Ausente = a central não respondeu ao carregar o contexto.
    */
@@ -123,7 +128,7 @@ export interface AddDeviceBatchPlan {
   items: PlannedItem[];
   /** Assets a criar e em quais sistemas faltam */
   assetsToCreate: Array<{ name: string; systems: Array<'tb' | 'gcdr' | 'ingestion'> }>;
-  centrals: Array<{ id: string; name: string; online: boolean; mqtt: MqttStatus }>;
+  centrals: Array<{ id: string; name: string; online: boolean; mqtt: MqttStatus; /** uuid do hardware, quando difere do `id` */ hardwareId?: string | null }>;
   /** Origem do prefixo usado ('typed' aparece na Revisão como "digitado") */
   namePrefix: string | null;
   namePrefixOrigin: NamePrefixOrigin | null;
@@ -173,6 +178,11 @@ export interface CentralJournal {
     overrideConfirmedBy?: string;
   };
   provision: { attempts: number; state: ResourceState };
+  /**
+   * UUID do hardware no aceite do plano (`null` = o hardware usa o `id`; ausente = registro antigo,
+   * resolvido pela árvore do GCDR). Só endereça a central física; nunca é referência.
+   */
+  hardwareId?: string | null;
 }
 
 export interface OperationRecord {
@@ -190,6 +200,139 @@ export interface OperationRecord {
   centrals: Record<string, CentralJournal>;
   /** itemKeys já anunciados em `myio:devices-provisioned` */
   announced: string[];
+  /** Slice D — "Desfazer lote": presente a partir do aceite do plano de desfazer (a gravação não roda mais). */
+  undo?: UndoJournal;
+}
+
+// ── Slice D — "Desfazer lote" ────────────────────────────────────────────────
+
+export type UndoSystem = 'central' | 'tb' | 'ingestion' | 'gcdr';
+
+/**
+ * Passo de remoção de UM recurso:
+ * - `none`         o lote nunca criou este recurso (nada a remover);
+ * - `pending`      aceito para remoção, ainda não removido;
+ * - `removing`     intenção gravada, desfecho desconhecido (aba fechada / resposta perdida) ⇒ conferir antes de repetir;
+ * - `removed`      removido por esta operação e conferido;
+ * - `gone`         já não existia quando foi conferido (conta como feito);
+ * - `refused`      NÃO removido: deixou de ser comprovadamente do lote (marcador, nome, telemetria, slave reatribuído);
+ * - `kept`         (asset) mantido de propósito: não está vazio, ou o sistema não é removido pelo wizard;
+ * - `inconclusive` não foi possível conferir.
+ */
+export type UndoStepState = 'none' | 'pending' | 'removing' | 'removed' | 'gone' | 'refused' | 'kept' | 'inconclusive';
+
+export interface UndoStep {
+  state: UndoStepState;
+  id?: string;
+  reason?: string;
+  attempt?: number;
+}
+
+export type UndoItemStatus = 'pending' | 'undone' | 'refused';
+
+export interface UndoItemJournal {
+  central: UndoStep;
+  tb: UndoStep;
+  ingestion: UndoStep;
+  gcdr: UndoStep;
+  status: UndoItemStatus;
+  reason?: string;
+}
+
+export interface UndoAssetJournal {
+  tb: UndoStep;
+  gcdr: UndoStep;
+  ingestion: UndoStep;
+}
+
+export interface UndoJournal {
+  acceptedAt: string;
+  acceptedBy?: string;
+  attempts: number;
+  items: Record<string, UndoItemJournal>;
+  assets: Record<string, UndoAssetJournal>;
+  finishedAt?: string;
+}
+
+export type UndoVerdict =
+  /** comprovadamente do lote: será removido */
+  | 'remove'
+  /** já não existe */
+  | 'gone'
+  /** o lote nunca criou */
+  | 'none'
+  /** existe, mas não é (mais) comprovadamente do lote: fica como está */
+  | 'refuse'
+  /** não foi possível conferir */
+  | 'unknown'
+  /** (asset) mantido */
+  | 'keep';
+
+export interface UndoPlanResource {
+  verdict: UndoVerdict;
+  id?: string;
+  reason?: string;
+}
+
+export interface UndoPlanItem {
+  itemKey: string;
+  name: string;
+  centralId: string;
+  slaveId: number;
+  /** `remove` = tudo conferido; `refuse` = o item inteiro fica como está; `blocked` = não deu para conferir; `none` = nada a remover */
+  action: 'remove' | 'refuse' | 'blocked' | 'none';
+  reason?: string;
+  systems: Record<UndoSystem, UndoPlanResource>;
+}
+
+export interface UndoPlanAsset {
+  name: string;
+  /** `remove-if-empty` = removido ao final SE continuar vazio e com o marcador do lote */
+  action: 'remove-if-empty' | 'keep';
+  reason?: string;
+  systems: { tb: UndoPlanResource; gcdr: UndoPlanResource; ingestion: UndoPlanResource };
+}
+
+/** Plano de desfazer (dry run): só leituras. Nada é removido antes do aceite explícito deste plano. */
+export interface UndoBatchPlan {
+  batchId: string;
+  /** true = sem blockers e há o que remover */
+  ok: boolean;
+  blockers: string[];
+  warnings: string[];
+  items: UndoPlanItem[];
+  assets: UndoPlanAsset[];
+  centrals: Array<{ id: string; name: string; online: boolean; mqtt: MqttStatus; slavesToRemove: number }>;
+}
+
+export interface UndoAcceptance {
+  plan: UndoBatchPlan;
+  acceptedAt: string;
+  acceptedBy?: string;
+}
+
+export type UndoOutcome =
+  /** tudo o que o plano aceitou foi removido (ou já não existia) */
+  | 'undone'
+  /** nada pendente, mas algo foi deixado como está (recusado / mantido) */
+  | 'undone-with-refusals'
+  /** falta remover algo: "Retomar desfazer" */
+  | 'partial'
+  /** bloqueado antes de qualquer remoção */
+  | 'blocked'
+  | 'storage-stop';
+
+export interface UndoBatchResult {
+  batchId: string;
+  attempt: number;
+  outcome: UndoOutcome;
+  op: OperationRecord;
+  /** Devices totalmente removidos NESTA tentativa */
+  removed: Array<{ itemKey: string; name: string; tbId?: string }>;
+  items: Array<{ itemKey: string; name: string; status: UndoItemStatus; reason?: string }>;
+  assets: Array<{ name: string; summary: string }>;
+  message?: string;
+  mqttRestoreFailed?: string[];
 }
 
 export interface DraftRecord {
@@ -214,6 +357,8 @@ export interface WizardStepEvent {
   centralId?: string;
   system: 'preflight' | 'asset' | 'gcdr' | 'ingestion' | 'tb' | 'central' | 'mqtt';
   status: 'running' | 'ok' | 'error' | 'skipped' | 'conflict' | 'pending-reconciliation';
+  /** true = evento do "Desfazer lote" (remoção), não da gravação */
+  undo?: boolean;
   resourceState?: ResourceState;
   id?: string;
   compensation?: { attempted: boolean; ok: boolean; error?: string };
@@ -270,6 +415,21 @@ export interface AddDeviceProvisioner {
   ): Promise<AddDeviceBatchResult>;
   /** "Verificar de novo" */
   lookup(op: OperationRecord, itemKey: string): Promise<ItemJournal>;
+  /**
+   * Slice D — dry run do "Desfazer lote": só leituras. Diz, recurso a recurso, o que seria removido, o que já
+   * não existe e o que NÃO será tocado (e por quê). Ausente = o host não oferece desfazer.
+   */
+  planUndo?(op: OperationRecord): Promise<UndoBatchPlan>;
+  /**
+   * Slice D — remove SÓ o que o plano aceito marcou e que continua comprovadamente do lote; central primeiro,
+   * conferida. `acceptance = null` retoma um desfazer já aceito (`op.undo`), sem ampliar o que foi aceito.
+   */
+  undo?(
+    op: OperationRecord,
+    acceptance: UndoAcceptance | null,
+    onEvent: (e: WizardStepEvent) => void,
+    persist: (op: OperationRecord) => void
+  ): Promise<UndoBatchResult>;
 }
 
 /** Subconjunto de `Storage` usado pelo wizard (injetável em testes). */

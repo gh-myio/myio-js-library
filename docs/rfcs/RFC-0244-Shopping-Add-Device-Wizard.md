@@ -2,9 +2,12 @@
 - Start Date: 2026-12-04
 - RFC PR: gh-myio/myio-js-library #195 (Slice B) and #196 (Slice C), both merged in `desenv`
 - Tracking Issue: none yet (one Jira ticket per slice, to be created; see [Delivery slices](#delivery-slices))
-- Status: **Draft rev. 6 (2026-12-12)**. **Slices B and C are merged** in `desenv` (PRs #195 and #196); the real
+- Status: **Draft rev. 7 (2026-12-12)**. **Slices B and C are merged** in `desenv` (PRs #195 and #196); the real
   write path has **never run against a real system**. Slice A data is partly written in production GCDR (see
-  [Slice A — status](#slice-a--status-rev-3)); Slice D not started.
+  [Slice A — status](#slice-a--status-rev-3)); **Slice D: the library side of undo is implemented** (not yet run
+  against a real system); the backend items of Slice D are not started.
+  - **Rev. 7** records the `hardwareId` rule for the physical central and the library side of "Desfazer lote"
+    (Slice D). See [Rev. 7 update](#rev-7-update-2026-12-12).
   - **Rev. 6** records that the Modbus address is **always computed, never typed** (Rodrigo, 2026-12-12), the rule
     confirmed in the presetup code, the read of the Moxuara central, and closes Q-11 and Q-14. See
     [Rev. 6 update](#rev-6-update-2026-12-12).
@@ -1294,6 +1297,46 @@ status (the code accepts only `enable` / `disable`); the first real batch (pilot
 merged code: the preliminary slaveId/address in Review ignores the skip on collision (the definitive plan is
 authoritative); the simulated and the real provisioner duplicate logic.
 
+### Rev. 7 update (2026-12-12)
+[rev-7-update]: #rev-7-update-2026-12-12
+
+**Two ids of a central.** The GCDR central entity has `hardwareId` (nullable). The physical central answers at
+`https://<hardwareId || id>.y.myio.com.br`; every **reference** keeps the entity `id` (GCDR `centralId`, the frozen
+plan, the operation record, the ThingsBoard `centralId` attribute and the Ingestion `gatewayId`, which is
+`gateways.id` = the central entity `id`, confirmed by the Ingestion team). Code: `centralIdentity.ts`
+(`centralHostIdOf`, `ingestionGatewayIdOf`) and, for the RFC-0240 flow in MAIN_VIEW, `_manualCentralHostId` /
+`_manualIngestionGatewayId`. The operation records the hardware seen at acceptance; if it changes in GCDR later,
+apply and undo stop. An Ingestion gateway with `isRegistered === false` blocks the plan (a stray gateway can exist
+under the hardware uuid); an empty gateway name is a warning.
+
+**Undo ("Desfazer lote") — library side.** One orchestration (`undo.ts`) behind ports implemented by the real
+provisioner (injected transports) and the simulated one. Rules:
+
+- **Dry run first.** `planUndo(op)` only reads and says, per resource, what would be removed, what is already gone
+  and what will not be touched. Nothing is removed before the operator accepts that plan by typing `DESFAZER`.
+- **Per-resource ownership.** A resource is removable only if the journal says the batch created it
+  (`created` / `owned`) **and** a fresh read **by id** still shows the batch markers (`provisioningBatchId`,
+  `provisioningItemKey`, GCDR `source`) and the frozen identity (name, customer, central / slave; for Ingestion the
+  frozen uuid and the `(gatewayId, slaveId)` pair). Never by name.
+- **Refusal.** Marker mismatch, a ThingsBoard device that already has telemetry keys, a slave whose name or address
+  changed, an item marked resolved manually, a journal state `conflicting` / `inconclusive`: the **whole item** is
+  left as it is and reported. A read that fails, or an answer in an unexpected shape, never counts as "not there".
+- **Central first, verified.** The slave is removed with `POST /api/provision` (`remove: [{ slave_id }]`) under the
+  same MQTT Sync guard as apply, and its absence is confirmed in `/api/state` **before** any delete in ThingsBoard,
+  Ingestion or GCDR (in that order).
+- **Resumable and idempotent.** The intent is journaled before each removal (`op.undo`); a resource already gone
+  counts as done; a lost response is settled by a re-read; a resume never widens what was accepted. Once an undo is
+  accepted, apply is blocked for that operation.
+- **Assets.** An asset created by the batch is removed (GCDR, then ThingsBoard) only when every batch item in it was
+  undone, it still carries the batch marker and it is empty. The Ingestion asset is never removed.
+
+**Known limits.** The delete and read-by-id endpoints were taken from the local source of GCDR, Ingestion and the
+central provisioning SQL, never called. Ingestion deletes are **soft**: after an undo the `(gateway, slaveId)` pair
+stays reserved there, so a later batch that gets the same slaveId is rejected by Ingestion. A central whose
+provisioning ignores `remove` leaves the item pending (nothing else is deleted). Telemetry is checked only in
+ThingsBoard. **Still Slice D, backend:** credentials held by a backend, server-side authorization, and per-central
+coordination between writers.
+
 ## Test plan
 
 - **Vitest, pure rules:**
@@ -1507,7 +1550,8 @@ dots `:466-471`.
 [future-possibilities]: #future-possibilities
 
 - **Slice D:**
-  - **undo** ("Desfazer lote") with per-resource ownership and central-first verified removal;
+  - **undo** ("Desfazer lote") with per-resource ownership and central-first verified removal — **library side
+    implemented in rev. 7**, see [Rev. 7 update](#rev-7-update-2026-12-12);
   - **operator coordination** per central (a server-side lock or queue);
   - **backend-held credentials** and server-side authorization, which opens the wizard to client users and removes
     R-1.

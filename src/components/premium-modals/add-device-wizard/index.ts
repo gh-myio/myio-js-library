@@ -1,10 +1,12 @@
 /**
  * RFC-0244 — Shopping Add-Device Wizard ("+" da coluna Lojas de energia, Shopping v-5.2.0).
  */
-export { openAddDeviceWizard, DEVICES_PROVISIONED_EVENT } from './AddDeviceWizard';
+export { openAddDeviceWizard, DEVICES_PROVISIONED_EVENT, DEVICES_UNPROVISIONED_EVENT } from './AddDeviceWizard';
 export type { OpenAddDeviceWizardParams, AddDeviceWizardInstance } from './AddDeviceWizard';
 
 export { pickCentral, shortCentralId, centralRoleLabel, NO_CENTRAL_MESSAGE } from './centralRouting';
+export { centralHostIdOf, ingestionGatewayIdOf, normalizeHardwareId, hasDistinctHardware } from './centralIdentity';
+export type { CentralIds } from './centralIdentity';
 export type { PickCentralResult } from './centralRouting';
 
 export {
@@ -134,6 +136,11 @@ export {
 } from './realProvisioner';
 export type { RealProvisionerOptions, RealProvisionerHost, WizardHttp, WizardHttpResponse, WizardHttpSystems } from './realProvisioner';
 
+// Slice D — "Desfazer lote"
+export { planUndo, runUndo, UNDO_CENTRAL_BACKOFF_MS, UNDO_CONFIRM_WORD, UNDO_SOURCE_MARKER } from './undo';
+export type { UndoPorts, UndoDeviceFacts, UndoAssetFacts, UndoRead, UndoWrite } from './undo';
+export { isUndoPending, operationCanUndo, undoItemNeedsManual, undoItemTouched } from './classify';
+
 export type {
   AddDeviceProvisioner,
   AddDeviceWizardContext,
@@ -167,4 +174,19 @@ export type {
   MqttStatus,
   NamePrefixOrigin,
   WizardStorageBackend,
+  UndoSystem,
+  UndoStepState,
+  UndoStep,
+  UndoItemStatus,
+  UndoItemJournal,
+  UndoAssetJournal,
+  UndoJournal,
+  UndoVerdict,
+  UndoPlanResource,
+  UndoPlanItem,
+  UndoPlanAsset,
+  UndoBatchPlan,
+  UndoAcceptance,
+  UndoOutcome,
+  UndoBatchResult,
 } from './types';

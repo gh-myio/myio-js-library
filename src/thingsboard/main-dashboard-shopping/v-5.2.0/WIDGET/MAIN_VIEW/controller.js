@@ -2554,8 +2554,30 @@ async function _manualIngestion(method, path, body) {
   return r?.data ?? r;
 }
 
+/** Chamada à central FÍSICA. `uuid` = uuid do hardware (`_manualCentralHostId`), nunca o id da entidade. */
 function _manualCentral(uuid, method, path, body) {
   return _manualHttp('Central', `${MANUAL_PROV_CENTRAL_HOST(uuid)}${path}`, { method, body });
+}
+
+/**
+ * UUID para falar COM a central física: `hardwareId` do GCDR (`centrals.hardware_id`), ou o `id`
+ * quando `hardwareId` é nulo. O GCDR monta o host da central do mesmo jeito (`hardwareId ?? id`).
+ * Só para a API HTTP da central; toda referência (GCDR `centralId`, Ingestion, TB) usa o `id`.
+ */
+function _manualCentralHostId(central) {
+  const hw = String(central?.hardwareId || '');
+  return MANUAL_PROV_UUID_RE.test(hw) ? hw : central?.id || null;
+}
+
+/**
+ * `gatewayId` do Ingestion = `id` da ENTIDADE central do GCDR, NUNCA o `hardwareId` (confirmado com o
+ * time do Ingestion, 2026-12-12: `gateways.id` é a âncora estável da telemetria; depois de uma troca
+ * de hardware `gateways.id ≠ hardware uuid` é normal). Sob o uuid do hardware pode existir um
+ * gateway "perdido" (nome nulo, isRegistered = false), que não é o da central.
+ * Toda chamada ao Ingestion deste fluxo usa esta função.
+ */
+function _manualIngestionGatewayId(central) {
+  return central?.id || null;
 }
 
 async function _manualTb(method, path, body) {
@@ -2591,6 +2613,8 @@ function _manualCentralsOf(tree) {
       id: c.id,
       name: c.name || c.displayName || c.id,
       deviceCount: gDevices.filter((d) => d.centralId === c.id).length,
+      // uuid do hardware físico (null = o hardware usa o próprio id) — ver _manualCentralHostId
+      hardwareId: MANUAL_PROV_UUID_RE.test(String(c.hardwareId || '')) ? c.hardwareId : null,
     }))
     .sort((a, b) => b.deviceCount - a.deviceCount);
 }
@@ -2695,7 +2719,7 @@ async function _manualPlan({ domain, label, identifier, kind = 'manual', deviceP
   let centralSlaves = null;
   if (central) {
     try {
-      const state = await _manualCentral(central.id, 'GET', '/api/state');
+      const state = await _manualCentral(_manualCentralHostId(central), 'GET', '/api/state');
       centralSlaves = state?.slaves || [];
     } catch (e) {
       warnings.push(`Central inacessível (${e.message}) — o passo da central ficará pendente.`);
@@ -2709,7 +2733,7 @@ async function _manualPlan({ domain, label, identifier, kind = 'manual', deviceP
   const slaveId = (usedIds.length ? Math.max(...usedIds) : 0) + 1;
   const { addrLow, addrHigh } = _manualModbusAddr(slaveId);
 
-  // 4. Ingestion: customer, gateway (= uuid da central), asset e par (gateway, slaveId) livre
+  // 4. Ingestion: customer, gateway (= id da ENTIDADE central), asset e par (gateway, slaveId) livre
   let gatewayId = null;
   let ingestionAsset = null;
   if (!ingestionCustomerId) blockers.push('Customer sem ingestionId no ThingsBoard.');
@@ -2720,10 +2744,21 @@ async function _manualPlan({ domain, label, identifier, kind = 'manual', deviceP
     blockers.push('Credencial admin do Ingestion não configurada no MAIN_VIEW (MANUAL_PROV_INGESTION_*).');
   } else if (central && ingestionCustomerId) {
     try {
-      // id do gateway = uuid da central (runbook §1.1); /gateways/lookup responde 404 em produção
-      const gw = await _manualIngestion('GET', `/gateways/${encodeURIComponent(central.id)}`);
+      // id do gateway = id da entidade central (runbook §1.1); /gateways/lookup responde 404 em produção
+      const gw = await _manualIngestion(
+        'GET',
+        `/gateways/${encodeURIComponent(_manualIngestionGatewayId(central))}`
+      );
       gatewayId = gw?.id || null;
       if (!gatewayId) blockers.push(`Central ${central.id} não existe como gateway no Ingestion.`);
+      else if (gw.isRegistered === false) {
+        gatewayId = null;
+        blockers.push(
+          `O gateway da central ${central.id} no Ingestion não está registrado (isRegistered = false) — regularize antes de criar.`
+        );
+      } else if ('name' in gw && !String(gw.name ?? '').trim()) {
+        warnings.push(`O gateway da central ${central.id} no Ingestion está sem nome — confira se é o gateway correto.`);
+      }
       const assets = await _manualIngestion(
         'GET',
         `/assets?customerId=${encodeURIComponent(ingestionCustomerId)}&search=${encodeURIComponent(assetName)}&limit=50`
@@ -2792,7 +2827,14 @@ async function _manualPlan({ domain, label, identifier, kind = 'manual', deviceP
     ],
     details: [
       { label: 'Tipo', value: tbName.deviceProfile },
-      { label: 'Central', value: central ? `${central.name || ''} (${central.id})` : '—' },
+      {
+        label: 'Central',
+        value: central
+          ? `${central.name || ''} (${central.id})${
+              _manualCentralHostId(central) !== central.id ? ` · hardware ${_manualCentralHostId(central)}` : ''
+            }`
+          : '—',
+      },
       { label: 'slaveId', value: String(slaveId) },
       { label: 'Endereço Modbus', value: `${addrLow} / ${addrHigh}` },
       { label: 'Asset', value: assetName },
@@ -2813,6 +2855,8 @@ async function _manualPlan({ domain, label, identifier, kind = 'manual', deviceP
       tbAssetId: standard ? sem.tbAssetId : tbName.assetId,
       gcdrAssetId: gAsset?.id || null,
       centralId: central?.id || null,
+      // uuid do hardware para as chamadas à central física (≠ centralId quando o hardware foi trocado)
+      centralHostId: central ? _manualCentralHostId(central) : null,
       centralReachable: !!centralSlaves,
       gatewayId,
       ingestionAssetId: ingestionAsset?.id || null,
@@ -2995,16 +3039,18 @@ async function _manualApply(plan, onStep) {
     if (c.centralReachable) {
       set('central', { status: 'running' });
       let paused = false;
+      // host físico (hardwareId || id); `centralId` segue sendo a referência no GCDR / Ingestion / TB
+      const centralHost = c.centralHostId || c.centralId;
       try {
-        const state = await _manualCentral(c.centralId, 'GET', '/api/state');
+        const state = await _manualCentral(centralHost, 'GET', '/api/state');
         const taken = (state?.slaves || []).find((s) => Number(s.id) === c.slaveId);
         if (taken) throw new Error(`slave ${c.slaveId} já ocupado na central ("${taken.name}")`);
-        const st = await _manualCentral(c.centralId, 'GET', '/api/mqttSyncStatus').catch(() => null);
+        const st = await _manualCentral(centralHost, 'GET', '/api/mqttSyncStatus').catch(() => null);
         if (_manualMqttEnabled(st)) {
-          await _manualCentral(c.centralId, 'POST', '/api/setMqttSyncStatus', { intent: 'DISABLE' });
+          await _manualCentral(centralHost, 'POST', '/api/setMqttSyncStatus', { intent: 'DISABLE' });
           paused = true;
         }
-        await _manualCentral(c.centralId, 'POST', '/api/provision', {
+        await _manualCentral(centralHost, 'POST', '/api/provision', {
           devices: [
             {
               name: c.name,
@@ -3027,7 +3073,7 @@ async function _manualApply(plan, onStep) {
         });
       } finally {
         if (paused) {
-          await _manualCentral(c.centralId, 'POST', '/api/setMqttSyncStatus', { intent: 'ENABLE' }).catch(
+          await _manualCentral(centralHost, 'POST', '/api/setMqttSyncStatus', { intent: 'ENABLE' }).catch(
             (e) =>
               set('central', {
                 status: 'error',
@@ -3073,6 +3119,10 @@ const _manualDeviceProvisioner = { options: _manualOptions, plan: _manualPlan, a
 // (`createAddDeviceProvisioner`, testável). Aqui fica só o que é do host: URLs, credenciais
 // (as constantes MANUAL_PROV_* do RFC-0240, referenciadas pelo nome) e a identidade do dashboard.
 // ATENÇÃO: com este bloco publicado, o "+" de energia/Lojas GRAVA em produção (usuários MYIO).
+// ATENÇÃO (Slice D): `planUndo`/`undo` publicam o "Desfazer lote" — ele REMOVE em produção (central,
+// ThingsBoard, Ingestion, GCDR) os dispositivos que o próprio lote criou, sempre atrás do mesmo gate MYIO
+// e só depois de o operador aceitar o plano de desfazer. As regras (posse por marcador, central
+// primeiro e conferida, retomada) ficam na biblioteca (`undo.ts`).
 const WIZARD_HTTP_TIMEOUT_MS = 60000;
 
 /**
@@ -3150,6 +3200,7 @@ async function _wizardIngestion(method, path, body) {
   });
 }
 
+/** `uuid` = uuid do HOST da central (a biblioteca já resolve `hardwareId || id` — `centralHostIdOf`). */
 function _wizardCentral(uuid, method, path, body) {
   if (!MANUAL_PROV_UUID_RE.test(String(uuid || ''))) {
     return Promise.resolve({ status: null, networkError: true, error: 'central sem uuid válido' });
@@ -3213,11 +3264,30 @@ async function _wizardLookup(op, itemKey) {
   return _wizardCore().lookup(op, itemKey);
 }
 
+/** Slice D — plano de desfazer (dry run): só leituras; diz o que seria removido e o que não será tocado. */
+async function _wizardPlanUndo(op) {
+  const core = _wizardCore();
+  if (typeof core.planUndo !== 'function') {
+    throw new Error('Biblioteca MyIO desatualizada (sem o desfazer do wizard) — atualize a versão da lib.');
+  }
+  return core.planUndo(op);
+}
+/** Slice D — executa (ou, com `acceptance = null`, retoma) o desfazer aceito pelo operador. */
+async function _wizardUndo(op, acceptance, onEvent, persist) {
+  const core = _wizardCore();
+  if (typeof core.undo !== 'function') {
+    throw new Error('Biblioteca MyIO desatualizada (sem o desfazer do wizard) — atualize a versão da lib.');
+  }
+  return core.undo(op, acceptance, onEvent, persist);
+}
+
 const _addDeviceProvisioner = {
   context: _wizardContext,
   plan: _wizardPlan,
   apply: _wizardApply,
   lookup: _wizardLookup,
+  planUndo: _wizardPlanUndo,
+  undo: _wizardUndo,
 };
 /** Biblioteca antiga (sem o núcleo) ⇒ `undefined`: o TELEMETRY cai no modal anterior, com o aviso. */
 function _wizardPublishedProvisioner() {

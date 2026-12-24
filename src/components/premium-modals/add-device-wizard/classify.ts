@@ -7,7 +7,7 @@
  *    rename, recriação ou delete: o item vai para reconciliação pendente.
  */
 
-import type { ItemJournal, ItemStatus, OperationRecord, ResourceState, SystemJournal } from './types';
+import type { ItemJournal, ItemStatus, OperationRecord, ResourceState, SystemJournal, UndoItemJournal, UndoStep } from './types';
 
 export type TransportOutcome = 'success' | 'rejected' | 'lost' | 'conflict';
 
@@ -126,14 +126,61 @@ export function emptyItemJournal(): ItemJournal {
   };
 }
 
+// ── Slice D — "Desfazer lote" ────────────────────────────────────────────────
+
+const undoTodo = (s: UndoStep | undefined): boolean => !!s && (s.state === 'pending' || s.state === 'removing' || s.state === 'inconclusive');
+
+/** O desfazer mexeu em algum recurso do item (removeu ou começou a remover). */
+export function undoItemTouched(ui: UndoItemJournal | undefined): boolean {
+  if (!ui) return false;
+  return [ui.central, ui.tb, ui.ingestion, ui.gcdr].some((s) => s.state === 'removed' || s.state === 'removing');
+}
+
+/** Falta algo no desfazer aceito: itens ou assets por remover/conferir, ou MQTT por retomar. */
+export function isUndoPending(op: OperationRecord): boolean {
+  const u = op.undo;
+  if (!u) return false;
+  if (Object.values(u.items).some((i) => i.status === 'pending')) return true;
+  if (Object.values(u.assets).some((a) => undoTodo(a.tb) || undoTodo(a.gcdr))) return true;
+  return Object.values(op.centrals).some((c) => c.mqtt.restoreRequired);
+}
+
+/**
+ * Item "fechado" depois de um desfazer aceito: desfeito; ou recusado SEM ter sido tocado e que já
+ * estava concluído (continua um device válido); ou resolvido manualmente. Item recusado no meio
+ * (parte já removida) só fecha com "Marcar como resolvido manualmente".
+ */
+function undoItemClosed(op: OperationRecord, itemKey: string): boolean {
+  const ui = op.undo?.items[itemKey];
+  const st = op.items[itemKey]?.status;
+  if (st === 'resolved-manually') return true;
+  if (!ui) return st === 'done';
+  if (ui.status === 'undone') return true;
+  return ui.status === 'refused' && !undoItemTouched(ui) && st === 'done';
+}
+
+/** Itens que precisam de "Marcar como resolvido manualmente" depois do desfazer. */
+export function undoItemNeedsManual(op: OperationRecord, itemKey: string): boolean {
+  const ui = op.undo?.items[itemKey];
+  return !!ui && ui.status === 'refused' && !undoItemClosed(op, itemKey);
+}
+
 /** A operação pode ser arquivada: todo item done/resolved-manually e nenhuma obrigação de MQTT pendente. */
 export function isOperationComplete(op: OperationRecord): boolean {
+  const mqttOk = Object.values(op.centrals).every((c) => !c.mqtt.restoreRequired);
+  if (op.undo) return mqttOk && !isUndoPending(op) && op.plan.every((p) => undoItemClosed(op, p.itemKey));
   const itemsOk = op.plan.every((p) => {
     const st = op.items[p.itemKey]?.status;
     return st === 'done' || st === 'resolved-manually';
   });
-  const mqttOk = Object.values(op.centrals).every((c) => !c.mqtt.restoreRequired);
   return itemsOk && mqttOk;
+}
+
+/** Há algo que o lote criou (device, slave ou asset) — é o que habilita "Desfazer lote". */
+export function operationCanUndo(op: OperationRecord): boolean {
+  if (op.undo) return false;
+  if (op.plan.some((p) => { const j = op.items[p.itemKey]; return !!j && [j.gcdr, j.ingestion, j.tb, j.central].some((s) => HAS_EFFECT.includes(s.state)); })) return true;
+  return Object.values(op.assets).some((a) => [a.tb, a.gcdr].some((s) => s.state === 'created'));
 }
 
 export function operationHasEffects(op: OperationRecord): boolean {
@@ -144,6 +191,11 @@ export function operationHasEffects(op: OperationRecord): boolean {
 
 /** Selo do painel de operações. */
 export function operationBadge(op: OperationRecord): string {
+  if (op.undo) {
+    if (isUndoPending(op)) return 'Desfazer parcial — retomar';
+    if (!isOperationComplete(op)) return 'Desfazer com itens a conferir manualmente';
+    return Object.values(op.undo.items).every((i) => i.status === 'undone') ? 'Lote desfeito — arquivar' : 'Desfazer concluído (itens mantidos) — arquivar';
+  }
   if (isOperationComplete(op)) return 'Concluída — arquivar';
   const statuses = op.plan.map((p) => op.items[p.itemKey]?.status);
   if (statuses.includes('pending-reconciliation') || statuses.includes('conflict')) return 'Aguardando reconciliação';
