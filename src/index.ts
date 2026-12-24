@@ -3276,3 +3276,40 @@ export type {
   MyIOBotTheme,
 } from './components/myio-bot';
 export type { LoadBotWidgetOptions } from './components/myio-bot/widget';
+
+// RFC-0245: Customer 3D — planta 3D do cliente (view + modal; three.js carregado sob demanda)
+export {
+  createCustomer3DView,
+  openCustomer3DModal,
+  fetchCustomer3DAvailability,
+  buildCustomer3DModel,
+  normalizeCustomer3DLayout,
+  aggregateStatus as aggregateCustomer3DUnitStatus,
+  parseAssetCode as parseCustomer3DAssetCode,
+  parsePlanCode as parseCustomer3DPlanCode,
+  CUSTOMER3D_STATUS_COLOR,
+  CUSTOMER3D_CATEGORY_COLOR,
+  CUSTOMER3D_DEFAULT_THREE_URL,
+} from './components/customer-3d';
+export type {
+  Customer3DAvailability,
+  Customer3DColorBy,
+  Customer3DGcdrOptions,
+  Customer3DLocale,
+  Customer3DModalController,
+  Customer3DModalOptions,
+  Customer3DTheme,
+  Customer3DViewController,
+  Customer3DViewOptions,
+  Customer3DCategory,
+  Customer3DDeviceView,
+  Customer3DGcdrAsset,
+  Customer3DGcdrDevice,
+  Customer3DLayout,
+  Customer3DLayoutFloor,
+  Customer3DLayoutUnit,
+  Customer3DModel,
+  Customer3DOffPlanAsset,
+  Customer3DUnitView,
+  UnitStatus as Customer3DUnitStatus,
+} from './components/customer-3d';

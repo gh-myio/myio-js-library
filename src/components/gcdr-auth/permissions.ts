@@ -33,6 +33,10 @@ export const PERM = {
 
   // ── Shopping / customer selector ─────────────────────────────────────────
   SHOPPING_SELECT:   'shopping:select',
+
+  // ── Customer 3D (RFC-0245) ───────────────────────────────────
+  // GCDR RBAC name (dominio.recurso.acao), as defined by the GCDR for this feature.
+  CUSTOMER3D_VIEW:       'customers.layout3d.read',
 } as const;
 
 export type Permission = typeof PERM[keyof typeof PERM];

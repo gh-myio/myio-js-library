@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Customer 3D — planta 3D do cliente (RFC-0245)</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" />
+  <style>
+    :root { --bg:#f1f5f9; --card:#fff; --fg:#0f172a; --mut:#64748b; --line:#e2e8f0; --acc:#7c3aed; }
+    body.dark { --bg:#060b16; --card:#111a2b; --fg:#e5edf8; --mut:#94a3b8; --line:#243049; --acc:#a78bfa; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 'Nunito',system-ui,sans-serif; }
+    .wrap { max-width:1500px; margin:0 auto; padding:20px 16px 48px; }
+    h1 { font-size:22px; margin:0 0 2px; }
+    h2 { font-size:15px; margin:0 0 10px; }
+    .sub { color:var(--mut); margin:0 0 16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+    .row { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+    label { display:flex; flex-direction:column; gap:3px; font-size:12px; font-weight:700; color:var(--mut); }
+    input[type=text], input[type=password], select { font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); min-width:230px; }
+    label.chk { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--fg); }
+    button.b { font:inherit; font-weight:800; border:0; border-radius:8px; padding:8px 16px; background:var(--acc); color:#fff; cursor:pointer; }
+    button.b.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); }
+    .tag { display:inline-block; font-size:11px; font-weight:800; padding:2px 9px; border-radius:99px; background:#fef3c7; color:#92400e; margin-left:8px; vertical-align:2px; }
+    #inline { height:640px; }
+    #log { font:12px/1.5 ui-monospace,Consolas,monospace; max-height:150px; overflow:auto; white-space:pre-wrap; color:var(--mut); margin:0; }
+    .note { color:var(--mut); font-size:12.5px; margin:8px 0 0; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Customer 3D — planta 3D do cliente <span class="tag" id="modeTag">DADOS DE EXEMPLO</span></h1>
+  <p class="sub">RFC-0245 · <code>createCustomer3DView</code> (inline) e <code>openCustomer3DModal</code> (modal). O three.js é carregado só quando a view é criada.</p>
+
+  <div class="card">
+    <h2>Fonte dos dados</h2>
+    <div class="row">
+      <label>Modo
+        <select id="mode">
+          <option value="fixture">Exemplo (fixture, dados sintéticos)</option>
+          <option value="live">Ao vivo (GCDR)</option>
+        </select>
+      </label>
+      <label>Tema
+        <select id="theme"><option value="light">Claro</option><option value="dark">Escuro</option></select>
+      </label>
+      <label>Idioma
+        <select id="locale"><option value="pt-BR">pt-BR</option><option value="en">en</option></select>
+      </label>
+      <label>Cor inicial
+        <select id="colorBy"><option value="status">Status</option><option value="category">Categoria</option></select>
+      </label>
+    </div>
+    <div class="row" id="liveBox" hidden style="margin-top:12px">
+      <label>GCDR base URL (…/api/v1)<input type="text" id="baseUrl" autocomplete="off" placeholder="https://…/api/v1" /></label>
+      <label>Customer ID (GCDR)<input type="text" id="customerId" autocomplete="off" /></label>
+      <label>Customer API Key<input type="password" id="apiKey" autocomplete="off" /></label>
+      <label>Tenant ID (x-tenant-id)<input type="text" id="tenantId" autocomplete="off" /></label>
+      <label class="chk"><input type="checkbox" id="useFixtureLayout" checked /> Usar a planta de exemplo (o GCDR ainda não serve <code>/layout-3d</code>)</label>
+    </div>
+    <p class="note" id="liveNote" hidden>Os campos ficam só na memória desta aba: nada é gravado em arquivo, storage ou URL. Somente requisições GET.</p>
+    <div class="row" style="margin-top:14px">
+      <button class="b" id="openModal">Abrir modal 3D</button>
+      <button class="b ghost" id="mountInline">Montar view inline</button>
+      <button class="b ghost" id="destroyInline">Desmontar inline</button>
+      <button class="b ghost" id="refresh">refresh()</button>
+      <button class="b ghost" id="emptyState">Simular sem planta (estado vazio)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>View inline</h2>
+    <div id="inline"></div>
+  </div>
+
+  <div class="card">
+    <h2>Eventos (callbacks)</h2>
+    <pre id="log">—</pre>
+  </div>
+</div>
+
+<script src="../../dist/myio-js-library.umd.js"></script>
+<script>
+(function () {
+  var Lib = window.MyIOLibrary;
+  var $ = function (id) { return document.getElementById(id); };
+  var fixtureLayout = null, inlineView = null, modal = null;
+
+  function log(msg) {
+    var el = $('log');
+    var line = new Date().toLocaleTimeString() + '  ' + msg;
+    el.textContent = (el.textContent === '—' ? '' : el.textContent + '\n') + line;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // Deterministic pseudo-random: the example looks the same on every load.
+  function rng(seed) { return function () { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+
+  // Synthetic registry: names and labels are invented ("Unidade exemplo N").
+  function buildSynthetic(layout) {
+    var r = rng(20261222), assets = [], devices = [], n = 0, seen = {};
+    layout.units.forEach(function (s) {
+      var x = r();
+      if (x < 0.14) return;                                   // unit without asset → "sem dispositivo"
+      var m = /^(Q?)(\d{3})([A-Z]*)$/.exec(s.code);
+      if (!m) return;
+      var id = 'asset-' + s.floor + '-' + s.code;
+      if (seen[id]) return; seen[id] = 1;
+      assets.push({ id: id, name: 'SCEX' + s.code + '_' + s.floor, displayName: 'SCEX' + s.code + '_' + s.floor });
+      n++;
+      var count = x > 0.9 ? 3 : x > 0.6 ? 2 : 1;
+      for (var i = 0; i < count; i++) {
+        var y = r();
+        devices.push({
+          id: 'dev-' + s.floor + '-' + s.code + '-' + i, assetId: id,
+          name: (i === 0 ? '3F ' : i === 1 ? 'HIDR. ' : 'TEMP. ') + 'SCEX' + s.code,
+          label: 'Unidade exemplo ' + n,
+          deviceType: i === 0 ? '3F_MEDIDOR' : i === 1 ? 'HIDROMETRO' : 'TERMOSTATO',
+          connectivityStatus: y < 0.72 ? 'ONLINE' : y < 0.92 ? 'OFFLINE' : 'UNKNOWN'
+        });
+      }
+    });
+    ['SCEXAC-ER1_L1', 'SCEXAC-ELV2_L2', 'SCEXCAG-CH1_G1'].forEach(function (name, i) {
+      assets.push({ id: 'asset-off-' + i, name: name, displayName: name });
+      devices.push({ id: 'dev-off-' + i, assetId: 'asset-off-' + i, name: '3F ' + name, deviceType: 'EQUIPAMENTO', connectivityStatus: 'ONLINE' });
+    });
+    return { assets: assets, devices: devices };
+  }
+
+  function options(forceEmpty) {
+    var live = $('mode').value === 'live';
+    var o = {
+      theme: $('theme').value, locale: $('locale').value,
+      initial: { colorBy: $('colorBy').value },
+      onUnitSelect: function (s) { log('onUnitSelect: ' + (s ? s.key + ' (' + s.status + ', ' + s.devices.length + ' disp.)' : 'null')); },
+      onDeviceClick: function (d, s) { log('onDeviceClick: ' + d.name + ' @ ' + s.key); },
+      onAssetClick: function (a) { log('onAssetClick: ' + a.assetName); },
+      onError: function (e) { log('onError: ' + e.message); }
+    };
+    if (forceEmpty) return o;                                  // no layout, no gcdr → empty state
+    if (live) {
+      var key = $('apiKey').value, tenant = $('tenantId').value.trim();
+      o.customerId = $('customerId').value.trim();
+      o.gcdr = {
+        baseUrl: $('baseUrl').value.trim(),
+        getAuthHeaders: function () { var h = { 'X-API-Key': key }; if (tenant) h['x-tenant-id'] = tenant; return h; }
+      };
+      if ($('useFixtureLayout').checked) o.layout = fixtureLayout;
+    } else {
+      var syn = buildSynthetic(fixtureLayout);
+      o.layout = fixtureLayout; o.assets = syn.assets; o.devices = syn.devices;
+    }
+    return o;
+  }
+
+  function mountInline(forceEmpty) {
+    if (inlineView) inlineView.destroy();
+    inlineView = Lib.createCustomer3DView($('inline'), options(forceEmpty));
+    log('createCustomer3DView montada' + (forceEmpty ? ' (sem planta)' : ''));
+  }
+
+  $('mode').addEventListener('change', function () {
+    var live = this.value === 'live';
+    $('liveBox').hidden = !live; $('liveNote').hidden = !live;
+    $('modeTag').textContent = live ? 'AO VIVO (GCDR)' : 'DADOS DE EXEMPLO';
+  });
+  $('theme').addEventListener('change', function () {
+    document.body.classList.toggle('dark', this.value === 'dark');
+    if (inlineView) inlineView.setTheme(this.value);
+  });
+  $('colorBy').addEventListener('change', function () { if (inlineView) inlineView.setColorBy(this.value); });
+  $('locale').addEventListener('change', function () { if (inlineView) mountInline(false); });
+  $('mountInline').addEventListener('click', function () { mountInline(false); });
+  $('destroyInline').addEventListener('click', function () { if (inlineView) { inlineView.destroy(); inlineView = null; log('view inline destruída'); } });
+  $('refresh').addEventListener('click', function () { if (inlineView) inlineView.refresh().then(function () { log('refresh() concluído'); }); });
+  $('emptyState').addEventListener('click', function () { mountInline(true); });
+  $('openModal').addEventListener('click', function () {
+    var o = options(false);
+    o.title = $('mode').value === 'live' ? 'Planta 3D' : 'Planta 3D — Cliente Exemplo (dados de exemplo)';
+    o.onClose = function () { log('modal fechado'); modal = null; };
+    modal = Lib.openCustomer3DModal(o);
+    log('openCustomer3DModal aberto');
+  });
+
+  if (!Lib || !Lib.createCustomer3DView) { log('ERRO: rode "npm run build" — dist sem createCustomer3DView.'); return; }
+  fetch('./fixture-layout.json').then(function (r) { return r.json(); }).then(function (l) {
+    fixtureLayout = l; mountInline(false);
+  }).catch(function (e) { log('ERRO ao ler fixture-layout.json: ' + e.message + ' (abra por um servidor http, não file://)'); });
+})();
+</script>
+</body>
+</html>

@@ -535,6 +535,9 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     'TempSensorSummaryTooltip',
     'createPresetupGateway',
     'GoalsModal',
+    // RFC-0245: Customer 3D (botão "3D" do MENU)
+    'openCustomer3DModal',
+    'fetchCustomer3DAvailability',
     'version',
   ];
   for (const name of LIB_SYMBOLS) {
@@ -5022,7 +5025,11 @@ Object.assign(window.MyIOUtils, {
 
         // RFC-0199: Init GCDR Auth Context (non-blocking) — resolves user assignments/roles/policies
         // and exposes window.MyIOAuthContext for all widgets to check permissions via .can('action')
-        _initAuthContext(gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl);
+        const _authReady = _initAuthContext(gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl);
+
+        // RFC-0245: Customer 3D — decide se o MENU oferece o botão "3D" (cliente habilitado no GCDR
+        // + usuário com permissão). Non-blocking; resolve via evento `myio:customer3d-ready`.
+        _initCustomer3D(_authReady, gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl);
 
         // RFC-0046: Goals (metas) vêm do GCDR. Popula window.MyIOUtils.goalsData para a
         // linha de meta do GoalsModal (MENU → Metas). Non-blocking.
@@ -6492,6 +6499,68 @@ async function _buildIncidentServiceOrchestrator() {
 }
 
 // ── RFC-0199: GCDR Auth Context initialisation ────────────────────────────────
+
+/**
+ * RFC-0245: Customer 3D. Publica `window.MyIOUtils.customer3d` para o MENU:
+ *   { ready, enabled, canView, reason, open() }
+ * - enabled: o cliente tem a planta 3D habilitada no GCDR (GET /customers/:id/layout-3d?summary=true).
+ * - canView: o usuário logado tem a permissão `customers.layout3d.read` (MyIOAuthContext). Sem contexto de
+ *   permissões resolvido, fica false (fail-closed).
+ * - open(): abre a modal; planta, assets e devices são lidos do GCDR só no clique.
+ * Nunca lança: qualquer falha deixa o botão escondido. Dispara `myio:customer3d-ready` ao terminar.
+ */
+async function _initCustomer3D(authReady, gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl) {
+  const state = { ready: false, enabled: false, canView: false, reason: null, open: null };
+  window.MyIOUtils.customer3d = state;
+  try {
+    const U = window.MyIOUtils;
+    if (typeof U.fetchCustomer3DAvailability !== 'function' || typeof U.openCustomer3DModal !== 'function') {
+      state.reason = 'lib';
+    } else if (!gcdrCustomerId || !gcdrApiKey) {
+      state.reason = 'credentials';
+    } else {
+      // gcdrApiBaseUrl pode ou não trazer /api/v1 — mesma normalização do _fetchGoalsFromGCDR.
+      const baseUrl =
+        String(gcdrApiBaseUrl || '')
+          .replace(/\/+$/, '')
+          .replace(/\/api\/v1$/, '') + '/api/v1';
+      const gcdr = {
+        baseUrl,
+        getAuthHeaders: () => {
+          const headers = { 'X-API-Key': gcdrApiKey };
+          if (gcdrTenantId) headers['X-Tenant-Id'] = gcdrTenantId;
+          return headers;
+        },
+      };
+      const [availability] = await Promise.all([
+        U.fetchCustomer3DAvailability(gcdr, gcdrCustomerId),
+        Promise.resolve(authReady).catch(() => null),
+      ]);
+      state.enabled = availability?.enabled === true;
+      state.reason = availability?.reason || null;
+      state.canView = window.MyIOAuthContext?.can?.('customers.layout3d.read') === true;
+      state.open = () =>
+        U.openCustomer3DModal({
+          customerId: gcdrCustomerId,
+          gcdr,
+          title: `Planta 3D — ${window.MyIOOrchestrator?.customerName || ''}`.replace(/ — $/, ''),
+          theme: U.getTheme?.() === 'dark' ? 'dark' : 'light',
+          locale: 'pt-BR',
+          onError: (err) => LogHelper.warn('[MAIN_VIEW RFC-0245] Customer 3D:', err?.message || err),
+        });
+    }
+  } catch (err) {
+    state.reason = 'error';
+    LogHelper.warn('[MAIN_VIEW RFC-0245] Customer 3D indisponível:', err?.message || err);
+  }
+  state.ready = true;
+  LogHelper.log(
+    `[MAIN_VIEW RFC-0245] Customer 3D: enabled=${state.enabled} canView=${state.canView} reason=${state.reason || 'none'}`
+  );
+  window.dispatchEvent(
+    new CustomEvent('myio:customer3d-ready', { detail: { enabled: state.enabled, canView: state.canView } })
+  );
+}
 
 /**
  * Initialises window.MyIOAuthContext using the current user's GCDR assignments,
