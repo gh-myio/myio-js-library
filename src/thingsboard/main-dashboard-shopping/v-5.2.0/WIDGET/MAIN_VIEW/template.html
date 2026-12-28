@@ -25,6 +25,10 @@
     <div data-content-state="devices_manuals" style="display: none; height: 100%; min-height: 400px">
       <tb-dashboard-state class="tb-child" [ctx]="ctx" stateId="devices_manuals"></tb-dashboard-state>
     </div>
+    <!-- RFC-0246: aba Automação. Sem tb-dashboard-state: a MAIN monta o painel da lib aqui dentro -->
+    <div data-content-state="automation_content" style="display: none; height: 100%; min-height: 400px">
+      <div class="myio-automation-root" style="height: 100%"></div>
+    </div>
     <div data-content-state="integrations" style="display: none; height: 100%; min-height: 400px">
       <tb-dashboard-state class="tb-child" [ctx]="ctx" stateId="integrations"></tb-dashboard-state>
     </div>

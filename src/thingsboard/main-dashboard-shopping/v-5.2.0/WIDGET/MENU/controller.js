@@ -105,6 +105,7 @@ self.onInit = function () {
       alarm_content: '🔔',
       metas_content: '🎯',
       customer3d_modal: '🏬', // RFC-0245
+      automation_content: '🎛️', // RFC-0246
     };
     return icons[stateId] || '📄';
   };
@@ -552,6 +553,7 @@ self.onInit = function () {
     devices_manuals: 'manual', // devices *_MANUAL (energia + água), TELEMETRY com label "…_MANUAL"
     temperature_content: 'temperature',
     alarm_content: 'alarm',
+    automation_content: 'automation', // RFC-0246 (link dinâmico; conteúdo montado pela MAIN, sem estado no TB)
   };
 
   // RFC-0233: per-user feature visibility (restrict_view) — MENU consumer.
@@ -582,6 +584,20 @@ self.onInit = function () {
     if (!m || !m.ready || !m.enabled || !m.canView || typeof m.open !== 'function') return false;
     const isFV = window.MyIOUtils?.isFeatureVisible;
     return !isFV || isFV(['menu', 'customer3d']);
+  }
+
+  // RFC-0246: Automação — link dinâmico "Automação". Como o 3D, não vem de settings.links: só existe
+  // quando a MAIN resolveu que o cliente tem a automação habilitada no GCDR e o usuário pode ver
+  // (window.MyIOUtils.automation). restrict_view (menu.automation) ainda pode esconder.
+  // Diferente do 3D, é uma ABA: troca o conteúdo no lugar do TELEMETRY.
+  const AUTOMATION_STATE_ID = 'automation_content';
+  const AUTOMATION_MENU_LINK = { content: 'Automação', stateId: AUTOMATION_STATE_ID, enableLink: false };
+
+  function _isAutomationLinkVisible() {
+    const m = window.MyIOUtils?.automation;
+    if (!m || !m.ready || !m.enabled || !m.canView || typeof m.mount !== 'function') return false;
+    const isFV = window.MyIOUtils?.isFeatureVisible;
+    return !isFV || isFV(['menu', 'automation']);
   }
 
   function openCustomer3DFromMenu() {
@@ -624,15 +640,20 @@ self.onInit = function () {
     const isFV = window.MyIOUtils?.isFeatureVisible;
     const show3d = _isCustomer3DLinkVisible();
     const has3d = (scope.links || []).indexOf(CUSTOMER3D_MENU_LINK) >= 0;
-    // resolver not attached yet and no 3D link to add or remove — nothing to do
-    if (!isFV && !show3d && !has3d) return;
+    const showAuto = _isAutomationLinkVisible();
+    const hasAuto = (scope.links || []).indexOf(AUTOMATION_MENU_LINK) >= 0;
+    // resolver not attached yet and no dynamic link to add or remove — nothing to do
+    if (!isFV && !show3d && !has3d && !showAuto && !hasAuto) return;
     const base = isFV
       ? _originalMenuLinks.filter((link) => {
           const key = _menuFeatureKeyForLink(link);
           return !key || isFV(['menu', key]);
         })
       : _originalMenuLinks;
-    scope.links = show3d ? base.concat([CUSTOMER3D_MENU_LINK]) : base;
+    const dynamic = [];
+    if (showAuto) dynamic.push(AUTOMATION_MENU_LINK);
+    if (show3d) dynamic.push(CUSTOMER3D_MENU_LINK);
+    scope.links = dynamic.length ? base.concat(dynamic) : base;
     self.ctx.detectChanges?.();
   }
 
@@ -653,6 +674,8 @@ self.onInit = function () {
   });
   // RFC-0245: a MAIN resolve o Customer 3D de forma assíncrona (GCDR + permissões).
   window.addEventListener('myio:customer3d-ready', applyMenuFeatureVisibility);
+  // RFC-0246: idem para a aba Automação.
+  window.addEventListener('myio:automation-ready', applyMenuFeatureVisibility);
 
   // ===================== ED-1400: deep link no hash (#<domain>[&settings&<tbId>])
   // Parser/escrita moram na MAIN_VIEW (MyIOUtils.getDeepLink / setDeepLinkHash).
@@ -846,11 +869,33 @@ self.onInit = function () {
     // ED-1400: trilha no hash (#energy, #water, …) — só abas com domínio. Seleção vinda de um
     // deep link de Configurações mantém o '&settings&<tbId>' (o TELEMETRY ainda vai abrir o modal).
     if (!e || !e.__deepLink) _deepLinkAppliedDomain = null; // clique do usuário: fallback não se aplica
-    if (domain && !(e && (e.__deepLinkSettings || e.__deepLinkNoHash))) writeDomainDeepLinkHash(domain);
+    // RFC-0246: a Automação não entra no deep link (a aba só existe depois da consulta ao GCDR).
+    if (domain && domain !== 'automation' && !(e && (e.__deepLinkSettings || e.__deepLinkNoHash)))
+      writeDomainDeepLinkHash(domain);
+
+    // RFC-0246: saindo da Automação (aberta por show/hide) para outra aba: devolve o container da aba
+    // de destino antes de seguir, porque a navegação por estado do TB não mexe nesses containers.
+    if (stateId !== AUTOMATION_STATE_ID) {
+      try {
+        const autoDiv = document.querySelector(`[data-content-state="${AUTOMATION_STATE_ID}"]`);
+        if (autoDiv && autoDiv.style.display !== 'none') {
+          autoDiv.style.display = 'none';
+          const target = autoDiv.parentElement?.querySelector(`[data-content-state="${stateId}"]`);
+          if (target) target.style.display = 'block';
+        }
+      } catch (err) {
+        LogHelper.warn('[MENU RFC-0246] Falha ao ocultar a Automação:', err);
+      }
+    }
 
     // RFC-0053: Navegação via Estados do ThingsBoard (preferido)
+    // RFC-0246: 'automation_content' não é estado do dashboard no TB — sempre pelo show/hide abaixo.
     try {
-      if (self.ctx?.dashboard && typeof self.ctx.dashboard.openDashboardState === 'function') {
+      if (
+        stateId !== AUTOMATION_STATE_ID &&
+        self.ctx?.dashboard &&
+        typeof self.ctx.dashboard.openDashboardState === 'function'
+      ) {
         LogHelper.log(`[MENU] RFC-0053: Navegando para estado TB: ${stateId}`);
         self.ctx.dashboard.openDashboardState(stateId);
         return; // já navegou via TB; não usar fallback
