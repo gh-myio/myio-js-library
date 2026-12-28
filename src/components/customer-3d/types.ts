@@ -157,8 +157,13 @@ export interface Customer3DViewController {
   destroy(): void;
 }
 
+/** Paleta do dashboard: objeto do createMyIOTheme (cssVars()) ou mapa plano de `--myio-*`. */
+export type Customer3DThemePalette = { cssVars(): Record<string, string> } | Record<string, string>;
+
 export interface Customer3DModalOptions extends Customer3DViewOptions {
   title?: string;
+  /** Cores do cliente para o cabeçalho e os destaques. Default: `window.MyIOUtils.theme`. */
+  themePalette?: Customer3DThemePalette;
   /** Where to mount the overlay. Default: document.body. */
   container?: HTMLElement;
   onClose?: () => void;

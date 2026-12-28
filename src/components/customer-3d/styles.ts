@@ -1,7 +1,7 @@
 export const CUSTOMER3D_STYLE_ID = 'myio-customer3d-styles';
 
 export const CUSTOMER3D_CSS = `
-.myio-customer3d{--m3-bg:#f8fafc;--m3-card:#fff;--m3-fg:#0f172a;--m3-mut:#64748b;--m3-line:#e2e8f0;--m3-acc:#7c3aed;--m3-on:#fff;--m3-chip:#f1f5f9;
+.myio-customer3d{--m3-bg:#f8fafc;--m3-card:#fff;--m3-fg:#0f172a;--m3-mut:#64748b;--m3-line:#e2e8f0;--m3-acc:var(--myio-brand-700,#7c3aed);--m3-on:#fff;--m3-chip:#f1f5f9;
   display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:360px;box-sizing:border-box;color:var(--m3-fg);
   font-family:'Nunito',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;line-height:1.4}
 .myio-customer3d[data-theme="dark"]{--m3-bg:#0b1220;--m3-card:#111a2b;--m3-fg:#e5edf8;--m3-mut:#94a3b8;--m3-line:#243049;--m3-acc:#a78bfa;--m3-on:#1e1033;--m3-chip:#1b2740}
@@ -71,10 +71,8 @@ export const CUSTOMER3D_CSS = `
 .myio-customer3d-modal{display:flex;flex-direction:column;width:min(1800px,97vw);height:min(1100px,94vh);background:#f8fafc;color:#0f172a;border-radius:16px;
   box-shadow:0 30px 80px rgba(0,0,0,.4);overflow:hidden}
 .myio-customer3d-modal[data-theme="dark"]{background:#0b1220;color:#e5edf8}
-.myio-customer3d-modal__head{display:flex;align-items:center;gap:10px;padding:12px 18px;background:linear-gradient(135deg,#7c3aed,#5b21b6);color:#fff}
-.myio-customer3d-modal__title{font-size:17px;font-weight:800;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.myio-customer3d-modal__close{border:0;background:rgba(255,255,255,.16);color:#fff;width:32px;height:32px;border-radius:8px;font-size:20px;line-height:1;cursor:pointer}
-.myio-customer3d-modal__close:hover{background:rgba(255,255,255,.28)}
-.myio-customer3d-modal__close:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.myio-customer3d-modal.is-maximized{width:100vw;height:100vh;border-radius:0}
+.myio-customer3d-overlay:has(.myio-customer3d-modal.is-maximized){padding:0}
+.myio-customer3d-modal .myio-modal-header{flex:0 0 auto}
 .myio-customer3d-modal__body{flex:1 1 auto;min-height:0;padding:14px;display:flex}
 `;

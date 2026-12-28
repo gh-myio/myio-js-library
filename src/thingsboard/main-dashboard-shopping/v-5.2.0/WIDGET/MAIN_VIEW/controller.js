@@ -6544,7 +6544,8 @@ async function _initCustomer3D(authReady, gcdrCustomerId, gcdrTenantId, gcdrApiK
           customerId: gcdrCustomerId,
           gcdr,
           title: `Planta 3D — ${window.MyIOOrchestrator?.customerName || ''}`.replace(/ — $/, ''),
-          theme: U.getTheme?.() === 'dark' ? 'dark' : 'light',
+          theme: U.theme?.mode === 'dark' ? 'dark' : 'light',
+          themePalette: U.theme,
           locale: 'pt-BR',
           onError: (err) => LogHelper.warn('[MAIN_VIEW RFC-0245] Customer 3D:', err?.message || err),
         });

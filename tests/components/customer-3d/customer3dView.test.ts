@@ -128,11 +128,34 @@ describe('openCustomer3DModal', () => {
     const onClose = vi.fn();
     const modal = openCustomer3DModal({ layout, assets, devices, title: 'Planta', onClose });
     await flush();
-    expect(document.querySelector('.myio-customer3d-modal__title')?.textContent).toBe('Planta');
+    expect(document.querySelector('.myio-customer3d-modal .myio-modal-header__title')?.textContent).toBe('Planta');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(document.querySelector('.myio-customer3d-overlay')).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
     modal.close();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('usa o cabeçalho padrão (tema, maximizar, fechar) com a cor do cliente', async () => {
+    const modal = openCustomer3DModal({
+      layout,
+      assets,
+      devices,
+      title: 'Planta',
+      themePalette: { '--myio-brand-700': '#0a6d5e' },
+    });
+    await flush();
+    const el = document.querySelector('.myio-customer3d-modal') as HTMLElement;
+    const head = el.querySelector('.myio-modal-header') as HTMLElement;
+    expect(head.style.getPropertyValue('--modal-header-bg')).toBe('#0a6d5e');
+    expect(el.style.getPropertyValue('--myio-brand-700')).toBe('#0a6d5e');
+    (head.querySelector('[id$="-maximize"]') as HTMLElement).click();
+    expect(el.classList.contains('is-maximized')).toBe(true);
+    (head.querySelector('[id$="-theme-toggle"]') as HTMLElement).click();
+    expect(el.getAttribute('data-theme')).toBe('dark');
+    expect(el.querySelector('.myio-customer3d')?.getAttribute('data-theme')).toBe('dark');
+    (head.querySelector('[id$="-close"]') as HTMLElement).click();
+    expect(document.querySelector('.myio-customer3d-overlay')).toBeNull();
+    modal.close();
   });
 });
