@@ -54,6 +54,7 @@ ssh -i id_rsa root@<ipv6-da-central>
 | Mestre Álvaro — L3L4                                                                                      | `200:b0b1:81aa:49a4:c554:4fec:f110:9896`    | `fcb3ccd1-4b85-4cef-a1de-0b8a80bec81e`     | —               | —          |
 | Mestre Álvaro — Entrada                                                                                   | `204:5b68:177a:540d:91c4:143b:d3b7:2ae2`    | `e6e9484d-af12-4209-b0aa-510378e01c1e`     | `28.248.84.203` | `65`       |
 | Rio Poty                                                                                                  | `203:bdfb:8fda:634d:c846:1404:f319:718c`    | `c0af8288-7b13-4024-bc11-df5017fef656`     | —               | —          |
+| Central Shopping Entrada Rio Poty - 2026-12-28                                                            | `200:ea61:bd93:6532:7609:5f5c:3c73:972c`    | `14d74bd7-b35e-4b87-9dc1-6e4a74763790`     | `146.102.220.232` | `123`      |
 | Shopping da Ilha                                                                                          | `201:3447:911:5955:4018:3960:6838:ee12`     | `cb318f02-1020-4f99-857f-d44d001d939b`     | —               | —          |
 | Central Shopping da Ilha - ENTRADA - 2026-10-06                                                           | `200:f095:bb4:4e43:62ca:fbae:b36e:a2aa`     | `e89e15f2-4dac-4fdb-b62f-a7e49a7a8127`     | `54.17.161.225` | `83`       |
 | ~~Moxuara~~ ⚠️ **INATIVADA 2026-07-13** — substituída pela Moxuara 2.0 (banco restaurado do backup desta) | ~~`202:1567:faee:79ef:486:6d44:d391:fb18`~~ | ~~`e982edf9-edb1-4aa6-8a14-4782465ae5a3`~~ | —               | —          |
@@ -223,6 +224,9 @@ ssh -i id_rsa root@204:5b68:177a:540d:91c4:143b:d3b7:2ae2
 
 # Rio Poty (Sá Cavalcante)
 ssh -i id_rsa root@203:bdfb:8fda:634d:c846:1404:f319:718c
+
+# Central Shopping Entrada Rio Poty - 2026-12-28 (Sá Cavalcante) — central nova só do medidor de entrada · Central ID 146.102.220.232 · Freq. 123
+ssh -i id_rsa root@200:ea61:bd93:6532:7609:5f5c:3c73:972c
 
 # Shopping da Ilha (Sá Cavalcante)
 ssh -i id_rsa root@201:3447:911:5955:4018:3960:6838:ee12
