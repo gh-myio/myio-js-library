@@ -6,7 +6,7 @@
 export type AutomationDeviceRole = 'power' | 'auto' | 's2';
 
 export type AutomationPowerState = 'on' | 'off' | 'unknown';
-export type AutomationConnection = 'online' | 'offline' | 'waiting' | 'unknown';
+export type AutomationConnection = 'online' | 'offline' | 'waiting' | 'weak' | 'unknown';
 /** Posição da chave automático/manual (canal `_AUTOMATICO`, somente leitura). */
 export type AutomationMode = 'auto' | 'manual' | 'unknown';
 export type AutomationKind = 'FANCOIL';

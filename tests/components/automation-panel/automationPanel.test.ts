@@ -49,7 +49,9 @@ describe('modelo', () => {
     expect(units.map((u) => u.number)).toEqual(['02', '10']);
     expect(units[0]).toMatchObject({ label: 'Fancoil 02', power: 'off', mode: 'auto', slaveId: 302, channel: 0, centralId: CENTRAL });
     expect(units[1]).toMatchObject({ power: 'on', mode: 'manual' });
-    expect(summarizeAutomationUnits(units)).toEqual({ total: 2, on: 1, off: 1, offline: 0 });
+    expect(summarizeAutomationUnits(units)).toMatchObject({ total: 2, on: 1, off: 1, offline: 0, weak: 0 });
+    const s = summarizeAutomationUnits(units);
+    expect(s.online + s.weak + s.offline + s.noData).toBe(2);
   });
 
   it('estado ausente vira desconhecido, nunca ligado/desligado', () => {
@@ -244,5 +246,15 @@ describe('painel', () => {
     host.querySelector<HTMLButtonElement>('[data-action="settings"]')!.click();
     expect(onOpenChart.mock.calls[0][0]).toMatchObject({ deviceName: 'SW XX_FANCOIL_07' });
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('conexão fraca', () => {
+  it('status "bad" da central vira conexão fraca, não "sem informação"', async () => {
+    const { normalizeConnection } = await import('../../../src/components/automation-panel/model');
+    expect(normalizeConnection('bad')).toBe('weak');
+    expect(normalizeConnection('conexao_fraca')).toBe('weak');
+    expect(normalizeConnection('online')).toBe('online');
+    expect(normalizeConnection('qualquer')).toBe('unknown');
   });
 });
