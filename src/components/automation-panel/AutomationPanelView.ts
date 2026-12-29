@@ -4,6 +4,7 @@
  */
 import { openConfirmDialog } from '../premium-modals/dialog';
 import { sendCentralOnOff } from './centralCommand';
+import { openOnOffDeviceModal } from '../premium-modals/on-off-device';
 import { postAutomationCommandAudit } from './gcdrAutomation';
 import { summarizeAutomationUnits } from './model';
 import { injectAutomationPanelStyles } from './styles';
@@ -124,8 +125,23 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
         : on
           ? `Desligar ${u.label}`
           : `Ligar ${u.label}`;
+    const canSchedule = canOperate && !!u.tbDeviceId;
+    const schedWhy = canOperate ? `Agendamentos de ${u.label}` : 'Seu usuário não tem permissão para agendar';
+    const scheduleBtn =
+      params.onOpenSchedule === false
+        ? ''
+        : `<button type="button" class="myio-auto__sched" data-schedule="${esc(u.key)}" aria-label="${esc(schedWhy)}" title="${esc(schedWhy)}"${canSchedule ? '' : ' disabled'}>🗓️ Agendar</button>`;
     const cls = ['myio-auto__card', on ? 'myio-auto__card--on' : '', u.connection === 'offline' ? 'myio-auto__card--offline' : ''].filter(Boolean).join(' ');
-    return `<article class="${cls}" data-key="${esc(u.key)}">
+    const act = (kind: 'chart' | 'report' | 'settings', label: string, img: string, handler: unknown): string =>
+      handler === false || !u.tbDeviceId
+        ? ''
+        : `<button type="button" class="myio-auto__action" data-action="${kind}" data-key="${esc(u.key)}" title="${label}" aria-label="${label} de ${esc(u.label)}"><img alt="" src="https://dashboard.myio-bas.com/api/images/public/${img}"/></button>`;
+    const actions =
+      act('chart', 'Gráfico', 'TAVXE0sTbCZylwGsMF9lIWdllBB3iFtS', params.onOpenChart) +
+      act('report', 'Relatório', 'd9XuQwMYQCG2otvtNSlqUHGavGaSSpz4', params.onOpenReport) +
+      act('settings', 'Configurações', '5n9tze6vED2uwIs5VvJxGzNNZ9eV4yoz', params.onOpenSettings);
+    return `<article class="${cls}${actions ? ' myio-auto__card--actions' : ''}" data-key="${esc(u.key)}">
+      ${actions ? `<div class="myio-auto__actions">${actions}</div>` : ''}
       <div class="myio-auto__card-top">
         <div class="myio-auto__icon" aria-hidden="true">❄️</div>
         <div>
@@ -140,6 +156,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       ${note ? `<div class="myio-auto__msg myio-auto__msg--${note.kind}" role="status">${esc(note.text)}</div>` : ''}
       <div class="myio-auto__row">
         <span class="myio-auto__power">${POWER_LABEL[u.power]}</span>
+        ${scheduleBtn}
         <button type="button" class="myio-auto__switch" role="switch" aria-checked="${on}" aria-label="${esc(why)}" title="${esc(why)}" data-toggle="${esc(u.key)}"${disabled ? ' disabled' : ''}></button>
       </div>
     </article>`;
@@ -273,8 +290,97 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     }
   }
 
+  function openSchedule(key: string): void {
+    const u = units.find((x) => x.key === key);
+    if (!u || !canOperate || !u.tbDeviceId || params.onOpenSchedule === false) return;
+    if (typeof params.onOpenSchedule === 'function') {
+      params.onOpenSchedule(u);
+      return;
+    }
+    openDetails(u, 'schedule');
+  }
+
+  function openAction(kind: string, key: string): void {
+    const u = units.find((x) => x.key === key);
+    if (!u || !u.tbDeviceId) return;
+    const handler = kind === 'chart' ? params.onOpenChart : kind === 'report' ? params.onOpenReport : params.onOpenSettings;
+    if (handler === false) return;
+    if (typeof handler === 'function') {
+      handler(u);
+      return;
+    }
+    if (kind !== 'settings') {
+      openDetails(u, 'chart');
+      return;
+    }
+    // Resolvido em runtime: importar o modal de configurações aqui criaria um ciclo de módulos.
+    const openSettings = (globalThis as { MyIOLibrary?: { openDashboardPopupSettings?: (p: unknown) => unknown } }).MyIOLibrary?.openDashboardPopupSettings;
+    if (typeof openSettings !== 'function') {
+      params.onError?.(new Error('Modal de configurações indisponível'));
+      return;
+    }
+    try {
+      void openSettings({
+        deviceId: u.tbDeviceId,
+        label: u.label,
+        jwtToken: params.tb?.getJwt() || '',
+        api: { tbBaseUrl: params.tb?.baseUrl || '' },
+        domain: 'energy',
+        deviceType: 'FANCOIL',
+        deviceProfile: 'FANCOIL',
+        customerName: params.customerName || '',
+        connectionData: { centralName: params.customerName || '', deviceStatus: u.connection === 'online' ? 'power_on' : 'power_off' },
+        ui: { title: `Configurações - ${u.label}`, width: 900 },
+      });
+    } catch (err) {
+      params.onError?.(err);
+    }
+  }
+
+  function openDetails(u: AutomationUnit, view: 'chart' | 'schedule'): void {
+    try {
+      openOnOffDeviceModal(
+        {
+          id: u.tbDeviceId,
+          entityId: u.tbDeviceId,
+          label: u.label,
+          name: u.deviceName,
+          deviceType: 'FANCOIL',
+          deviceProfile: 'FANCOIL',
+          status: u.connection === 'online' ? 'online' : u.connection === 'offline' ? 'offline' : 'unknown',
+          statusValue: u.power === 'unknown' ? null : u.power,
+          statusTs: u.lastStatusTs ?? null,
+        },
+        {
+          deviceType: 'switch',
+          initialView: view,
+          themeMode: theme,
+          jwtToken: params.tb?.getJwt() || '',
+          tbBaseUrl: params.tb?.baseUrl || '',
+          centralId: u.centralId || '',
+          entityName: u.deviceName,
+          customerName: params.customerName || '',
+          onStateChange: () => void refresh(),
+          onClose: () => void refresh(),
+        }
+      );
+    } catch (err) {
+      params.onError?.(err);
+    }
+  }
+
   function onClick(ev: Event): void {
     const target = ev.target as HTMLElement | null;
+    const actBtn = target?.closest?.('[data-action]') as HTMLElement | null;
+    if (actBtn && root.contains(actBtn)) {
+      openAction(actBtn.getAttribute('data-action') || '', actBtn.getAttribute('data-key') || '');
+      return;
+    }
+    const sched = target?.closest?.('[data-schedule]') as HTMLElement | null;
+    if (sched && root.contains(sched)) {
+      openSchedule(sched.getAttribute('data-schedule') || '');
+      return;
+    }
     const sw = target?.closest?.('[data-toggle]') as HTMLElement | null;
     if (sw && root.contains(sw)) {
       void toggle(sw.getAttribute('data-toggle') || '');

@@ -57,6 +57,7 @@ export class OnOffDeviceModalController {
       themeMode: params.themeMode || 'light', // Default to light
       jwtToken: params.jwtToken || '',
       tbBaseUrl: params.tbBaseUrl || '',
+      initialView: params.initialView || 'chart',
       onClose: params.onClose || (() => {}),
       onStateChange: params.onStateChange || (() => {}),
       onScheduleSave: params.onScheduleSave || (() => {}),
@@ -238,6 +239,9 @@ export class OnOffDeviceModalController {
         tbBaseUrl: this.params.tbBaseUrl,
         customerName: this.params.customerName,
       });
+      if (this.params.initialView === 'schedule' && this.view.getCurrentView() !== 'schedule') {
+        this.view.toggleView();
+      }
     }
   }
 

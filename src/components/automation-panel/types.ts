@@ -122,6 +122,22 @@ export interface AutomationPanelParams {
   /** Substitui a confirmação (testes/showcase). Deve resolver `true` para seguir. */
   confirm?: (unit: AutomationUnit, action: AutomationAction) => Promise<boolean>;
   onCommand?: (audit: AutomationCommandAudit) => void;
+  /**
+   * Botão "Agendar" do card. Default: abre o modal On/Off da lib (gráfico de uso + agendamentos
+   * com dias da semana, intervalo, feriado e retentivo), que grava no atributo `schedules` do
+   * device no ThingsBoard. `false` esconde o botão.
+   */
+  onOpenSchedule?: ((unit: AutomationUnit) => void) | false;
+  /**
+   * Menus à esquerda do card (mesmo padrão dos cards de telemetria): Gráfico, Relatório e
+   * Configurações. Default: Gráfico e Relatório abrem o modal On/Off na visão de gráfico (que
+   * exporta CSV/PDF); Configurações abre o modal de configurações do device. `false` esconde.
+   */
+  onOpenChart?: ((unit: AutomationUnit) => void) | false;
+  onOpenReport?: ((unit: AutomationUnit) => void) | false;
+  onOpenSettings?: ((unit: AutomationUnit) => void) | false;
+  /** Nome do cliente (usado no nome do PDF exportado pelo modal de agendamento). */
+  customerName?: string;
   onError?: (err: unknown) => void;
 }
 

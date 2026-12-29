@@ -196,7 +196,7 @@ describe('painel', () => {
     createAutomationPanel(host, { canOperate: true, pollMs: 0, dataSource: { listUnits: async () => units } });
     await flush();
     expect(host.querySelector<HTMLButtonElement>('.myio-auto__switch')!.disabled).toBe(true);
-    expect(host.querySelector('img')).toBeNull();
+    expect(host.querySelector('img[onerror], img[src="x"]')).toBeNull();
     expect(host.textContent).toContain('<img src=x onerror=1>');
   });
 
@@ -211,5 +211,38 @@ describe('painel', () => {
     createAutomationPanel(host2, { pollMs: 0, dataSource: { listUnits: async () => [] } });
     await flush();
     expect(host2.textContent).toContain('Nenhum equipamento de automação encontrado');
+  });
+  it('botão Agendar: só com permissão; chama onOpenSchedule com a unidade; `false` esconde', async () => {
+    const mk = (opts: Record<string, unknown>) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      createAutomationPanel(host, { pollMs: 0, dataSource: { listUnits: async () => buildAutomationUnits([raw('07')]) }, ...opts });
+      return host;
+    };
+    const onOpenSchedule = vi.fn();
+    const ro = mk({ onOpenSchedule });
+    const rw = mk({ canOperate: true, onOpenSchedule });
+    const off = mk({ canOperate: true, onOpenSchedule: false });
+    await flush();
+    expect(ro.querySelector<HTMLButtonElement>('[data-schedule]')!.disabled).toBe(true);
+    expect(off.querySelector('[data-schedule]')).toBeNull();
+    const btn = rw.querySelector<HTMLButtonElement>('[data-schedule]')!;
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    expect(onOpenSchedule).toHaveBeenCalledTimes(1);
+    expect(onOpenSchedule.mock.calls[0][0]).toMatchObject({ deviceName: 'SW XX_FANCOIL_07' });
+  });
+  it('menus à esquerda (Gráfico, Relatório, Configurações) chamam o handler; `false` esconde o menu', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const onOpenChart = vi.fn();
+    const onOpenSettings = vi.fn();
+    createAutomationPanel(host, { pollMs: 0, onOpenChart, onOpenSettings, onOpenReport: false, dataSource: { listUnits: async () => buildAutomationUnits([raw('07')]) } });
+    await flush();
+    expect(host.querySelector('[data-action="report"]')).toBeNull();
+    host.querySelector<HTMLButtonElement>('[data-action="chart"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-action="settings"]')!.click();
+    expect(onOpenChart.mock.calls[0][0]).toMatchObject({ deviceName: 'SW XX_FANCOIL_07' });
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 });

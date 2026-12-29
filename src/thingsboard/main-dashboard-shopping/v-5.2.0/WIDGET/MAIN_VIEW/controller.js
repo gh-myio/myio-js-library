@@ -6629,7 +6629,8 @@ async function _initAutomation(authReady, gcdrCustomerId, gcdrTenantId, gcdrApiK
           return null;
         }
         state.panel = U.createAutomationPanel(host, {
-          title: `Automação — ${window.MyIOOrchestrator?.customerName || ''}`.replace(/ — $/, ''),
+          title: 'Automação',
+          customerName: window.MyIOOrchestrator?.customerName || '',
           theme: U.theme?.mode === 'dark' ? 'dark' : 'light',
           canOperate: state.canOperate,
           tb: {

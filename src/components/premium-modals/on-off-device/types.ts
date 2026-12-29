@@ -85,6 +85,8 @@ export interface OnOffDeviceModalParams {
   jwtToken?: string;
   /** ThingsBoard base URL */
   tbBaseUrl?: string;
+  /** View shown when the modal opens. Default: 'chart'. */
+  initialView?: OnOffModalView;
   /** Callback when modal closes */
   onClose?: () => void;
   /** Callback when device state changes */
