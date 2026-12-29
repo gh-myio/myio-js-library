@@ -10,6 +10,9 @@ const CSS = `
 .myio-auto .myio-auto__title{font-size:13px !important;line-height:1.3 !important;font-weight:700 !important;margin:0 !important;padding:0;display:flex;align-items:center;gap:6px;color:var(--auto-muted);letter-spacing:.01em}
 .myio-auto__title-bar{display:none}
 .myio-auto__stats{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.myio-auto .myio-auto__search{box-sizing:border-box;width:200px;max-width:100%;height:28px;margin:0;padding:4px 10px;border:1px solid var(--auto-border);border-radius:8px;background:var(--auto-card);color:var(--auto-text);font:inherit;font-size:12px;outline:none}
+.myio-auto .myio-auto__search::placeholder{color:var(--auto-muted);opacity:.8}
+.myio-auto .myio-auto__search:focus{border-color:var(--auto-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--auto-accent) 20%,transparent)}
 .myio-auto__stat{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--auto-off-bg);color:var(--auto-muted);white-space:nowrap}
 .myio-auto__stat b{color:var(--auto-text);font-weight:800}
 .myio-auto__stat--filter{font-family:inherit;border:1px solid transparent;cursor:pointer;user-select:none}
@@ -32,7 +35,7 @@ const CSS = `
 .myio-auto__note{font-size:12px;color:var(--auto-muted);padding:8px 18px 0}
 .myio-auto__note--readonly{color:var(--auto-warn)}
 .myio-auto__body{flex:1;overflow:auto;padding:16px 18px 20px}
-.myio-auto__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.myio-auto__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px 30px;padding:0 12px}
 .myio-auto__state{padding:40px 16px;text-align:center;color:var(--auto-muted);font-size:14px}
 .myio-auto__state strong{display:block;color:var(--auto-text);font-size:15px;margin-bottom:6px}
 .myio-auto__card{position:relative;background:var(--auto-card);border:2px solid var(--auto-border);border-radius:14px;padding:12px 48px 8px;display:flex;flex-direction:column;gap:6px;overflow:visible}
@@ -47,6 +50,19 @@ const CSS = `
 .myio-auto__icon{width:88px;height:62px;margin:6px auto 0;display:flex;align-items:center;justify-content:center;background:transparent;flex:none;overflow:visible}
 .myio-auto__icon img{width:84px;height:84px;max-width:none;flex:none;object-fit:contain;display:block;filter:drop-shadow(0 8px 10px rgba(15,23,42,.22));transition:transform .2s ease;pointer-events:none}
 .myio-auto__card:hover .myio-auto__icon img{transform:translateY(-3px) scale(1.04)}
+.myio-auto__annots{position:absolute;top:8px;bottom:8px;z-index:2;display:flex;flex-direction:column;align-content:flex-start;gap:6px}
+.myio-auto__annots--left{right:calc(100% - 10px);flex-wrap:wrap-reverse}
+.myio-auto__annots--right{left:calc(100% - 10px);flex-wrap:wrap;justify-content:center}
+.myio-auto__annot{position:relative;width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15);transition:transform .2s ease,box-shadow .2s ease}
+.myio-auto__annot:hover{transform:scale(1.15);box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.myio-auto__annot b{position:absolute;top:-4px;right:-4px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;background:#1a1a2e;color:#fff;border-radius:7px;font-size:9px;font-weight:700;line-height:14px;text-align:center}
+.myio-auto__annot svg{display:block}
+.myio-auto__annot--alarm{background:#dc2626;color:#fff}
+.myio-auto__annot--incident{background:#7c3aed;color:#fff}
+.myio-auto__annot--wo{background:#fff7ed;color:#ea580c;border:1px solid rgba(234,88,12,.4);box-sizing:border-box}
+.myio-auto__annot--wo b{background:#ea580c}
+.myio-auto__annot--ticket{background:#ecfeff;color:#0891b2;border:1px solid rgba(8,145,178,.4);box-sizing:border-box}
+.myio-auto__annot--ticket b{background:#0891b2}
 .myio-auto__mode{position:absolute;top:6px;right:8px;width:20px;height:20px;border-radius:50%;font-size:11px;font-weight:700;line-height:20px;text-align:center;background:var(--auto-warn-bg);color:var(--auto-warn)}
 .myio-auto__mode--auto{background:var(--auto-on-bg);color:var(--auto-on)}
 .myio-auto__since{margin-top:8px;padding-top:4px;border-top:1px solid rgba(100,116,139,.14);font-size:9.5px;font-weight:500;line-height:1.2;color:var(--auto-muted);opacity:.75;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:17px;margin-left:-38px;margin-right:-38px}

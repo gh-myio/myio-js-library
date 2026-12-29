@@ -41,6 +41,10 @@ const LATEST = [
   { type: 'TIME_SERIES', key: 'connectionStatus' },
   { type: 'ATTRIBUTE', key: 'centralId' },
   { type: 'ATTRIBUTE', key: 'slaveId' },
+  { type: 'ATTRIBUTE', key: 'identifier' },
+  { type: 'ATTRIBUTE', key: 'log_annotations' },
+  { type: 'ATTRIBUTE', key: 'gcdrDeviceId' },
+  { type: 'ATTRIBUTE', key: 'tickets_items' },
 ];
 
 async function fillLatest(tb: AutomationTbOptions, devices: AutomationRawDevice[], signal?: AbortSignal): Promise<void> {
@@ -72,6 +76,10 @@ async function fillLatest(tb: AutomationTbOptions, devices: AutomationRawDevice[
     d.connectionTs = ts.connectionStatus?.ts || null;
     d.centralId = val(at.centralId);
     d.slaveId = val(at.slaveId);
+    d.identifier = val(at.identifier);
+    d.logAnnotations = val(at.log_annotations);
+    d.gcdrDeviceId = val(at.gcdrDeviceId);
+    d.ticketsItems = val(at.tickets_items);
   }
 }
 

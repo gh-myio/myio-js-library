@@ -3,6 +3,8 @@
  * Padrão de nome (central e ThingsBoard): `SW <PREFIXO>_FANCOIL_<NN>[_AUTOMATICO|_S2]`.
  */
 import type {
+  AutomationAnnotation,
+  AutomationAnnotationType,
   AutomationConnection,
   AutomationMode,
   AutomationParsedName,
@@ -80,6 +82,10 @@ export function buildAutomationUnits(devices: AutomationRawDevice[]): Automation
       number: g.parsed.number,
       label: (p.label && String(p.label).trim()) || `Fancoil ${g.parsed.number}`,
       deviceName: p.name,
+      identifier: p.identifier ? String(p.identifier).trim() : '',
+      annotations: parseActiveAnnotations(p.logAnnotations),
+      gcdrDeviceId: p.gcdrDeviceId ? String(p.gcdrDeviceId).trim() : '',
+      ticketsItems: p.ticketsItems ?? null,
       tbDeviceId: p.tbId,
       centralId: p.centralId ? String(p.centralId) : null,
       slaveId: toSlaveId(p.slaveId),
@@ -92,6 +98,54 @@ export function buildAutomationUnits(devices: AutomationRawDevice[]): Automation
   }
   units.sort((a, b) => Number(a.number) - Number(b.number) || a.key.localeCompare(b.key));
   return units;
+}
+
+const ANNOTATION_TYPES: AutomationAnnotationType[] = ['pending', 'maintenance', 'activity', 'observation'];
+
+/**
+ * Lê `log_annotations` (string JSON, objeto `{annotations: []}` ou array) e devolve só as
+ * anotações ativas dos tipos conhecidos — mesma regra do badge dos cards de telemetria.
+ */
+export function parseActiveAnnotations(raw: unknown): AutomationAnnotation[] {
+  let parsed: unknown = raw;
+  if (typeof parsed === 'string') {
+    if (!parsed.trim()) return [];
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return [];
+    }
+  }
+  const list = Array.isArray(parsed) ? parsed : Array.isArray((parsed as { annotations?: unknown })?.annotations) ? (parsed as { annotations: unknown[] }).annotations : [];
+  const out: AutomationAnnotation[] = [];
+  for (const a of list as Array<Record<string, any>>) {
+    if (!a || a.status === 'archived' || !ANNOTATION_TYPES.includes(a.type)) continue;
+    out.push({
+      type: a.type,
+      text: String(a.text ?? ''),
+      createdAt: a.createdAt ? String(a.createdAt) : undefined,
+      createdByName: a.createdBy?.name ? String(a.createdBy.name) : undefined,
+      dueDate: a.dueDate ? String(a.dueDate) : undefined,
+    });
+  }
+  return out;
+}
+
+/** Minúsculas e sem acentos, para busca de texto. */
+export function foldSearchText(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/** Busca por etiqueta, nome do device ou identifier; ignora maiúsculas e acentos. Todos os termos precisam aparecer. */
+export function matchesAutomationSearch(u: AutomationUnit, query: string): boolean {
+  const terms = foldSearchText(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const hay = foldSearchText(`${u.label} ${u.deviceName} ${u.identifier || ''}`);
+  return terms.every((t) => hay.includes(t));
 }
 
 export function summarizeAutomationUnits(units: AutomationUnit[]): {

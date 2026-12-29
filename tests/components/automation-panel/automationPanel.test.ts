@@ -272,3 +272,61 @@ describe('desde quando está no estado de conexão', () => {
     expect(connectionSinceFromPoints([], 3000)).toBeNull();
   });
 });
+
+describe('automation search (RFC-0246)', () => {
+  it('ignores case and accents and looks at label, device name and identifier', async () => {
+    const { matchesAutomationSearch } = await import('../../../src/components/automation-panel/model');
+    const u = { label: 'Fancoil Praça Alimentação', deviceName: 'SW STB_FANCOIL_05', identifier: 'FC-L2-05' } as AutomationUnit;
+    expect(matchesAutomationSearch(u, '')).toBe(true);
+    expect(matchesAutomationSearch(u, 'PRACA alimentacao')).toBe(true);
+    expect(matchesAutomationSearch(u, 'stb_fancoil_05')).toBe(true);
+    expect(matchesAutomationSearch(u, 'fc-l2')).toBe(true);
+    expect(matchesAutomationSearch(u, 'praça 05')).toBe(true);
+    expect(matchesAutomationSearch(u, 'fancoil 06')).toBe(false);
+    expect(matchesAutomationSearch({ ...u, identifier: undefined } as AutomationUnit, 'fc-l2')).toBe(false);
+  });
+});
+
+describe('automation annotations (RFC-0246)', () => {
+  it('keeps only active annotations of known types, from string or object', async () => {
+    const { parseActiveAnnotations } = await import('../../../src/components/automation-panel/model');
+    const list = [
+      { type: 'pending', text: 'trocar correia', status: 'created', createdBy: { name: 'Ana' } },
+      { type: 'observation', text: 'ok', status: 'archived' },
+      { type: 'other', text: 'x' },
+    ];
+    expect(parseActiveAnnotations(JSON.stringify({ annotations: list }))).toEqual([
+      { type: 'pending', text: 'trocar correia', createdAt: undefined, createdByName: 'Ana', dueDate: undefined },
+    ]);
+    expect(parseActiveAnnotations(list)).toHaveLength(1);
+    expect(parseActiveAnnotations('not json')).toEqual([]);
+    expect(parseActiveAnnotations(null)).toEqual([]);
+  });
+});
+
+describe('automation card badges (RFC-0246)', () => {
+  afterEach(() => {
+    for (const k of ['AlarmServiceOrchestrator', 'IncidentServiceOrchestrator', 'WorkOrderServiceOrchestrator', 'TicketServiceOrchestrator', 'MyIOUtils', 'MyIOOrchestrator']) delete (window as any)[k];
+  });
+
+  it('reads the dashboard orchestrators with the same gates as the telemetry cards', async () => {
+    const { readDashboardBadges, countOpenTicketItems } = await import('../../../src/components/automation-panel/badges');
+    const u = { gcdrDeviceId: 'g1', identifier: 'FC-05', ticketsItems: JSON.stringify([{ status: 2 }, { status: 5 }, { status: 6 }]) } as AutomationUnit;
+    expect(readDashboardBadges(u)).toEqual({ alarms: 0, incidents: 0, incidentCritical: false, workOrders: 0, tickets: 0 });
+    expect(countOpenTicketItems(u.ticketsItems)).toBe(2);
+
+    const w = window as any;
+    w.AlarmServiceOrchestrator = { getAlarmCountForDevice: () => 3, getAlarmsForDevice: () => [{ title: 'Device Offline' }, { title: 'Temperatura alta' }, { alarmType: 'connectivity' }] };
+    w.IncidentServiceOrchestrator = { getIncidentCountForDevice: () => 2, getIncidentSeverityForDevice: () => 'CRITICAL' };
+    w.WorkOrderServiceOrchestrator = { getWorkOrderCountForDevice: () => 1 };
+    w.TicketServiceOrchestrator = { getTicketCountForDevice: () => 1 };
+    w.MyIOUtils = { currentUserEmail: 'cliente@shopping.com', ticketsEnabled: true };
+    // usuário de fora: só alarmes, sem os de dispositivo offline
+    expect(readDashboardBadges(u)).toEqual({ alarms: 1, incidents: 0, incidentCritical: false, workOrders: 0, tickets: 0 });
+
+    w.MyIOUtils.currentUserEmail = 'alguem@myio.com.br';
+    w.MyIOOrchestrator = { showOfflineAlarms: true };
+    expect(readDashboardBadges(u)).toEqual({ alarms: 3, incidents: 2, incidentCritical: true, workOrders: 1, tickets: 2 });
+    expect(readDashboardBadges({ ...u, gcdrDeviceId: '' } as AutomationUnit)).toMatchObject({ alarms: 0, incidents: 0, workOrders: 0, tickets: 2 });
+  });
+});

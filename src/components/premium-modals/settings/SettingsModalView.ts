@@ -1317,7 +1317,7 @@ export class SettingsModalView {
         ${this.getConnectionInfoHTML()}
 
         <!-- RFC-0077: Power Limits Configuration (only for energy domain, when deviceType is available, and not a store meter) -->
-        ${this.config.domain === 'energy' && this.config.deviceType && this.config.deviceType !== '3F_MEDIDOR' && this.config.deviceProfile !== '3F_MEDIDOR' ? this.getPowerLimitsHTML() : ''}
+        ${!this.config.hidePowerLimits && this.config.domain === 'energy' && this.config.deviceType && this.config.deviceType !== '3F_MEDIDOR' && this.config.deviceProfile !== '3F_MEDIDOR' ? this.getPowerLimitsHTML() : ''}
 
         <!-- RFC-0171: Temperature Offset — always visible for temperature domain; editable only for @myio.com.br -->
         ${this.config.domain === 'temperature' ? this.getTemperatureOffsetHTML() : ''}
