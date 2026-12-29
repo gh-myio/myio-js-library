@@ -16,6 +16,7 @@ import type {
   MessageDialogSeverity,
 } from './types';
 import { resolveOverlayZIndex } from './stacking';
+import { createModalFooter } from '../footer-modal';
 
 // Stacks above the premium-modals baseline; bumped per dialog so concurrent
 // dialogs layer in open order.
@@ -105,6 +106,20 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
   const root = overlay.querySelector<HTMLElement>('.myio-dialog')!;
   const buttonEls = Array.from(root.querySelectorAll<HTMLButtonElement>('.myio-dialog__btn'));
 
+  // Rodapé premium opcional (cliente · relógio · versão), igual ao dos modais de relatório.
+  const brandFooter = params.footer
+    ? createModalFooter({
+        customerName: params.footer.customerName,
+        libVersion: params.footer.libVersion ? { current: params.footer.libVersion } : false,
+        libVersionMode: 'static',
+        themeMode: theme === 'dark' ? 'dark' : 'light',
+      })
+    : null;
+  if (brandFooter) {
+    brandFooter.element.classList.add('myio-dialog__brand-footer');
+    root.appendChild(brandFooter.element);
+  }
+
   return new Promise<string | null>((resolve) => {
     let settled = false;
     let autoCloseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -114,6 +129,7 @@ function openDialog(params: InternalDialogOptions): Promise<string | null> {
       settled = true;
       if (autoCloseTimer) clearTimeout(autoCloseTimer);
       document.removeEventListener('keydown', onKeydown, true);
+      brandFooter?.destroy();
       overlay.remove();
       if (previousFocus && previousFocus.isConnected) previousFocus.focus();
       resolve(result);

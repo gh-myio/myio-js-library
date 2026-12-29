@@ -2,7 +2,7 @@
  * RFC-0246 — painel de automação: cards compactos de liga/desliga (fancoils).
  * Ocupa o lugar do TELEMETRY na aba "Automação" do dashboard shopping v-5.2.0.
  */
-import { openConfirmDialog } from '../premium-modals/dialog';
+import { openConfirmDialog, openGenericModal } from '../premium-modals/dialog';
 import { sendCentralOnOff } from './centralCommand';
 import { openOnOffDeviceModal } from '../premium-modals/on-off-device';
 import { openDashboardPopupReportOnOff } from '../premium-modals/report-device-on-off';
@@ -185,11 +185,13 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
           <span class="myio-auto__stat"><b>${s.off}</b> OFF</span>
           ${s.offline ? `<span class="myio-auto__stat myio-auto__stat--bad"><b>${s.offline}</b> offline</span>` : ''}
         </div>
+        ${pollMs ? `<span class="myio-auto__live" title="Atualização automática a cada ${Math.round(pollMs / 1000)} s"><i></i>Ao vivo</span>` : ''}
+        <button type="button" class="myio-auto__help" data-help title="Como funciona este painel" aria-label="Como funciona este painel">?</button>
         <button type="button" class="myio-auto__refresh" data-refresh${refreshing ? ' disabled' : ''}>${refreshing ? 'Atualizando…' : 'Atualizar'}</button>
       </header>
       ${canOperate ? '' : '<div class="myio-auto__note myio-auto__note--readonly">Somente leitura: seu usuário não tem permissão para ligar ou desligar equipamentos.</div>'}
       <div class="myio-auto__body">${body}</div>
-      <footer class="myio-auto__foot">${lastUpdate ? `Atualizado às ${esc(lastUpdate.toLocaleTimeString('pt-BR'))}` : 'Aguardando a primeira leitura'}</footer>`;
+      <footer class="myio-auto__foot">${lastUpdate ? `Atualizado às ${esc(lastUpdate.toLocaleTimeString('pt-BR'))}${pollMs ? ` · atualização automática a cada ${Math.round(pollMs / 1000)} s` : ''}` : 'Aguardando a primeira leitura'}</footer>`;
   }
 
   async function refresh(): Promise<void> {
@@ -222,13 +224,58 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     }
   }
 
+  function openHelp(): void {
+    const secs = pollMs ? Math.round(pollMs / 1000) : 0;
+    const tag = (bg: string, fg: string, text: string): string => `<span class="tag" style="background:${bg};color:${fg}">${text}</span>`;
+    openGenericModal({
+      title: 'Como funciona o painel de Automação',
+      icon: '🎛️',
+      theme,
+      width: 600,
+      bodyHtml: `<div class="myio-auto-help">
+        <h4>O que cada card mostra</h4>
+        <ul>
+          <li>${tag('#e0edff', '#1d4ed8', 'Online')} / ${tag('#fbe6e3', '#c0392b', 'Offline')} comunicação do equipamento com a central.</li>
+          <li><b>ON / OFF</b>: estado atual da saída que liga o equipamento.</li>
+          <li>${tag('#fdf1dc', '#b45309', 'Manual')} a chave seletora no painel elétrico do equipamento está em Manual: quem manda é a chave local, e o comando enviado daqui pode não ter efeito.</li>
+          <li>${tag('#eef0f4', '#6b7385', 'Automático')} a chave está em Automático: o equipamento obedece aos comandos e agendamentos deste painel.</li>
+        </ul>
+        <h4>Ligar e desligar</h4>
+        <ul>
+          <li>Use o botão deslizante do card. O painel pede confirmação antes de enviar.</li>
+          <li>O comando vai para a central e o card mostra "aguardando" até o estado ser confirmado.</li>
+          <li>Sem permissão de operação, o painel fica somente leitura.</li>
+        </ul>
+        <h4>Ícones à esquerda</h4>
+        <ul>
+          <li><b>Gráfico</b>: tempo de uso no período.</li>
+          <li><b>Relatório</b>: tempo ON e OFF, acionamentos e lista de eventos, com exportação.</li>
+          <li><b>Configurações</b>: dados do equipamento.</li>
+          <li><b>Agendamentos</b>: horários para ligar e desligar por dia da semana.</li>
+        </ul>
+        <h4>Atualização</h4>
+        <ul>
+          <li>${secs ? `O selo <b>Ao vivo</b> indica atualização automática a cada ${secs} segundos.` : 'A atualização automática está desligada neste painel.'}</li>
+          <li>O botão <b>Atualizar</b> força uma nova leitura na hora.</li>
+        </ul>
+      </div>`,
+      buttons: [{ label: 'Entendi', value: 'ok', variant: 'primary', autoFocus: true }],
+    });
+  }
+
+  function libVersion(): string | undefined {
+    const lib = (globalThis as { MyIOLibrary?: { version?: string } }).MyIOLibrary;
+    return lib?.version;
+  }
+
   async function defaultConfirm(u: AutomationUnit, action: AutomationAction): Promise<boolean> {
     const verb = action === 'on' ? 'Ligar' : 'Desligar';
-    const extra = u.mode === 'manual' ? '\n\nA chave do equipamento está em Manual: o comando pode não ter efeito.' : '';
     const picked = await openConfirmDialog({
       title: `${verb} ${u.label}?`,
-      message: `O comando será enviado agora para ${u.deviceName}.${extra}`,
+      message: `O comando de ${action === 'on' ? 'LIGAR' : 'DESLIGAR'} será enviado agora.`,
       theme,
+      width: 480,
+      footer: { customerName: params.customerName || '', libVersion: libVersion() },
       buttons: [
         { label: 'Cancelar', value: 'cancel', variant: 'secondary' },
         { label: verb, value: 'ok', variant: action === 'on' ? 'success' : 'danger', autoFocus: true },
@@ -407,6 +454,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       void toggle(sw.getAttribute('data-toggle') || '');
       return;
     }
+    if (target?.closest?.('[data-help]')) return openHelp();
     if (target?.closest?.('[data-refresh]')) void refresh();
   }
   root.addEventListener('click', onClick);
