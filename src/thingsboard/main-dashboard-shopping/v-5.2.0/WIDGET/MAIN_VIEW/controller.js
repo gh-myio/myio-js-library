@@ -538,6 +538,9 @@ window.MyIOUtils.isFeatureVisible = function isFeatureVisible(path) {
     // RFC-0245: Customer 3D (botão "3D" do MENU)
     'openCustomer3DModal',
     'fetchCustomer3DAvailability',
+    // RFC-0246: aba Automação (painel de liga/desliga)
+    'createAutomationPanel',
+    'fetchAutomationAvailability',
     'version',
   ];
   for (const name of LIB_SYMBOLS) {
@@ -5031,6 +5034,10 @@ Object.assign(window.MyIOUtils, {
         // + usuário com permissão). Non-blocking; resolve via evento `myio:customer3d-ready`.
         _initCustomer3D(_authReady, gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl);
 
+        // RFC-0246: Automação — decide se o MENU oferece a aba "Automação" (cliente habilitado no GCDR
+        // + usuário com permissão). Non-blocking; resolve via evento `myio:automation-ready`.
+        _initAutomation(_authReady, gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl, self.ctx.$container[0]);
+
         // RFC-0046: Goals (metas) vêm do GCDR. Popula window.MyIOUtils.goalsData para a
         // linha de meta do GoalsModal (MENU → Metas). Non-blocking.
         window.MyIOUtils.goalsData = window.MyIOUtils.goalsData || {
@@ -6560,6 +6567,95 @@ async function _initCustomer3D(authReady, gcdrCustomerId, gcdrTenantId, gcdrApiK
   );
   window.dispatchEvent(
     new CustomEvent('myio:customer3d-ready', { detail: { enabled: state.enabled, canView: state.canView } })
+  );
+}
+
+/**
+ * RFC-0246: Automação. Publica `window.MyIOUtils.automation` para o MENU:
+ *   { ready, enabled, canView, canOperate, reason, source, mount() }
+ * - enabled: o cliente tem a automação habilitada no GCDR (endpoint `/customers/:id/automation`;
+ *   enquanto ele não existir, `customer.metadata.automation.enabled`).
+ * - canView / canOperate: permissões `customers.automation.read` / `customers.automation.operate`
+ *   do usuário logado (MyIOAuthContext). Sem contexto resolvido, ficam false (fail-closed).
+ * - mount(): monta (uma vez) o painel da lib dentro de `[data-content-state="automation_content"]`.
+ *   Os equipamentos vêm do ThingsBoard (devices do customer no padrão `SW <prefixo>_FANCOIL_<nn>`).
+ * Nunca lança: qualquer falha deixa a aba escondida. Dispara `myio:automation-ready` ao terminar.
+ */
+async function _initAutomation(authReady, gcdrCustomerId, gcdrTenantId, gcdrApiKey, gcdrApiBaseUrl, rootEl) {
+  const state = {
+    ready: false,
+    enabled: false,
+    canView: false,
+    canOperate: false,
+    reason: null,
+    source: null,
+    mount: null,
+    panel: null,
+  };
+  window.MyIOUtils.automation = state;
+  try {
+    const U = window.MyIOUtils;
+    if (typeof U.fetchAutomationAvailability !== 'function' || typeof U.createAutomationPanel !== 'function') {
+      state.reason = 'lib';
+    } else if (!gcdrCustomerId || !gcdrApiKey) {
+      state.reason = 'credentials';
+    } else {
+      const baseUrl =
+        String(gcdrApiBaseUrl || '')
+          .replace(/\/+$/, '')
+          .replace(/\/api\/v1$/, '') + '/api/v1';
+      const gcdr = {
+        baseUrl,
+        getAuthHeaders: () => {
+          const headers = { 'X-API-Key': gcdrApiKey };
+          if (gcdrTenantId) headers['X-Tenant-Id'] = gcdrTenantId;
+          return headers;
+        },
+      };
+      const [availability] = await Promise.all([
+        U.fetchAutomationAvailability(gcdr, gcdrCustomerId),
+        Promise.resolve(authReady).catch(() => null),
+      ]);
+      state.enabled = availability?.enabled === true;
+      state.reason = availability?.reason || null;
+      state.source = availability?.source || null;
+      state.canView = window.MyIOAuthContext?.can?.('customers.automation.read') === true;
+      state.canOperate = window.MyIOAuthContext?.can?.('customers.automation.operate') === true;
+      state.mount = () => {
+        if (state.panel) return state.panel;
+        const host = rootEl?.querySelector?.('[data-content-state="automation_content"] .myio-automation-root');
+        if (!host) {
+          LogHelper.warn('[MAIN_VIEW RFC-0246] Container da Automação não existe no template da MAIN_VIEW');
+          return null;
+        }
+        state.panel = U.createAutomationPanel(host, {
+          title: `Automação — ${window.MyIOOrchestrator?.customerName || ''}`.replace(/ — $/, ''),
+          theme: U.theme?.mode === 'dark' ? 'dark' : 'light',
+          canOperate: state.canOperate,
+          tb: {
+            customerId: window.MyIOOrchestrator?.customerTB_ID || '',
+            getJwt: () => localStorage.getItem('jwt_token'),
+          },
+          gcdr,
+          gcdrCustomerId,
+          user: { email: U.currentUserEmail || null },
+          onError: (err) => LogHelper.warn('[MAIN_VIEW RFC-0246] Automação:', err?.message || err),
+        });
+        return state.panel;
+      };
+    }
+  } catch (err) {
+    state.reason = 'error';
+    LogHelper.warn('[MAIN_VIEW RFC-0246] Automação indisponível:', err?.message || err);
+  }
+  state.ready = true;
+  LogHelper.log(
+    `[MAIN_VIEW RFC-0246] Automação: enabled=${state.enabled} canView=${state.canView} canOperate=${state.canOperate} source=${state.source || 'none'} reason=${state.reason || 'none'}`
+  );
+  window.dispatchEvent(
+    new CustomEvent('myio:automation-ready', {
+      detail: { enabled: state.enabled, canView: state.canView, canOperate: state.canOperate },
+    })
   );
 }
 
@@ -12698,6 +12794,9 @@ const MyIOOrchestrator = (() => {
   _onWindow('myio:update-date', (ev) => {
     LogHelper.log('[Orchestrator] 📅 Received myio:update-date event', ev.detail);
 
+    // RFC-0246: a aba Automação não tem período nem telemetria a hidratar
+    if (visibleTab === 'automation') return;
+
     if (visibleTab === 'manual') {
       const p = ev.detail.period;
       const changed =
@@ -12788,6 +12887,19 @@ const MyIOOrchestrator = (() => {
     // é ignorado abaixo — não mexe no escopo; alarmes / Disp. Manuais → todos os domínios)
     const _tabDisabled = widgetSettings?.domainsEnabled && widgetSettings.domainsEnabled[tab] === false;
     if (!_tabDisabled && _setDeviceStatusScope(tab) && _gcdrDeviceStatusIndex) _publishDeviceStatusOptions();
+
+    // RFC-0246: aba Automação — sem hidratação de telemetria; monta o painel no primeiro acesso
+    if (tab === 'automation') {
+      visibleTab = 'automation';
+      releaseContractBusy();
+      LogHelper.log('[Orchestrator] 🎛️ myio:dashboard-state → aba Automação');
+      try {
+        window.MyIOUtils?.automation?.mount?.();
+      } catch (err) {
+        LogHelper.warn('[MAIN_VIEW RFC-0246] Falha ao montar a Automação:', err?.message || err);
+      }
+      return;
+    }
 
     // Aba "Disp. Manuais": energia + água ao mesmo tempo (ver _loadManualTab)
     if (tab === 'manual') {

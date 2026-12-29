@@ -3277,6 +3277,30 @@ export type {
 } from './components/myio-bot';
 export type { LoadBotWidgetOptions } from './components/myio-bot/widget';
 
+// RFC-0246: Automation panel — aba "Automação" (cards de liga/desliga de fancoil)
+export {
+  createAutomationPanel,
+  fetchAutomationAvailability,
+  postAutomationCommandAudit,
+  createThingsboardAutomationSource,
+  sendCentralOnOff as sendAutomationCentralOnOff,
+  parseAutomationDeviceName,
+  buildAutomationUnits,
+  summarizeAutomationUnits,
+} from './components/automation-panel';
+export type {
+  AutomationAction,
+  AutomationAvailability,
+  AutomationCommandAudit,
+  AutomationDataSource,
+  AutomationGcdrOptions,
+  AutomationPanelController,
+  AutomationPanelParams,
+  AutomationRawDevice,
+  AutomationTbOptions,
+  AutomationUnit,
+} from './components/automation-panel';
+
 // RFC-0245: Customer 3D — planta 3D do cliente (view + modal; three.js carregado sob demanda)
 export {
   createCustomer3DView,

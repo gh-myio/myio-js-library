@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RFC-0246 — Painel de Automação (showcase)</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet" />
+<style>
+  body { margin: 0; font-family: 'Nunito', sans-serif; background: #e9ebf2; color: #1d2330; }
+  body.dark { background: #0d1019; color: #eef1f7; }
+  .bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 12px 18px; background: #fff; border-bottom: 1px solid #dfe3ec; font-size: 13px; }
+  body.dark .bar { background: #1d2333; border-color: #2d3549; }
+  .bar h1 { font-size: 15px; margin: 0 12px 0 0; }
+  .bar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .bar select, .bar button { font: inherit; padding: 4px 8px; }
+  .stage { padding: 18px; height: calc(100vh - 150px); min-height: 420px; }
+  #host { height: 100%; max-width: 100%; margin: 0 auto; }
+  pre { margin: 0 18px 18px; padding: 10px 12px; background: #11151f; color: #cfe3ff; border-radius: 8px; font-size: 11px; max-height: 110px; overflow: auto; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>RFC-0246 — Automação</h1>
+  <label><input type="checkbox" id="op" checked /> Usuário pode acionar</label>
+  <label><input type="checkbox" id="dark" /> Tema escuro</label>
+  <label>Central
+    <select id="central">
+      <option value="ok">responde e confirma (2 s)</option>
+      <option value="slow">aceita mas não confirma</option>
+      <option value="fail">recusa o comando (500)</option>
+    </select>
+  </label>
+  <label>Largura
+    <select id="width">
+      <option value="100%">cheia</option>
+      <option value="720px">720 px</option>
+      <option value="380px">380 px</option>
+    </select>
+  </label>
+  <label>Dados
+    <select id="data">
+      <option value="normal">12 fancoils</option>
+      <option value="empty">nenhum equipamento</option>
+      <option value="error">erro no ThingsBoard</option>
+    </select>
+  </label>
+</div>
+<div class="stage"><div id="host"></div></div>
+<pre id="log">Registro de auditoria (o que iria para o GCDR) aparece aqui.</pre>
+
+<script src="../../dist/myio-js-library.umd.js"></script>
+<script>
+  // Dados de exemplo: nenhum nome de cliente, loja ou device real.
+  const CENTRAL = '00000000-0000-4000-8000-000000000001';
+  const numbers = ['02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '14', '15'];
+  const raw = [];
+  numbers.forEach((n, i) => {
+    raw.push({ tbId: 'p' + n, name: 'SW DEMO_FANCOIL_' + n, centralId: CENTRAL, slaveId: 300 + i, status: i % 3 === 0 ? 'on' : 'off', connectionStatus: i === 4 ? 'offline' : i === 9 ? 'waiting' : 'online' });
+    raw.push({ tbId: 'a' + n, name: 'SW DEMO_FANCOIL_' + n + '_AUTOMATICO', status: i % 4 === 1 ? 'not_detected' : 'detected' });
+  });
+  const $ = (id) => document.getElementById(id);
+  const log = (o) => { $('log').textContent = JSON.stringify(o, null, 1) + '\n' + $('log').textContent; };
+  const L = window.MyIOLibrary;
+  let panel = null;
+
+  function mount() {
+    if (panel) panel.destroy();
+    panel = L.createAutomationPanel($('host'), {
+      title: 'Automação — Shopping Demo',
+      theme: $('dark').checked ? 'dark' : 'light',
+      canOperate: $('op').checked,
+      pollMs: 5000,
+      confirmTimeoutMs: 12000,
+      user: { email: 'operador@exemplo.com' },
+      dataSource: {
+        listUnits: async () => {
+          await new Promise((r) => setTimeout(r, 350));
+          if ($('data').value === 'error') throw new Error('ThingsBoard 401 ao listar devices');
+          return L.buildAutomationUnits($('data').value === 'empty' ? [] : raw);
+        },
+      },
+      sendCommand: async (unit, action) => {
+        await new Promise((r) => setTimeout(r, 600));
+        const mode = $('central').value;
+        if (mode === 'fail') throw new Error('A central respondeu 500');
+        if (mode === 'ok') setTimeout(() => { raw.find((d) => d.name === unit.deviceName).status = action; }, 2000);
+      },
+      onCommand: log,
+    });
+  }
+  $('op').addEventListener('change', () => panel.setCanOperate($('op').checked));
+  $('dark').addEventListener('change', () => { document.body.classList.toggle('dark', $('dark').checked); panel.setTheme($('dark').checked ? 'dark' : 'light'); });
+  $('width').addEventListener('change', () => { $('host').style.maxWidth = $('width').value; });
+  $('data').addEventListener('change', mount);
+  mount();
+</script>
+</body>
+</html>

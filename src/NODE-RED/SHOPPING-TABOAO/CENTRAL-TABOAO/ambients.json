@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Shopping Taboão - 2026-10-19 (Shopping Taboão)",
     "table": "ambients",
-    "rowCount": 204,
-    "capturedAt": "2026-12-15 21:31 UTC",
+    "rowCount": 216,
+    "capturedAt": "2026-12-28 21:17 UTC",
     "source": "dump-cadastro.py → ssh root@200:223e:1e9f:71b9:f655:ed55:a5e8:295c · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -210,6 +210,18 @@
     {"id": 201, "name": "ASSET_STB_DEVICES_MANUAIS", "image": null, "order": 0, "config": {}, "created_at": "2026-10-30T12:41:16.825822+00:00", "updated_at": "2026-10-30T12:41:16.825822+00:00"},
     {"id": 202, "name": "Repetidores", "image": null, "order": null, "config": null, "created_at": "2026-11-16T00:42:14.054+00:00", "updated_at": "2026-11-16T00:42:14.054+00:00"},
     {"id": 203, "name": "Automacao Francoiu 3", "image": null, "order": null, "config": null, "created_at": "2026-12-15T16:59:07.645+00:00", "updated_at": "2026-12-15T16:59:07.645+00:00"},
-    {"id": 204, "name": "Automação Francoiu 2", "image": null, "order": null, "config": null, "created_at": "2026-12-15T18:09:37.556+00:00", "updated_at": "2026-12-15T18:09:37.556+00:00"}
+    {"id": 204, "name": "Automação Francoiu 2", "image": null, "order": null, "config": null, "created_at": "2026-12-15T18:09:37.556+00:00", "updated_at": "2026-12-15T18:09:37.556+00:00"},
+    {"id": 205, "name": "Iluminação 1 (fraudario)", "image": null, "order": null, "config": {"hide_devices_v1": [{"slave_id": 344, "is_slave": true, "energy": true}]}, "created_at": "2026-12-16T18:06:14.88+00:00", "updated_at": "2026-12-20T18:54:08.924+00:00"},
+    {"id": 206, "name": "Iluminação 2 (Estacinamento Renner / kfc)", "image": null, "order": null, "config": null, "created_at": "2026-12-16T21:02:09.082+00:00", "updated_at": "2026-12-20T18:54:40.109+00:00"},
+    {"id": 207, "name": "Automação Fancoil 11", "image": null, "order": null, "config": null, "created_at": "2026-12-17T14:56:22.047+00:00", "updated_at": "2026-12-17T14:56:22.047+00:00"},
+    {"id": 208, "name": "Fancoil 9 e 10", "image": null, "order": null, "config": null, "created_at": "2026-12-17T17:29:48.264+00:00", "updated_at": "2026-12-17T21:02:51.903+00:00"},
+    {"id": 209, "name": "Fancoil 12", "image": null, "order": null, "config": null, "created_at": "2026-12-18T13:23:12.108+00:00", "updated_at": "2026-12-18T15:34:11.62+00:00"},
+    {"id": 210, "name": "Fancoil 7", "image": null, "order": null, "config": null, "created_at": "2026-12-18T13:23:22.088+00:00", "updated_at": "2026-12-22T07:32:12.967+00:00"},
+    {"id": 211, "name": "ASSET_STB_REPETIDORES", "image": null, "order": 0, "config": {"hide_devices_v1": [{"slave_id": 415, "is_slave": true, "energy": true}, {"channel": 577, "is_channel": true}, {"channel": 578, "is_channel": true}, {"slave_id": 416, "is_slave": true, "energy": true}]}, "created_at": "2026-12-18T15:18:46.344691+00:00", "updated_at": "2026-12-22T15:34:07.932+00:00"},
+    {"id": 212, "name": "Fancoil 5", "image": null, "order": null, "config": null, "created_at": "2026-12-18T19:24:33.903+00:00", "updated_at": "2026-12-18T23:50:29.923+00:00"},
+    {"id": 213, "name": "Fancoil 6", "image": null, "order": null, "config": null, "created_at": "2026-12-19T13:16:17.647+00:00", "updated_at": "2026-12-19T22:07:15.769+00:00"},
+    {"id": 214, "name": "Fancoil 8", "image": null, "order": null, "config": null, "created_at": "2026-12-19T13:16:44.098+00:00", "updated_at": "2026-12-19T22:07:58.444+00:00"},
+    {"id": 216, "name": "Iluminação 3 (deck park)", "image": null, "order": null, "config": null, "created_at": "2026-12-19T19:57:33.271+00:00", "updated_at": "2026-12-20T18:55:05.62+00:00"},
+    {"id": 217, "name": "Fancoil 14 e 15", "image": null, "order": null, "config": null, "created_at": "2026-12-20T13:54:14.911+00:00", "updated_at": "2026-12-20T16:39:11.009+00:00"}
   ]
 }

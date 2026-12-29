@@ -52,6 +52,13 @@ function extractMainDeepLinkBlock(): string {
   return MAIN_SRC.slice(begin, end);
 }
 
+/** `const NAME = '…';` de uma constante string simples do fonte. */
+function extractConstLine(src: string, name: string): string {
+  const m = new RegExp(`const ${name} = '[^']*';`).exec(src);
+  if (!m) throw new Error(`constante ${name} não encontrada`);
+  return m[0];
+}
+
 function loadMain(href: string) {
   const win = makeWindow(href);
   // eslint-disable-next-line no-new-func
@@ -331,6 +338,11 @@ function loadMenu(opts: {
 
   const code = [
     `const DOMAIN_BY_STATE = ${extractBlockAfter(MENU_SRC, 'const DOMAIN_BY_STATE =')};`,
+    // RFC-0245 / RFC-0246: stateIds dos links dinâmicos (3D e Automação) usados por isInterceptedMenuLink e
+    // changeDashboardState; lidos do próprio fonte do MENU para não divergir.
+    extractConstLine(MENU_SRC, 'CUSTOMER3D_STATE_ID'),
+    extractConstLine(MENU_SRC, 'AUTOMATION_STATE_ID'),
+    'const openCustomer3DFromMenu = () => {};',
     extractFunction(MENU_SRC, 'writeDomainDeepLinkHash'),
     extractFunction(MENU_SRC, 'isInterceptedMenuLink'),
     extractFunction(MENU_SRC, 'findDeepLinkMenuIndex'),

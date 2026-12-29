@@ -2,11 +2,11 @@
 
 > Central: **Central Shopping Taboão - 2026-10-19 (Shopping Taboão)** · Gateway `8324c829-1bc9-4ab8-9bcb-2793ee0f436a` · Central ID `207.160.244.105` · Frequência `102`
 > IPv6: `200:223e:1e9f:71b9:f655:ed55:a5e8:295c`
-> Total slaves: **342** · channels: **155** · ambients: **204** · `ambients_rfir_slaves_rel`: **344** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **386** · channels: **221** · ambients: **216** · `ambients_rfir_slaves_rel`: **388** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **15** · `rfir_remotes`: **15** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-15 21:31 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-28 21:17 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
-> Tipos de slave: `three_phase_sensor` 249 · `outlet` 78 · `infrared` 15
+> Tipos de slave: `three_phase_sensor` 259 · `outlet` 102 · `infrared` 25
 
 ## Environment
 
@@ -144,7 +144,7 @@
 | 119 | 119 | 248 | three_phase_sensor | 3F STB01115 | 0 | — | 78 STB01115 | — |
 | 120 | 120 | 248 | three_phase_sensor | 3F STB01116 | 0 | — | 79 STB01116 | — |
 | 121 | 121 | 248 | three_phase_sensor | 3F STB01117 | 0 | — | 80 STB01117 | — |
-| 122 | 122 | 248 | outlet | HIDR. STB01117 | 2 | — | 80 STB01117 | 0 · presence_sensor · Fonte<br>1 · flow_sensor · Vazão x10 |
+| 122 | 122 | 248 | outlet | HIDR. STB01117 | 2 | — | 80 STB01117 | 0 · presence_sensor · Fonte<br>0 · lamp · Teste<br>1 · flow_sensor · Vazão x10 |
 | 123 | 123 | 248 | three_phase_sensor | 3F STB01118 | 0 | — | 81 STB01118 | — |
 | 124 | 124 | 248 | three_phase_sensor | 3F STB01119 | 0 | — | 82 STB01119 | — |
 | 125 | 125 | 248 | three_phase_sensor | 3F STB01120 | 0 | — | 83 STB01120 | — |
@@ -303,8 +303,8 @@
 | 278 | 25 | 249 | three_phase_sensor | 3F MOTR. STBCM13_AR_13 | 0 | — | 186 ASSET_STB_AR_CONDICIONADO | — |
 | 279 | 26 | 249 | three_phase_sensor | 3F MOTR. STBCM14_AR_14 | 0 | 1 | 186 ASSET_STB_AR_CONDICIONADO | — |
 | 280 | 27 | 249 | three_phase_sensor | 3F MOTR. STBCM15_AR_15 | 0 | 1 | 186 ASSET_STB_AR_CONDICIONADO | — |
-| 281 | 28 | 249 | outlet | SCD STBRES01_RESERVATORIO_01 132 300 x0.95 | 1 | — | 192 ASSET_STB_RESERVATORIO | 0 · presence_sensor · Nivel |
-| 282 | 29 | 249 | outlet | SCD STBRES02_RESERVATORIO_02 132 300 x0.95 | 1 | — | 192 ASSET_STB_RESERVATORIO | 0 · presence_sensor · Nivel |
+| 281 | 28 | 249 | outlet | SCD STBRES01_RESERVATORIO_01 132 400 x0.95 | 1 | — | 192 ASSET_STB_RESERVATORIO | 0 · presence_sensor · Nivel |
+| 282 | 29 | 249 | outlet | SCD STBRES02_RESERVATORIO_02 132 400 x0.95 | 1 | — | 192 ASSET_STB_RESERVATORIO | 0 · presence_sensor · Nivel |
 | 283 | 30 | 249 | three_phase_sensor | 3F TRAFO STBS1T01_TRAFO_01 | 0 | — | 193 ASSET_STB_TRANSFORMADOR | — |
 | 284 | 31 | 249 | three_phase_sensor | 3F TRAFO STBS1T02_TRAFO_02 x320 x320A | 0 | — | 193 ASSET_STB_TRANSFORMADOR | — |
 | 285 | 32 | 249 | three_phase_sensor | 3F TRAFO STBS2T01_TRAFO_03 x320 x320A | 0 | — | 193 ASSET_STB_TRANSFORMADOR | — |
@@ -364,8 +364,52 @@
 | 339 | 86 | 249 | infrared | RM STB_RESERVA_14 | 1 | — | 194 RESERVA | — |
 | 340 | 87 | 249 | infrared | RM STB_RESERVA_15 | 1 | — | 194 RESERVA | — |
 | 341 | 88 | 249 | three_phase_sensor | 3F STB_LOJA_004_MANUAL | 0 | — | 201 ASSET_STB_DEVICES_MANUAIS | — |
-| 342 | 254 | 249 | outlet | Francoiu 3 | 2 | — | 203 Automacao Francoiu 3 | 0 · lamp · Francoiu 3<br>0 · presence_sensor · `Automático ` ⚠ espaço |
-| 343 | 199 | 249 | outlet | Francoiu 2 | 2 | — | 204 Automação Francoiu 2 | 0 · lamp · Francoiu 2<br>0 · presence_sensor · `Automático ` ⚠ espaço |
+| 342 | 254 | 249 | outlet | SW STB_FANCOIL_03 | 2 | — | 203 Automacao Francoiu 3 | 0 · lamp · SW STB_FANCOIL_03<br>0 · presence_sensor · SW STB_FANCOIL_03_AUTOMATICO |
+| 343 | 199 | 249 | outlet | SW STB_FANCOIL_02 | 2 | — | 204 Automação Francoiu 2 | 0 · lamp · SW STB_FANCOIL_02<br>0 · presence_sensor · SW STB_FANCOIL_02_AUTOMATICO |
+| 344 | 96 | 249 | outlet | SW STB_ILUMINACAO_01 | 2 | — | 205 Iluminação 1 (fraudario) | 0 · lamp · SW STB_ILUMINACAO_01_CONTATOR_1<br>0 · presence_sensor · SW STB_ILUMINACAO_01_CONTATOR_1_AUTOMATICO<br>1 · lamp · SW STB_ILUMINACAO_01_CONTATOR_2<br>1 · presence_sensor · SW STB_ILUMINACAO_01_CONTATOR_2_AUTOMATICO |
+| 345 | 232 | 249 | outlet | SW STB_ILUMINACAO_02 | 2 | — | 206 Iluminação 2 (Estacinamento Renner / kfc) | 0 · lamp · SW STB_ILUMINACAO_02<br>0 · presence_sensor · SW STB_ILUMINACAO_02_AUTOMATICO |
+| 346 | 178 | 249 | outlet | SW STB_FANCOIL_11 | 2 | — | 207 Automação Fancoil 11 | 0 · lamp · SW STB_FANCOIL_11<br>0 · presence_sensor · SW STB_FANCOIL_11_AUTOMATICO |
+| 347 | 196 | 249 | outlet | SW STB_FANCOIL_09 | 2 | — | 208 Fancoil 9 e 10 | 0 · lamp · SW STB_FANCOIL_09<br>0 · presence_sensor · SW STB_FANCOIL_09_AUTOMATICO |
+| 348 | 124 | 249 | outlet | SW STB_FANCOIL_10 | 2 | — | 208 Fancoil 9 e 10 | 0 · lamp · SW STB_FANCOIL_10<br>0 · presence_sensor · SW STB_FANCOIL_10_AUTOMATICO |
+| 349 | 132 | 249 | outlet | Repetidor 4 | 2 | — | 194 RESERVA | 0 · lamp · Test |
+| 350 | 240 | 249 | outlet | SW STB_FANCOIL_12 | 2 | — | 209 Fancoil 12 | 0 · lamp · SW STB_FANCOIL_12<br>0 · presence_sensor · SW STB_FANCOIL_12_AUTOMATICO |
+| 351 | 149 | 249 | outlet | SW STB_FANCOIL_07 | 2 | — | 210 Fancoil 7 | 0 · lamp · SW STB_FANCOIL_07<br>0 · presence_sensor · SW STB_FANCOIL_07_AUTOMATICO |
+| 401 | 201 | 249 | three_phase_sensor | 3F STB_REPETIDOR_01 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 402 | 202 | 249 | three_phase_sensor | 3F STB_REPETIDOR_02 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 403 | 203 | 249 | three_phase_sensor | 3F STB_REPETIDOR_03 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 404 | 204 | 249 | three_phase_sensor | 3F STB_REPETIDOR_04 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 405 | 205 | 249 | three_phase_sensor | 3F STB_REPETIDOR_05 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 406 | 206 | 249 | three_phase_sensor | 3F STB_REPETIDOR_06 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 407 | 207 | 249 | three_phase_sensor | 3F STB_REPETIDOR_07 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 408 | 208 | 249 | three_phase_sensor | 3F STB_REPETIDOR_08 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 409 | 209 | 249 | three_phase_sensor | 3F STB_REPETIDOR_09 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 410 | 210 | 249 | three_phase_sensor | 3F STB_REPETIDOR_10 | 0 | — | 211 ASSET_STB_REPETIDORES | — |
+| 411 | 211 | 249 | outlet | SW STB_REPETIDOR_11 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW STB_REPETIDOR_11 |
+| 412 | 212 | 249 | outlet | SW STB_REPETIDOR_12 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW STB_REPETIDOR_12 |
+| 413 | 213 | 249 | outlet | SW STB_REPETIDOR_13 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW STB_REPETIDOR_13 |
+| 414 | 214 | 249 | outlet | SW STB_REPETIDOR_14 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW STB_REPETIDOR_14 |
+| 415 | 215 | 249 | outlet | SW STB_REPETIDOR_15 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>0 · lamp · Teste Mesh<br>1 · flow_sensor · SW STB_REPETIDOR_15 |
+| 416 | 216 | 249 | outlet | SW STB_REPETIDOR_16 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>0 · lamp · `Teste Lavoisier ` ⚠ espaço<br>1 · flow_sensor · SW STB_REPETIDOR_16 |
+| 417 | 217 | 249 | outlet | SW STB_REPETIDOR_17 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>0 · lamp · Test<br>1 · flow_sensor · SW STB_REPETIDOR_17 |
+| 418 | 218 | 249 | outlet | SW STB_REPETIDOR_18 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>0 · lamp · Test<br>1 · flow_sensor · SW STB_REPETIDOR_18 |
+| 419 | 219 | 249 | outlet | SW STB_REPETIDOR_19 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW STB_REPETIDOR_19 |
+| 420 | 220 | 249 | outlet | SW STB_REPETIDOR_20 | 2 | — | 211 ASSET_STB_REPETIDORES | 0 · presence_sensor · Fonte<br>1 · flow_sensor · SW STB_REPETIDOR_20 |
+| 421 | 221 | 249 | infrared | RM STB_REPETIDOR_21 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_21 |
+| 422 | 222 | 249 | infrared | RM STB_REPETIDOR_22 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_22 |
+| 423 | 223 | 249 | infrared | RM STB_REPETIDOR_23 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_23 |
+| 424 | 224 | 249 | infrared | RM STB_REPETIDOR_24 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_24 |
+| 425 | 225 | 249 | infrared | RM STB_REPETIDOR_25 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_25 |
+| 426 | 226 | 249 | infrared | RM STB_REPETIDOR_26 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_26 |
+| 427 | 227 | 249 | infrared | RM STB_REPETIDOR_27 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_27 |
+| 428 | 228 | 249 | infrared | RM STB_REPETIDOR_28 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_28 |
+| 429 | 229 | 249 | infrared | RM STB_REPETIDOR_29 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_29 |
+| 430 | 230 | 249 | infrared | RM STB_REPETIDOR_30 | 1 | — | 211 ASSET_STB_REPETIDORES | 1 · infrared · RM STB_REPETIDOR_30 |
+| 431 | 177 | 249 | outlet | SW STB_FANCOIL_05 | 2 | — | 212 Fancoil 5 | 0 · lamp · SW STB_FANCOIL_05<br>0 · presence_sensor · SW STB_FANCOIL_05_AUTOMATICO |
+| 432 | 119 | 249 | outlet | SW STB_FANCOIL_06 | 2 | — | 213 Fancoil 6 | 0 · lamp · SW STB_FANCOIL_06<br>0 · presence_sensor · SW STB_FANCOIL_06_AUTOMATICO |
+| 433 | 234 | 249 | outlet | SW STB_FANCOIL_08 | 2 | — | 214 Fancoil 8 | 0 · lamp · SW STB_FANCOIL_08<br>0 · presence_sensor · SW STB_FANCOIL_08_AUTOMATICO |
+| 434 | 151 | 249 | outlet | SW STB_ILUMINACAO_03 | 2 | — | 216 Iluminação 3 (deck park) | 0 · lamp · SW STB_ILUMINACAO_03<br>0 · presence_sensor · SW STB_ILUMINACAO_03_AUTOMATICO |
+| 435 | 148 | 249 | outlet | SW STB_FANCOIL_14 | 2 | — | 217 Fancoil 14 e 15 | 0 · lamp · SW STB_FANCOIL_14<br>0 · presence_sensor · SW STB_FANCOIL_14_AUTOMATICO<br>1 · lamp · SW STB_FANCOIL_14_S2 |
+| 436 | 1 | 248 | outlet | SW STB_FANCOIL_15 | 2 | — | 217 Fancoil 14 e 15 | 0 · lamp · SW STB_FANCOIL_15<br>0 · presence_sensor · SW STB_FANCOIL_15_AUTOMATICO<br>1 · lamp · SW STB_FANCOIL_15_S2 |
 
 ## Ambients
 
@@ -564,7 +608,7 @@
 | 191 | ASSET_STB_GERADOR | 290, 291, 292 |
 | 192 | ASSET_STB_RESERVATORIO | 281, 282 |
 | 193 | ASSET_STB_TRANSFORMADOR | 283, 284, 285, 286, 287, 288, 289 |
-| 194 | RESERVA | 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340 |
+| 194 | RESERVA | 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 349 |
 | 195 | SEM_LUC_T_GAMES | 321 |
 | 196 | STB_BANHEIROS | 315, 316, 317 |
 | 197 | STB_POCO_01 | 313 |
@@ -575,6 +619,18 @@
 | 202 | Repetidores | ⚠ vazio |
 | 203 | Automacao Francoiu 3 | 268, 342 |
 | 204 | Automação Francoiu 2 | 267, 343 |
+| 205 | Iluminação 1 (fraudario) | 344 |
+| 206 | Iluminação 2 (Estacinamento Renner / kfc) | 345 |
+| 207 | Automação Fancoil 11 | 346 |
+| 208 | Fancoil 9 e 10 | 347, 348 |
+| 209 | Fancoil 12 | 350 |
+| 210 | Fancoil 7 | 351 |
+| 211 | ASSET_STB_REPETIDORES | 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430 |
+| 212 | Fancoil 5 | 431 |
+| 213 | Fancoil 6 | 432 |
+| 214 | Fancoil 8 | 433 |
+| 216 | Iluminação 3 (deck park) | 434 |
+| 217 | Fancoil 14 e 15 | 435, 436 |
 
 ## RFIR devices
 
