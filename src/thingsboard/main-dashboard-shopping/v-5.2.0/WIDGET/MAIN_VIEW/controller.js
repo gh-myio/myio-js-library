@@ -221,8 +221,13 @@ function clearDeepLinkHash() {
 }
 
 const _deepLinkInitial = parseDeepLinkHash((window.location && window.location.hash) || '');
+// RFC-0246: '#automation' não é domínio de telemetria, mas é trilha válida — o MENU abre a aba
+// quando a automação ficar pronta. Fica anotado aqui porque a seleção inicial reescreve o hash.
+const _automationHashInitial =
+  String((window.location && window.location.hash) || '').toLowerCase() === '#automation';
+if (_automationHashInitial) window.__myioAutomationHashPending = true;
 // Hash presente mas inválido/desconhecido → só limpa (sem modal) e segue o padrão
-if (!_deepLinkInitial && window.location && window.location.hash) {
+if (!_deepLinkInitial && !_automationHashInitial && window.location && window.location.hash) {
   LogHelper.warn('[MAIN_VIEW] ED-1400: hash inválido ignorado e removido:', window.location.hash);
   clearDeepLinkHash();
 }

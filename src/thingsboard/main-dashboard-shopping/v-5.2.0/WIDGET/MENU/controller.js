@@ -701,7 +701,10 @@ self.onInit = function () {
   // link direto é atendido quando 'myio:automation-ready' chega (uma única vez, e só se o hash
   // inicial era '#automation').
   const AUTOMATION_HASH = '#automation';
-  let _automationHashPending = String(window.location.hash || '').toLowerCase() === AUTOMATION_HASH;
+  let _automationHashPending =
+    window.__myioAutomationHashPending === true ||
+    String(window.location.hash || '').toLowerCase() === AUTOMATION_HASH;
+  window.__myioAutomationHashPending = false; // consumido: vale só para este carregamento
 
   function writeAutomationHash() {
     try {
