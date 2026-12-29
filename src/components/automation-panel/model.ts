@@ -37,6 +37,8 @@ export function normalizeConnection(value: unknown): AutomationConnection {
   if (v === 'online') return 'online';
   if (v === 'offline') return 'offline';
   if (v === 'waiting') return 'waiting';
+  // Mesmos valores de "conexão fraca" do restante do dashboard (calculateDeviceStatusMasterRules).
+  if (v === 'bad' || v === 'weak' || v === 'weak_connection' || v === 'conexao_fraca') return 'weak';
   return 'unknown';
 }
 
@@ -92,14 +94,22 @@ export function buildAutomationUnits(devices: AutomationRawDevice[]): Automation
   return units;
 }
 
-export function summarizeAutomationUnits(units: AutomationUnit[]): { total: number; on: number; off: number; offline: number } {
+export function summarizeAutomationUnits(units: AutomationUnit[]): {
+  total: number; on: number; off: number; online: number; weak: number; offline: number; noData: number;
+} {
   let on = 0;
   let off = 0;
+  let online = 0;
+  let weak = 0;
   let offline = 0;
+  let noData = 0;
   for (const u of units) {
-    if (u.connection === 'offline') offline++;
+    if (u.connection === 'online') online++;
+    else if (u.connection === 'weak') weak++;
+    else if (u.connection === 'offline') offline++;
+    else noData++; // aguardando ou sem leitura de conexão
     if (u.power === 'on') on++;
     else if (u.power === 'off') off++;
   }
-  return { total: units.length, on, off, offline };
+  return { total: units.length, on, off, online, weak, offline, noData };
 }

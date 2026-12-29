@@ -14,6 +14,13 @@ const CSS = `
 .myio-auto__stat b{color:var(--auto-text);font-weight:800}
 .myio-auto__stat--on{background:var(--auto-on-bg);color:var(--auto-on)}
 .myio-auto__stat--on b{color:var(--auto-on)}
+.myio-auto__stat--online{background:#e0edff;color:#1d4ed8}
+.myio-auto__stat--online b{color:#1d4ed8}
+.myio-auto--dark .myio-auto__stat--online{background:#1e2f52;color:#93c5fd}
+.myio-auto--dark .myio-auto__stat--online b{color:#93c5fd}
+.myio-auto__stat--weak{background:var(--auto-warn-bg);color:var(--auto-warn)}
+.myio-auto__stat--weak b{color:var(--auto-warn)}
+.myio-auto__stat-sep{width:1px;align-self:stretch;background:var(--auto-border);margin:2px 2px}
 .myio-auto__stat--bad{background:var(--auto-bad-bg);color:var(--auto-bad)}
 .myio-auto__stat--bad b{color:var(--auto-bad)}
 .myio-auto__refresh{border:1px solid var(--auto-border);background:var(--auto-card);color:var(--auto-text);border-radius:8px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
@@ -51,7 +58,7 @@ const CSS = `
 .myio-auto-help li{margin:3px 0}
 .myio-auto-help .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;margin-right:4px}
 .myio-auto__chip--offline{background:var(--auto-bad-bg);color:var(--auto-bad)}
-.myio-auto__chip--waiting,.myio-auto__chip--manual{background:var(--auto-warn-bg);color:var(--auto-warn)}
+.myio-auto__chip--waiting,.myio-auto__chip--weak,.myio-auto__chip--manual{background:var(--auto-warn-bg);color:var(--auto-warn)}
 .myio-auto__row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:4px}
 .myio-auto__power{font-size:14px;font-weight:800;color:var(--auto-off)}
 .myio-auto__card--on .myio-auto__power{color:var(--auto-on)}

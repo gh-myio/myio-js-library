@@ -56,7 +56,7 @@ function isHidden(el: HTMLElement): boolean {
   return false;
 }
 
-const CONNECTION_LABEL = { online: 'Online', offline: 'Offline', waiting: 'Aguardando', unknown: 'Sem informação' } as const;
+const CONNECTION_LABEL = { online: 'Online', offline: 'Offline', waiting: 'Aguardando', weak: 'Conexão fraca', unknown: 'Sem dados' } as const;
 const MODE_LABEL = { auto: 'Automático', manual: 'Manual', unknown: '' } as const;
 const POWER_LABEL = { on: 'ON', off: 'OFF', unknown: '—' } as const;
 /** Perfil usado para ícone e rótulos dos modais de detalhe. */
@@ -183,7 +183,11 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
           <span class="myio-auto__stat"><b>${s.total}</b> equipamentos</span>
           <span class="myio-auto__stat myio-auto__stat--on"><b>${s.on}</b> ON</span>
           <span class="myio-auto__stat"><b>${s.off}</b> OFF</span>
+          <span class="myio-auto__stat-sep" aria-hidden="true"></span>
+          <span class="myio-auto__stat myio-auto__stat--online"><b>${s.online}</b> online</span>
+          ${s.weak ? `<span class="myio-auto__stat myio-auto__stat--weak"><b>${s.weak}</b> conexão fraca</span>` : ''}
           ${s.offline ? `<span class="myio-auto__stat myio-auto__stat--bad"><b>${s.offline}</b> offline</span>` : ''}
+          ${s.noData ? `<span class="myio-auto__stat"><b>${s.noData}</b> sem dados</span>` : ''}
         </div>
         ${pollMs ? `<span class="myio-auto__live" title="Atualização automática a cada ${Math.round(pollMs / 1000)} s"><i></i>Ao vivo</span>` : ''}
         <button type="button" class="myio-auto__help" data-help title="Como funciona este painel" aria-label="Como funciona este painel">?</button>
@@ -236,6 +240,8 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
         <h4>O que cada card mostra</h4>
         <ul>
           <li>${tag('#e0edff', '#1d4ed8', 'Online')} / ${tag('#fbe6e3', '#c0392b', 'Offline')} comunicação do equipamento com a central.</li>
+          <li>${tag('#eef0f4', '#6b7385', 'Sem dados')} a central ainda não informou a conexão desse equipamento.</li>
+          <li>${tag('#fdf1dc', '#b45309', 'Conexão fraca')} o equipamento responde, mas com sinal de rádio ruim: um comando pode demorar ou precisar ser repetido.</li>
           <li><b>ON / OFF</b>: estado atual da saída que liga o equipamento.</li>
           <li>${tag('#fdf1dc', '#b45309', 'Manual')} a chave seletora no painel elétrico do equipamento está em Manual: quem manda é a chave local, e o comando enviado daqui pode não ter efeito.</li>
           <li>${tag('#eef0f4', '#6b7385', 'Automático')} a chave está em Automático: o equipamento obedece aos comandos e agendamentos deste painel.</li>
