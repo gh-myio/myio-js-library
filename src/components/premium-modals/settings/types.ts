@@ -29,6 +29,8 @@ export interface OpenDashboardPopupSettingsParams {
    * footer (customer, clock, version) is shown.
    */
   singleCustomer?: boolean;
+  /** RFC-0246: hide the "Limites de Telemetrias Instantâneas" card (on/off devices have no power limits). */
+  hidePowerLimits?: boolean;
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
   /**
    * RFC-0243: TB customer of the dashboard that opened the modal — sent in
@@ -288,6 +290,8 @@ export interface ModalConfig {
   customerName?: string; // Shopping center name to display above device label
   /** RFC-0246: single-customer panel — no customer name in header/banner, standard footer shown. */
   singleCustomer?: boolean;
+  /** RFC-0246: hide the "Limites de Telemetrias Instantâneas" card (on/off devices have no power limits). */
+  hidePowerLimits?: boolean;
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
   /** RFC-0243: TB customer of the dashboard (forwarded to the tabs' `myio:device-settings-changed`). */
   dashboardCustomerId?: string;

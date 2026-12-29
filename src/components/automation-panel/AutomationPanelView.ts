@@ -7,12 +7,15 @@ import { sendCentralOnOff } from './centralCommand';
 import { openOnOffDeviceModal } from '../premium-modals/on-off-device';
 import { openDashboardPopupReportOnOff } from '../premium-modals/report-device-on-off';
 import { getDeviceIcon } from '../../utils/devices/deviceIcons';
+import { InfoTooltip } from '../../utils/tooltips/InfoTooltip';
 import { postAutomationCommandAudit } from './gcdrAutomation';
-import { summarizeAutomationUnits } from './model';
+import { AUTOMATION_BADGE_EVENTS, readDashboardBadges } from './badges';
+import { matchesAutomationSearch, summarizeAutomationUnits } from './model';
 import { injectAutomationPanelStyles } from './styles';
 import { createThingsboardAutomationSource, fetchConnectionSince, type AutomationConnectionSince } from './tbAutomation';
 import type {
   AutomationAction,
+  AutomationAnnotationType,
   AutomationCommandAudit,
   AutomationDataSource,
   AutomationPanelController,
@@ -21,6 +24,15 @@ import type {
 } from './types';
 
 const FAST_POLL_MS = 3000;
+
+// Mesma ordem, cores e ícones do badge de anotações dos cards de telemetria (RFC-0105).
+const ANNOTATION_ORDER: AutomationAnnotationType[] = ['pending', 'maintenance', 'activity', 'observation'];
+const ANNOTATION_CONFIG: Record<AutomationAnnotationType, { color: string; icon: string; label: string }> = {
+  pending: { color: '#d63031', icon: '⚠️', label: 'Pendência' },
+  maintenance: { color: '#e17055', icon: '🔧', label: 'Manutenção' },
+  activity: { color: '#00b894', icon: '✓', label: 'Atividade' },
+  observation: { color: '#0984e3', icon: '📝', label: 'Observação' },
+};
 
 interface CardNote {
   kind: 'pending' | 'warn' | 'error';
@@ -82,6 +94,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
   let units: AutomationUnit[] = [];
   /** Contadores do topo desmarcados pelo usuário (ex.: 'c:online', 'p:off'). */
   const hiddenFilters = new Set<string>();
+  let search = '';
   const since = new Map<string, AutomationConnectionSince>();
   const sinceBusy = new Set<string>();
   let loadState: 'loading' | 'ready' | 'error' = 'loading';
@@ -159,7 +172,56 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
   }
 
   function isVisible(u: AutomationUnit): boolean {
-    return !hiddenFilters.has(connFilterKey(u.connection)) && !hiddenFilters.has('p:' + u.power);
+    return !hiddenFilters.has(connFilterKey(u.connection)) && !hiddenFilters.has('p:' + u.power) && matchesAutomationSearch(u, search);
+  }
+
+  function badgesHtml(u: AutomationUnit): string {
+    const list = u.annotations || [];
+    const b = params.getBadges === false ? null : (params.getBadges || readDashboardBadges)(u);
+    const cap = (n: number): string => (n > 99 ? '99+' : String(n));
+    const pl = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+    const sys = (kind: string, n: number | undefined, tip: string, icon: string, style = ''): string =>
+      n && n > 0 ? `<span class="myio-auto__annot myio-auto__annot--${kind}"${style ? ` style="${style}"` : ''} title="${tip}" aria-label="${tip}">${icon}<b>${cap(n)}</b></span>` : '';
+    const svg = (body: string, fill: boolean): string =>
+      `<svg viewBox="0 0 24 24" width="12" height="12" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'} aria-hidden="true">${body}</svg>`;
+    const system = b
+      ? sys('alarm', b.alarms, pl(b.alarms || 0, 'alarme ativo', 'alarmes ativos'), svg('<path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6V11c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>', true)) +
+        sys('incident', b.incidents, pl(b.incidents || 0, 'incidente aberto', 'incidentes abertos'), svg('<path d="M12 2L1 21h22L12 2z"/>', true), b.incidentCritical ? 'background:#dc2626' : '') +
+        sys('wo', b.workOrders, pl(b.workOrders || 0, 'OS em aberto', 'OSs em aberto'), svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>', false)) +
+        sys('ticket', b.tickets, pl(b.tickets || 0, 'chamado aberto', 'chamados abertos'), svg('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>', false))
+      : '';
+    if (!list.length && !system) return '';
+    const badges = ANNOTATION_ORDER.map((type) => {
+      const n = list.filter((a) => a.type === type).length;
+      if (!n) return '';
+      const cfg = ANNOTATION_CONFIG[type];
+      return `<span class="myio-auto__annot" style="background:${cfg.color}" data-annot="${type}" data-annot-key="${esc(u.key)}" aria-label="${n} ${cfg.label}"><span>${cfg.icon}</span><b>${n}</b></span>`;
+    }).join('');
+    // Como nos cards de telemetria: anotações na lateral direita, os demais na esquerda.
+    return (system ? `<div class="myio-auto__annots myio-auto__annots--left">${system}</div>` : '') + (list.length ? `<div class="myio-auto__annots myio-auto__annots--right">${badges}</div>` : '');
+  }
+
+  function annotationTooltip(u: AutomationUnit, type: AutomationAnnotationType): string {
+    const cfg = ANNOTATION_CONFIG[type];
+    const list = (u.annotations || []).filter((a) => a.type === type);
+    const now = Date.now();
+    const overdue = list.filter((a) => a.dueDate && new Date(a.dueDate).getTime() < now).length;
+    const day = (v?: string): string => (v ? new Date(v).toLocaleDateString('pt-BR') : '');
+    const rows = list
+      .slice(0, 5)
+      .map(
+        (a) => `<div class="myio-info-tooltip__row" style="flex-direction:column;align-items:flex-start;gap:4px;padding:8px 0;border-bottom:1px solid #f1f5f9;">
+          <div style="font-weight:500;color:#1a1a2e;font-size:12px;line-height:1.4;">"${esc(a.text)}"</div>
+          <div style="font-size:10px;color:#868e96;">${esc(a.createdByName || 'N/A')}${a.createdAt ? ` • ${day(a.createdAt)}` : ''}${a.dueDate ? ` • Vence: ${day(a.dueDate)}` : ''}</div>
+        </div>`
+      )
+      .join('');
+    return `<div class="myio-info-tooltip__section">
+      <div class="myio-info-tooltip__section-title"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${cfg.color};"></span> ${cfg.label} (${list.length})</div>
+      ${overdue ? `<div style="color:#d63031;padding:8px 12px;background:#fff5f5;border-radius:6px;margin-bottom:12px;font-size:11px;font-weight:500;">⚠️ ${overdue} anotação(ões) vencida(s)</div>` : ''}
+      ${rows}
+      ${list.length > 5 ? `<div style="font-size:11px;color:#6c757d;margin-top:8px;text-align:center;">+ ${list.length - 5} mais...</div>` : ''}
+    </div>`;
   }
 
   function cardHtml(u: AutomationUnit): string {
@@ -195,6 +257,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       scheduleBtn;
     return `<article class="${cls}${actions ? ' myio-auto__card--actions' : ''}" data-key="${esc(u.key)}" data-connection="${u.connection}" title="${esc(tip)}">
       ${actions ? `<div class="myio-auto__actions">${actions}</div>` : ''}
+      ${badgesHtml(u)}
       ${u.mode !== 'unknown' ? `<span class="myio-auto__mode myio-auto__mode--${u.mode}" title="${MODE_LABEL[u.mode]}" aria-label="Modo ${MODE_LABEL[u.mode]}">${u.mode === 'manual' ? 'M' : 'A'}</span>` : ''}
       <div class="myio-auto__card-top">
         <div class="myio-auto__name">${esc(u.label)}</div>
@@ -223,15 +286,20 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       const shown = units.filter(isVisible);
       body = shown.length
         ? `<div class="myio-auto__grid">${shown.map(cardHtml).join('')}</div>`
-        : '<div class="myio-auto__state"><strong>Nenhum equipamento com os filtros atuais</strong>Clique nos contadores tracejados do topo para voltar a exibir.</div>';
+        : `<div class="myio-auto__state"><strong>Nenhum equipamento com os filtros atuais</strong>${search.trim() ? 'Limpe a busca ou clique' : 'Clique'} nos contadores tracejados do topo para voltar a exibir.</div>`;
     }
     const stat = (key: string, cls: string, n: number, label: string): string => {
       const off = hiddenFilters.has(key);
       return `<button type="button" class="myio-auto__stat myio-auto__stat--filter ${cls}${off ? ' is-off' : ''}" data-filter="${key}" aria-pressed="${!off}" title="${off ? 'Clique para exibir' : 'Clique para ocultar'}"><b>${n}</b> ${label}</button>`;
     };
+    // O painel é redesenhado inteiro: preserva foco e cursor do campo de busca.
+    const prev = root.querySelector('[data-search]') as HTMLInputElement | null;
+    const hadFocus = !!prev && (prev.getRootNode() as Document | ShadowRoot).activeElement === prev;
+    const caret = hadFocus ? [prev!.selectionStart, prev!.selectionEnd] : null;
     root.innerHTML = `
       <header class="myio-auto__head">
         <div class="myio-auto__title" role="heading" aria-level="2">${esc(params.title || 'Automação')}</div>
+        <input type="search" class="myio-auto__search" data-search value="${esc(search)}" placeholder="Buscar equipamento…" aria-label="Buscar por etiqueta, nome ou identificador" title="Busca por etiqueta, nome do device ou identificador" autocomplete="off" spellcheck="false"/>
         <div class="myio-auto__stats">
           <span class="myio-auto__stat"><b>${s.total}</b> equipamentos</span>
           ${stat('p:on', 'myio-auto__stat--on', s.on, 'ON')}
@@ -249,6 +317,17 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       ${canOperate ? '' : '<div class="myio-auto__note myio-auto__note--readonly">Somente leitura: seu usuário não tem permissão para ligar ou desligar equipamentos.</div>'}
       <div class="myio-auto__body">${body}</div>
       <footer class="myio-auto__foot">${lastUpdate ? `Atualizado às ${esc(lastUpdate.toLocaleTimeString('pt-BR'))}${pollMs ? ` · atualização automática a cada ${Math.round(pollMs / 1000)} s` : ''}` : 'Aguardando a primeira leitura'}</footer>`;
+    if (hadFocus) {
+      const next = root.querySelector('[data-search]') as HTMLInputElement | null;
+      if (next) {
+        next.focus({ preventScroll: true });
+        try {
+          next.setSelectionRange(caret![0] ?? search.length, caret![1] ?? search.length);
+        } catch {
+          /* type=search sem suporte a seleção */
+        }
+      }
+    }
   }
 
   async function refresh(): Promise<void> {
@@ -462,6 +541,8 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
         deviceProfile: DEVICE_PROFILE,
         customerName: params.customerName || '',
         singleCustomer: true,
+        deviceName: u.deviceName,
+        hidePowerLimits: true,
         connectionData: { centralName: params.customerName || '', deviceStatus: u.connection === 'online' ? 'power_on' : 'power_off' },
         ui: { title: `Configurações - ${u.label}`, width: 900 },
       });
@@ -532,6 +613,31 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     if (target?.closest?.('[data-refresh]')) void refresh();
   }
   root.addEventListener('click', onClick);
+  function onInput(ev: Event): void {
+    const el = ev.target as HTMLInputElement | null;
+    if (!el?.matches?.('[data-search]')) return;
+    search = el.value;
+    render();
+  }
+  root.addEventListener('input', onInput);
+  function onHover(ev: Event): void {
+    const badge = (ev.target as HTMLElement | null)?.closest?.('[data-annot]') as HTMLElement | null;
+    if (!badge || !root.contains(badge)) return;
+    if (ev.type === 'mouseout') {
+      if (!badge.contains((ev as MouseEvent).relatedTarget as Node | null)) InfoTooltip.startDelayedHide();
+      return;
+    }
+    if (badge.contains((ev as MouseEvent).relatedTarget as Node | null)) return;
+    const u = units.find((x) => x.key === badge.getAttribute('data-annot-key'));
+    const type = badge.getAttribute('data-annot') as AutomationAnnotationType;
+    if (!u || !ANNOTATION_CONFIG[type]) return;
+    InfoTooltip.show(badge, { icon: ANNOTATION_CONFIG[type].icon, title: `${ANNOTATION_CONFIG[type].label} - ${u.label}`, content: annotationTooltip(u, type) });
+  }
+  root.addEventListener('mouseover', onHover);
+  root.addEventListener('mouseout', onHover);
+  // Contagens dos badges mudam por eventos do dashboard (alarmes, incidentes, chamados, OSs).
+  const onBadgesChanged = (): void => render();
+  if (params.getBadges !== false && typeof window !== 'undefined') for (const name of AUTOMATION_BADGE_EVENTS) window.addEventListener(name, onBadgesChanged);
 
   render();
   void refresh();
@@ -552,6 +658,10 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       if (timer) clearTimeout(timer);
       timer = null;
       root.removeEventListener('click', onClick);
+      root.removeEventListener('input', onInput);
+      root.removeEventListener('mouseover', onHover);
+      if (typeof window !== 'undefined') for (const name of AUTOMATION_BADGE_EVENTS) window.removeEventListener(name, onBadgesChanged);
+      root.removeEventListener('mouseout', onHover);
       root.remove();
     },
   };

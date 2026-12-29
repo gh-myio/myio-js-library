@@ -12,10 +12,28 @@ export type AutomationMode = 'auto' | 'manual' | 'unknown';
 export type AutomationKind = 'FANCOIL';
 
 /** Device cru, como vem do ThingsBoard (nome + últimos valores). */
+export type AutomationAnnotationType = 'pending' | 'maintenance' | 'activity' | 'observation';
+
+/** Anotação ativa (não arquivada) do device, como fica em `log_annotations`. */
+export interface AutomationAnnotation {
+  type: AutomationAnnotationType;
+  text: string;
+  createdAt?: string;
+  createdByName?: string;
+  dueDate?: string;
+}
+
 export interface AutomationRawDevice {
   tbId: string;
   name: string;
   label?: string | null;
+  /** Atributo `identifier` do device no ThingsBoard, quando existe. */
+  identifier?: string | null;
+  /** Atributo `log_annotations` (JSON) do device no ThingsBoard. */
+  logAnnotations?: unknown;
+  /** Atributos `gcdrDeviceId` e `tickets_items` do device (badges de alarme, incidente, OS e chamado). */
+  gcdrDeviceId?: string | null;
+  ticketsItems?: unknown;
   centralId?: string | null;
   slaveId?: number | string | null;
   status?: string | null;
@@ -40,6 +58,14 @@ export interface AutomationUnit {
   label: string;
   /** Nome do device/canal de acionamento: é o que a central recebe em `/api/OnOff`. */
   deviceName: string;
+  /** Atributo `identifier` do device (vazio quando não há). */
+  identifier?: string;
+  /** Anotações ativas do device (mesma fonte dos cards de telemetria: `log_annotations`). */
+  annotations?: AutomationAnnotation[];
+  /** Id do device no GCDR: chave dos badges de alarme, incidente e OS. */
+  gcdrDeviceId?: string;
+  /** Atributo `tickets_items` cru (fallback da contagem de chamados). */
+  ticketsItems?: unknown;
   tbDeviceId: string;
   centralId: string | null;
   slaveId: number | null;
@@ -128,6 +154,11 @@ export interface AutomationPanelParams {
    * device no ThingsBoard. `false` esconde o botão.
    */
   onOpenSchedule?: ((unit: AutomationUnit) => void) | false;
+  /**
+   * Contagens dos badges do card (alarmes, incidentes, OSs, chamados). Default: lê os orquestradores
+   * que o dashboard publica em `window` (mesma fonte dos cards de telemetria). `false` desliga.
+   */
+  getBadges?: import('./badges').AutomationBadgeProvider | false;
   /**
    * Menus à esquerda do card (mesmo padrão dos cards de telemetria): Gráfico, Relatório e
    * Configurações. Default: Gráfico e Relatório abrem o modal On/Off na visão de gráfico (que
