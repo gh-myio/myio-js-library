@@ -3277,6 +3277,10 @@ export type {
 } from './components/myio-bot';
 export type { LoadBotWidgetOptions } from './components/myio-bot/widget';
 
+// RFC-0246: relatório On/Off por device (tempo ligado/desligado, acionamentos, eventos)
+export { openDashboardPopupReportOnOff, buildOnOffSegments, summarizeOnOff, dailyOnOff } from './components/premium-modals/report-device-on-off';
+export type { DeviceOnOffReportParams, OnOffReportData, OnOffSegment, OnOffSummary, OnOffDayRow } from './components/premium-modals/report-device-on-off';
+
 // RFC-0246: Automation panel — aba "Automação" (cards de liga/desliga de fancoil)
 export {
   createAutomationPanel,

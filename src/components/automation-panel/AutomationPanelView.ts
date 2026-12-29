@@ -5,6 +5,8 @@
 import { openConfirmDialog } from '../premium-modals/dialog';
 import { sendCentralOnOff } from './centralCommand';
 import { openOnOffDeviceModal } from '../premium-modals/on-off-device';
+import { openDashboardPopupReportOnOff } from '../premium-modals/report-device-on-off';
+import { getDeviceIcon } from '../../utils/devices/deviceIcons';
 import { postAutomationCommandAudit } from './gcdrAutomation';
 import { summarizeAutomationUnits } from './model';
 import { injectAutomationPanelStyles } from './styles';
@@ -56,7 +58,9 @@ function isHidden(el: HTMLElement): boolean {
 
 const CONNECTION_LABEL = { online: 'Online', offline: 'Offline', waiting: 'Aguardando', unknown: 'Sem informação' } as const;
 const MODE_LABEL = { auto: 'Automático', manual: 'Manual', unknown: '' } as const;
-const POWER_LABEL = { on: 'Ligado', off: 'Desligado', unknown: 'Estado desconhecido' } as const;
+const POWER_LABEL = { on: 'ON', off: 'OFF', unknown: '—' } as const;
+/** Perfil usado para ícone e rótulos dos modais de detalhe. */
+const DEVICE_PROFILE = 'FANCOIL';
 
 export function createAutomationPanel(container: HTMLElement, params: AutomationPanelParams = {}): AutomationPanelController {
   if (!container) throw new Error('createAutomationPanel: container obrigatório');
@@ -130,7 +134,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     const scheduleBtn =
       params.onOpenSchedule === false
         ? ''
-        : `<button type="button" class="myio-auto__sched" data-schedule="${esc(u.key)}" aria-label="${esc(schedWhy)}" title="${esc(schedWhy)}"${canSchedule ? '' : ' disabled'}>🗓️ Agendar</button>`;
+        : `<button type="button" class="myio-auto__action myio-auto__action--sched" data-schedule="${esc(u.key)}" aria-label="${esc(schedWhy)}" title="${canOperate ? 'Agendamentos' : esc(schedWhy)}"${canSchedule ? '' : ' disabled'}>🗓️</button>`;
     const cls = ['myio-auto__card', on ? 'myio-auto__card--on' : '', u.connection === 'offline' ? 'myio-auto__card--offline' : ''].filter(Boolean).join(' ');
     const act = (kind: 'chart' | 'report' | 'settings', label: string, img: string, handler: unknown): string =>
       handler === false || !u.tbDeviceId
@@ -139,11 +143,12 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     const actions =
       act('chart', 'Gráfico', 'TAVXE0sTbCZylwGsMF9lIWdllBB3iFtS', params.onOpenChart) +
       act('report', 'Relatório', 'd9XuQwMYQCG2otvtNSlqUHGavGaSSpz4', params.onOpenReport) +
-      act('settings', 'Configurações', '5n9tze6vED2uwIs5VvJxGzNNZ9eV4yoz', params.onOpenSettings);
+      act('settings', 'Configurações', '5n9tze6vED2uwIs5VvJxGzNNZ9eV4yoz', params.onOpenSettings) +
+      scheduleBtn;
     return `<article class="${cls}${actions ? ' myio-auto__card--actions' : ''}" data-key="${esc(u.key)}">
       ${actions ? `<div class="myio-auto__actions">${actions}</div>` : ''}
       <div class="myio-auto__card-top">
-        <div class="myio-auto__icon" aria-hidden="true">❄️</div>
+        <div class="myio-auto__icon" aria-hidden="true"><img alt="" src="${esc(getDeviceIcon(DEVICE_PROFILE))}"/></div>
         <div>
           <div class="myio-auto__name">${esc(u.label)}</div>
           <div class="myio-auto__device">${esc(u.deviceName)}</div>
@@ -155,8 +160,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       </div>
       ${note ? `<div class="myio-auto__msg myio-auto__msg--${note.kind}" role="status">${esc(note.text)}</div>` : ''}
       <div class="myio-auto__row">
-        <span class="myio-auto__power">${POWER_LABEL[u.power]}</span>
-        ${scheduleBtn}
+        <span class="myio-auto__power" title="${u.power === 'unknown' ? 'Estado desconhecido' : ''}">${POWER_LABEL[u.power]}</span>
         <button type="button" class="myio-auto__switch" role="switch" aria-checked="${on}" aria-label="${esc(why)}" title="${esc(why)}" data-toggle="${esc(u.key)}"${disabled ? ' disabled' : ''}></button>
       </div>
     </article>`;
@@ -174,11 +178,11 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     else body = `<div class="myio-auto__grid">${units.map(cardHtml).join('')}</div>`;
     root.innerHTML = `
       <header class="myio-auto__head">
-        <h2 class="myio-auto__title"><span class="myio-auto__title-bar"></span>${esc(params.title || 'Automação')}</h2>
+        <div class="myio-auto__title" role="heading" aria-level="2">${esc(params.title || 'Automação')}</div>
         <div class="myio-auto__stats">
           <span class="myio-auto__stat"><b>${s.total}</b> equipamentos</span>
-          <span class="myio-auto__stat myio-auto__stat--on"><b>${s.on}</b> ligados</span>
-          <span class="myio-auto__stat"><b>${s.off}</b> desligados</span>
+          <span class="myio-auto__stat myio-auto__stat--on"><b>${s.on}</b> ON</span>
+          <span class="myio-auto__stat"><b>${s.off}</b> OFF</span>
           ${s.offline ? `<span class="myio-auto__stat myio-auto__stat--bad"><b>${s.offline}</b> offline</span>` : ''}
         </div>
         <button type="button" class="myio-auto__refresh" data-refresh${refreshing ? ' disabled' : ''}>${refreshing ? 'Atualizando…' : 'Atualizar'}</button>
@@ -309,8 +313,25 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       handler(u);
       return;
     }
-    if (kind !== 'settings') {
+    if (kind === 'chart') {
       openDetails(u, 'chart');
+      return;
+    }
+    if (kind === 'report') {
+      try {
+        openDashboardPopupReportOnOff({
+          deviceId: u.tbDeviceId,
+          label: u.label,
+          deviceName: u.deviceName,
+          deviceProfile: DEVICE_PROFILE,
+          customerName: params.customerName || '',
+          getJwt: () => params.tb?.getJwt() || '',
+          tbBaseUrl: params.tb?.baseUrl || '',
+          ui: { theme },
+        });
+      } catch (err) {
+        params.onError?.(err);
+      }
       return;
     }
     // Resolvido em runtime: importar o modal de configurações aqui criaria um ciclo de módulos.
@@ -326,8 +347,8 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
         jwtToken: params.tb?.getJwt() || '',
         api: { tbBaseUrl: params.tb?.baseUrl || '' },
         domain: 'energy',
-        deviceType: 'FANCOIL',
-        deviceProfile: 'FANCOIL',
+        deviceType: DEVICE_PROFILE,
+        deviceProfile: DEVICE_PROFILE,
         customerName: params.customerName || '',
         connectionData: { centralName: params.customerName || '', deviceStatus: u.connection === 'online' ? 'power_on' : 'power_off' },
         ui: { title: `Configurações - ${u.label}`, width: 900 },
@@ -345,14 +366,14 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
           entityId: u.tbDeviceId,
           label: u.label,
           name: u.deviceName,
-          deviceType: 'FANCOIL',
-          deviceProfile: 'FANCOIL',
+          deviceType: DEVICE_PROFILE,
+          deviceProfile: DEVICE_PROFILE,
           status: u.connection === 'online' ? 'online' : u.connection === 'offline' ? 'offline' : 'unknown',
           statusValue: u.power === 'unknown' ? null : u.power,
           statusTs: u.lastStatusTs ?? null,
         },
         {
-          deviceType: 'switch',
+          deviceType: 'generic',
           initialView: view,
           themeMode: theme,
           jwtToken: params.tb?.getJwt() || '',
