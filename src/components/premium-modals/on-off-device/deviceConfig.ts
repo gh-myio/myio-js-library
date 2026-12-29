@@ -3,6 +3,7 @@
  * Device-specific settings for different On/Off device types
  */
 
+import { getDeviceIcon } from '../../../utils/devices/deviceIcons';
 import type { DeviceTypeConfig, OnOffDeviceType } from './types';
 
 /**
@@ -61,6 +62,14 @@ export const DEVICE_CONFIG: Record<string, DeviceTypeConfig> = {
     chartTitle: 'Tempo de Uso',
     chartUnit: 'h',
     controlColor: '#eab308', // yellow
+  },
+  FANCOIL: {
+    icon: `<img src="${getDeviceIcon('FANCOIL')}" alt="" style="height:1.2em;width:auto;vertical-align:middle;">`,
+    labelOn: 'ON',
+    labelOff: 'OFF',
+    chartTitle: 'Tempo de Uso',
+    chartUnit: 'h',
+    controlColor: '#0ea5e9', // sky
   },
   PLUG: {
     icon: '🔌',

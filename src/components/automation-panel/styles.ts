@@ -7,7 +7,7 @@ const CSS = `
 .myio-auto *{box-sizing:border-box}
 .myio-auto--dark{--auto-bg:#141824;--auto-card:#1d2333;--auto-border:#2d3549;--auto-text:#eef1f7;--auto-muted:#9aa3b8;--auto-on:#4ade80;--auto-on-bg:#16382a;--auto-off:#9aa3b8;--auto-off-bg:#272e40;--auto-warn:#fbbf24;--auto-warn-bg:#3b2f14;--auto-bad:#f87171;--auto-bad-bg:#40201f}
 .myio-auto__head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 18px;background:var(--auto-card);border-bottom:1px solid var(--auto-border)}
-.myio-auto__title{font-size:13px;font-weight:700;margin:0;display:flex;align-items:center;gap:6px;color:var(--auto-muted);letter-spacing:.01em}
+.myio-auto .myio-auto__title{font-size:13px !important;line-height:1.3 !important;font-weight:700 !important;margin:0 !important;padding:0;display:flex;align-items:center;gap:6px;color:var(--auto-muted);letter-spacing:.01em}
 .myio-auto__title-bar{display:none}
 .myio-auto__stats{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .myio-auto__stat{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--auto-off-bg);color:var(--auto-muted);white-space:nowrap}
@@ -22,7 +22,7 @@ const CSS = `
 .myio-auto__note{font-size:12px;color:var(--auto-muted);padding:8px 18px 0}
 .myio-auto__note--readonly{color:var(--auto-warn)}
 .myio-auto__body{flex:1;overflow:auto;padding:16px 18px 20px}
-.myio-auto__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.myio-auto__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .myio-auto__state{padding:40px 16px;text-align:center;color:var(--auto-muted);font-size:14px}
 .myio-auto__state strong{display:block;color:var(--auto-text);font-size:15px;margin-bottom:6px}
 .myio-auto__card{background:var(--auto-card);border:1px solid var(--auto-border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;transition:border-color .15s,box-shadow .15s}
@@ -30,6 +30,7 @@ const CSS = `
 .myio-auto__card--offline{opacity:.78}
 .myio-auto__card-top{display:flex;align-items:flex-start;gap:10px}
 .myio-auto__icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;background:var(--auto-off-bg);flex:none}
+.myio-auto__icon img{width:26px;height:26px;object-fit:contain;display:block}
 .myio-auto__card--on .myio-auto__icon{background:var(--auto-on-bg)}
 .myio-auto__name{font-size:15px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
 .myio-auto__device{font-size:11px;color:var(--auto-muted);overflow-wrap:anywhere;margin-top:2px}
@@ -49,11 +50,10 @@ const CSS = `
 .myio-auto__action:hover{background:var(--auto-off-bg)}
 .myio-auto__action:focus-visible{outline:2px solid var(--auto-accent);outline-offset:-2px}
 .myio-auto__action img{width:16px;height:16px;display:block}
+.myio-auto__action--sched{font-size:14px;line-height:1}
+.myio-auto__action:disabled{cursor:not-allowed;opacity:.45}
+.myio-auto .myio-auto__switch{min-width:52px;max-width:52px;box-sizing:border-box}
 .myio-auto--dark .myio-auto__action img{filter:invert(1) brightness(1.6)}
-.myio-auto__sched{margin-left:auto;margin-right:10px;font:700 12px/1 'Nunito',system-ui,sans-serif;padding:7px 10px;border-radius:8px;border:1px solid var(--auto-border);background:transparent;color:inherit;cursor:pointer;white-space:nowrap}
-.myio-auto__sched:hover:not(:disabled){border-color:var(--auto-accent);color:var(--auto-accent)}
-.myio-auto__sched:disabled{cursor:not-allowed;opacity:.5}
-.myio-auto__sched:focus-visible{outline:2px solid var(--auto-accent);outline-offset:2px}
 .myio-auto__switch{position:relative;width:52px;height:30px;border-radius:999px;border:none;background:#c5cad6;cursor:pointer;flex:none;padding:0;transition:background .15s}
 .myio-auto--dark .myio-auto__switch{background:#3a435a}
 .myio-auto__switch::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
@@ -66,7 +66,7 @@ const CSS = `
 .myio-auto__msg--warn{background:var(--auto-warn-bg);color:var(--auto-warn)}
 .myio-auto__msg--error{background:var(--auto-bad-bg);color:var(--auto-bad)}
 .myio-auto__foot{font-size:11px;color:var(--auto-muted);padding:8px 18px;border-top:1px solid var(--auto-border);background:var(--auto-card)}
-@container (max-width:520px){.myio-auto__stats{margin-left:0;width:100%}.myio-auto__grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
+@container (max-width:520px){.myio-auto__stats{margin-left:0;width:100%}.myio-auto__grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
 `;
 
 export function injectAutomationPanelStyles(doc: Document = document): void {

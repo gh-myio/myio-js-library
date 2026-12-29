@@ -675,7 +675,10 @@ self.onInit = function () {
   // RFC-0245: a MAIN resolve o Customer 3D de forma assíncrona (GCDR + permissões).
   window.addEventListener('myio:customer3d-ready', applyMenuFeatureVisibility);
   // RFC-0246: idem para a aba Automação.
-  window.addEventListener('myio:automation-ready', applyMenuFeatureVisibility);
+  window.addEventListener('myio:automation-ready', () => {
+    applyMenuFeatureVisibility();
+    _openAutomationFromHash();
+  });
 
   // ===================== ED-1400: deep link no hash (#<domain>[&settings&<tbId>])
   // Parser/escrita moram na MAIN_VIEW (MyIOUtils.getDeepLink / setDeepLinkHash).
@@ -693,6 +696,36 @@ self.onInit = function () {
       LogHelper.warn('[MENU] ED-1400: falha ao gravar hash:', err);
     }
   }
+
+  // RFC-0246: trilha '#automation'. A aba só existe depois que a MAIN consulta o GCDR, então o
+  // link direto é atendido quando 'myio:automation-ready' chega (uma única vez, e só se o hash
+  // inicial era '#automation').
+  const AUTOMATION_HASH = '#automation';
+  let _automationHashPending = String(window.location.hash || '').toLowerCase() === AUTOMATION_HASH;
+
+  function writeAutomationHash() {
+    try {
+      if (window.location.hash === AUTOMATION_HASH) return;
+      window.history.replaceState(
+        window.history.state,
+        '',
+        String(window.location.href).split('#')[0] + AUTOMATION_HASH
+      );
+    } catch (err) {
+      LogHelper.warn('[MENU RFC-0246] falha ao gravar hash:', err);
+    }
+  }
+
+  function _openAutomationFromHash() {
+    if (!_automationHashPending) return;
+    const idx = (scope.links || []).indexOf(AUTOMATION_MENU_LINK);
+    if (idx < 0) return; // ainda não visível (ou sem permissão): fica na aba padrão
+    _automationHashPending = false;
+    scope.changeDashboardState({ preventDefault() {}, __deepLink: true }, AUTOMATION_STATE_ID, idx);
+    self.ctx.detectChanges?.();
+  }
+  // A MAIN pode ter resolvido a automação antes deste widget iniciar (evento já passou).
+  setTimeout(_openAutomationFromHash, 0);
 
   // Relatórios / Metas abrem modais (interceptados em changeDashboardState) — nunca são aba
   function isInterceptedMenuLink(link) {
@@ -869,9 +902,10 @@ self.onInit = function () {
     // ED-1400: trilha no hash (#energy, #water, …) — só abas com domínio. Seleção vinda de um
     // deep link de Configurações mantém o '&settings&<tbId>' (o TELEMETRY ainda vai abrir o modal).
     if (!e || !e.__deepLink) _deepLinkAppliedDomain = null; // clique do usuário: fallback não se aplica
-    // RFC-0246: a Automação não entra no deep link (a aba só existe depois da consulta ao GCDR).
-    if (domain && domain !== 'automation' && !(e && (e.__deepLinkSettings || e.__deepLinkNoHash)))
-      writeDomainDeepLinkHash(domain);
+    // RFC-0246: a Automação grava '#automation' direto (o helper da MAIN só conhece os domínios de
+    // telemetria); a volta pelo link é tratada em _openAutomationFromHash.
+    if (domain === 'automation') writeAutomationHash();
+    else if (domain && !(e && (e.__deepLinkSettings || e.__deepLinkNoHash))) writeDomainDeepLinkHash(domain);
 
     // RFC-0246: saindo da Automação (aberta por show/hide) para outra aba: devolve o container da aba
     // de destino antes de seguir, porque a navegação por estado do TB não mexe nesses containers.
