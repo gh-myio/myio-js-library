@@ -1,4 +1,4 @@
-/* global self, window, document, localStorage, sessionStorage, requestAnimationFrame */
+/* global self, window, document, localStorage, sessionStorage, requestAnimationFrame, MutationObserver */
 
 // RFC-0091: Use shared LogHelper from MAIN widget via window.MyIOUtils
 const LogHelper = window.MyIOUtils?.LogHelper || {
@@ -412,7 +412,7 @@ self.onInit = function () {
       if (typeof oldDestroyReports === 'function') oldDestroyReports();
       try {
         _reportsHubHandle?.close();
-      } catch (_) {
+      } catch {
         /* hub already gone */
       }
       _reportsHubHandle = null;
@@ -605,7 +605,7 @@ self.onInit = function () {
     if (_customer3dHandle) {
       try {
         _customer3dHandle.close();
-      } catch (_e) {
+      } catch {
         /* já fechado */
       }
       _customer3dHandle = null;
