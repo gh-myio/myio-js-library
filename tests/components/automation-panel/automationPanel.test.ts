@@ -258,3 +258,17 @@ describe('conexão fraca', () => {
     expect(normalizeConnection('qualquer')).toBe('unknown');
   });
 });
+
+describe('desde quando está no estado de conexão', () => {
+  it('acha a primeira mudança numa série DESC e marca janela aberta quando não há mudança', async () => {
+    const { connectionSinceFromPoints } = await import('../../../src/components/automation-panel/tbAutomation');
+    const pts = [
+      { ts: 500, value: 'bad' },
+      { ts: 400, value: 'weak_connection' },
+      { ts: 300, value: 'online' },
+    ];
+    expect(connectionSinceFromPoints(pts, 3000)).toEqual({ connection: 'weak', sinceTs: 400, open: false });
+    expect(connectionSinceFromPoints([{ ts: 9, value: 'online' }, { ts: 8, value: 'online' }], 3000)).toEqual({ connection: 'online', sinceTs: 8, open: true });
+    expect(connectionSinceFromPoints([], 3000)).toBeNull();
+  });
+});

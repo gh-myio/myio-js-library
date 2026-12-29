@@ -95,6 +95,7 @@ export class SettingsController {
       deviceType: params.deviceType, // Pass deviceType for conditional rendering
       deviceProfile: params.deviceProfile, // RFC-0076: Pass deviceProfile for 3F_MEDIDOR fallback
       customerName: params.customerName, // RFC-0077: Pass customer/shopping name for display
+      singleCustomer: params.singleCustomer === true, // RFC-0246
       customerId: params.customerId || (window as any).MyIOUtils?.customerTB_ID || undefined, // Shared customer context for settings tabs
       dashboardCustomerId: resolveDashboardCustomerId(params.dashboardCustomerId), // RFC-0243
       spaceSiblingsResolver: params.spaceSiblingsResolver, // RFC-0243 A2 (default: MyIOOrchestrator)

@@ -23,6 +23,12 @@ export interface OpenDashboardPopupSettingsParams {
   deviceType?: string; // Device type for conditional rendering (e.g., TERMOSTATO)
   deviceProfile?: string; // RFC-0076: Device profile for 3F_MEDIDOR fallback (e.g., ELEVADOR, MOTOR)
   customerName?: string; // RFC-0077: Shopping center name to display above device label
+  /**
+   * RFC-0246: the modal is opened from a panel that belongs to one customer only. The customer
+   * name leaves the header and the form banner (the title becomes `ui.title`) and the standard
+   * footer (customer, clock, version) is shown.
+   */
+  singleCustomer?: boolean;
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
   /**
    * RFC-0243: TB customer of the dashboard that opened the modal — sent in
@@ -280,6 +286,8 @@ export interface ModalConfig {
   deviceProfile?: string; // Device profile for 3F_MEDIDOR fallback (e.g., ELEVADOR, MOTOR)
   // RFC-0077: Add customer name, device ID, and JWT token for Power Limits feature
   customerName?: string; // Shopping center name to display above device label
+  /** RFC-0246: single-customer panel — no customer name in header/banner, standard footer shown. */
+  singleCustomer?: boolean;
   customerId?: string; // RFC-0080: Customer/Shopping ID for fetching GLOBAL mapInstantaneousPower
   /** RFC-0243: TB customer of the dashboard (forwarded to the tabs' `myio:device-settings-changed`). */
   dashboardCustomerId?: string;
