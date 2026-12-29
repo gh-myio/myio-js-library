@@ -5,6 +5,7 @@
  */
 
 import { ModalHeader } from '../../../utils/ModalHeader';
+import { createModalFooter, type ModalFooterInstance } from '../footer-modal';
 import { CSS_TOKENS } from '../internal/styles/tokens';
 import { OnOffDeviceModalView } from './OnOffDeviceModalView';
 import { getDeviceConfigByType, getModalTitle } from './deviceConfig';
@@ -27,6 +28,7 @@ interface ModalState {
 export class OnOffDeviceModalController {
   private modalContainer: HTMLElement | null = null;
   private view: OnOffDeviceModalView | null = null;
+  private footer: ModalFooterInstance | null = null; // RFC-0246
   private params: Required<OnOffDeviceModalParams>;
   private state: ModalState;
   private modalId: string;
@@ -64,6 +66,7 @@ export class OnOffDeviceModalController {
       centralId: params.centralId || '',
       entityName: params.entityName || params.device.name || params.device.label || '',
       customerName: params.customerName || '',
+      premiumChrome: params.premiumChrome === true,
       relatedDevices: params.relatedDevices || [],
       enableDebugMode: params.enableDebugMode || false,
       onRefresh: params.onRefresh || (() => {}),
@@ -188,8 +191,16 @@ export class OnOffDeviceModalController {
     if (!this.modalContainer) return;
 
     const deviceName = this.params.device.label || this.params.device.name || 'Dispositivo';
-    const title = getModalTitle(this.params.device.deviceProfile, deviceName);
+    const premium = this.params.premiumChrome === true;
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const rawName = this.params.device.name || '';
+    const baseTitle = getModalTitle(this.params.device.deviceProfile, deviceName);
+    const title = premium
+      ? `${esc(baseTitle)}${rawName && rawName !== deviceName ? `<span style="margin-left:10px;font-size:0.72em;font-weight:400;opacity:.75;">${esc(rawName)}</span>` : ''}`
+      : baseTitle;
     const isMaximized = this.state.isMaximized;
+    this.footer?.destroy();
+    this.footer = null;
 
     this.modalContainer.innerHTML = `
       <div class="${ON_OFF_MODAL_CSS_PREFIX}-overlay myio-modal-scope" data-theme="${this.state.theme}">
@@ -204,7 +215,8 @@ export class OnOffDeviceModalController {
             showThemeToggle: true,
             showMaximize: true,
             showClose: true,
-            primaryColor: this.state.deviceConfig.controlColor || '#3b82f6',
+            primaryColor: premium ? 'var(--myio-brand-700, #3e1a7d)' : this.state.deviceConfig.controlColor || '#3b82f6',
+            solid: premium,
             borderRadius: isMaximized ? '0' : '10px 10px 0 0',
           })}
 
@@ -214,6 +226,17 @@ export class OnOffDeviceModalController {
         </div>
       </div>
     `;
+
+    if (premium) {
+      const lib = typeof window !== 'undefined' ? (window as { MyIOLibrary?: { version?: string } }).MyIOLibrary : undefined;
+      this.footer = createModalFooter({
+        customerName: this.params.customerName || '',
+        libVersion: { current: lib?.version },
+        libVersionMode: 'static',
+        themeMode: this.state.theme === 'dark' ? 'dark' : 'light',
+      });
+      this.modalContainer.querySelector(`.${ON_OFF_MODAL_CSS_PREFIX}-content`)?.appendChild(this.footer.element);
+    }
 
     // Create view inside body
     const bodyContainer = document.getElementById(`${this.modalId}-body`);
@@ -506,6 +529,8 @@ export class OnOffDeviceModalController {
    * Cleanup resources
    */
   private cleanup(): void {
+    this.footer?.destroy();
+    this.footer = null;
     if (this.view) {
       this.view.destroy();
       this.view = null;

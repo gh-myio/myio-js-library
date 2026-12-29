@@ -10,7 +10,7 @@ import { getDeviceIcon } from '../../utils/devices/deviceIcons';
 import { postAutomationCommandAudit } from './gcdrAutomation';
 import { summarizeAutomationUnits } from './model';
 import { injectAutomationPanelStyles } from './styles';
-import { createThingsboardAutomationSource } from './tbAutomation';
+import { createThingsboardAutomationSource, fetchConnectionSince, type AutomationConnectionSince } from './tbAutomation';
 import type {
   AutomationAction,
   AutomationCommandAudit,
@@ -59,6 +59,13 @@ function isHidden(el: HTMLElement): boolean {
 const CONNECTION_LABEL = { online: 'Online', offline: 'Offline', waiting: 'Aguardando', weak: 'Conexão fraca', unknown: 'Sem dados' } as const;
 const MODE_LABEL = { auto: 'Automático', manual: 'Manual', unknown: '' } as const;
 const POWER_LABEL = { on: 'ON', off: 'OFF', unknown: '—' } as const;
+/** Chave do filtro de conexão do topo: "aguardando" conta junto com "sem dados". */
+const connFilterKey = (c: AutomationUnit['connection']): string => 'c:' + (c === 'waiting' || c === 'unknown' ? 'noData' : c);
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+const fmtDateTime = (ts: number): string => {
+  const d = new Date(ts);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+};
 /** Perfil usado para ícone e rótulos dos modais de detalhe. */
 const DEVICE_PROFILE = 'FANCOIL';
 
@@ -73,6 +80,10 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
   let canOperate = params.canOperate === true;
   let theme: 'light' | 'dark' = params.theme === 'dark' ? 'dark' : 'light';
   let units: AutomationUnit[] = [];
+  /** Contadores do topo desmarcados pelo usuário (ex.: 'c:online', 'p:off'). */
+  const hiddenFilters = new Set<string>();
+  const since = new Map<string, AutomationConnectionSince>();
+  const sinceBusy = new Set<string>();
   let loadState: 'loading' | 'ready' | 'error' = 'loading';
   let loadError = '';
   let lastUpdate: Date | null = null;
@@ -116,6 +127,41 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     }
   }
 
+  function sinceText(u: AutomationUnit): string {
+    const s = since.get(u.key);
+    if (!s || s.connection !== u.connection) return '';
+    return s.open ? `${CONNECTION_LABEL[u.connection]} há mais de 7 dias` : `${CONNECTION_LABEL[u.connection]} desde ${fmtDateTime(s.sinceTs)}`;
+  }
+
+  /** Lê "desde quando" só para quem ainda não tem ou mudou de estado; atualiza o rodapé do card sem redesenhar. */
+  async function loadSince(): Promise<void> {
+    const tb = params.tb;
+    if (!tb || params.dataSource) return;
+    const todo = units.filter((u) => u.tbDeviceId && since.get(u.key)?.connection !== u.connection && !sinceBusy.has(u.key));
+    await Promise.all(
+      todo.map(async (u) => {
+        sinceBusy.add(u.key);
+        try {
+          const s = await fetchConnectionSince(tb, u.tbDeviceId);
+          if (s) since.set(u.key, s);
+        } catch {
+          /* rodapé fica vazio; o card continua funcionando */
+        } finally {
+          sinceBusy.delete(u.key);
+        }
+      })
+    );
+    if (destroyed) return;
+    for (const u of units) {
+      const el = root.querySelector(`[data-since="${u.key.replace(/"/g, '')}"]`);
+      if (el) el.textContent = sinceText(u);
+    }
+  }
+
+  function isVisible(u: AutomationUnit): boolean {
+    return !hiddenFilters.has(connFilterKey(u.connection)) && !hiddenFilters.has('p:' + u.power);
+  }
+
   function cardHtml(u: AutomationUnit): string {
     const note = notes.get(u.key);
     const pending = note?.kind === 'pending';
@@ -135,7 +181,9 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       params.onOpenSchedule === false
         ? ''
         : `<button type="button" class="myio-auto__action myio-auto__action--sched" data-schedule="${esc(u.key)}" aria-label="${esc(schedWhy)}" title="${canOperate ? 'Agendamentos' : esc(schedWhy)}"${canSchedule ? '' : ' disabled'}>🗓️</button>`;
-    const cls = ['myio-auto__card', on ? 'myio-auto__card--on' : '', u.connection === 'offline' ? 'myio-auto__card--offline' : ''].filter(Boolean).join(' ');
+    const cls = ['myio-auto__card', on ? 'myio-auto__card--on' : '', `myio-auto__card--conn-${u.connection}`].filter(Boolean).join(' ');
+    const tip = `${u.label} (${u.deviceName}) - ${CONNECTION_LABEL[u.connection]}`;
+    const powerTip = u.power === 'unknown' ? 'Estado desconhecido' : u.connection === 'offline' ? 'Último estado conhecido: o equipamento está offline' : '';
     const act = (kind: 'chart' | 'report' | 'settings', label: string, img: string, handler: unknown): string =>
       handler === false || !u.tbDeviceId
         ? ''
@@ -145,24 +193,20 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       act('report', 'Relatório', 'd9XuQwMYQCG2otvtNSlqUHGavGaSSpz4', params.onOpenReport) +
       act('settings', 'Configurações', '5n9tze6vED2uwIs5VvJxGzNNZ9eV4yoz', params.onOpenSettings) +
       scheduleBtn;
-    return `<article class="${cls}${actions ? ' myio-auto__card--actions' : ''}" data-key="${esc(u.key)}">
+    return `<article class="${cls}${actions ? ' myio-auto__card--actions' : ''}" data-key="${esc(u.key)}" data-connection="${u.connection}" title="${esc(tip)}">
       ${actions ? `<div class="myio-auto__actions">${actions}</div>` : ''}
+      ${u.mode !== 'unknown' ? `<span class="myio-auto__mode myio-auto__mode--${u.mode}" title="${MODE_LABEL[u.mode]}" aria-label="Modo ${MODE_LABEL[u.mode]}">${u.mode === 'manual' ? 'M' : 'A'}</span>` : ''}
       <div class="myio-auto__card-top">
+        <div class="myio-auto__name">${esc(u.label)}</div>
+        <div class="myio-auto__device">${esc(u.deviceName)}</div>
         <div class="myio-auto__icon" aria-hidden="true"><img alt="" src="${esc(getDeviceIcon(DEVICE_PROFILE))}"/></div>
-        <div>
-          <div class="myio-auto__name">${esc(u.label)}</div>
-          <div class="myio-auto__device">${esc(u.deviceName)}</div>
-        </div>
-      </div>
-      <div class="myio-auto__chips">
-        <span class="myio-auto__chip myio-auto__chip--${u.connection}"><i></i>${CONNECTION_LABEL[u.connection]}</span>
-        ${u.mode !== 'unknown' ? `<span class="myio-auto__chip myio-auto__chip--${u.mode}">${MODE_LABEL[u.mode]}</span>` : ''}
       </div>
       ${note ? `<div class="myio-auto__msg myio-auto__msg--${note.kind}" role="status">${esc(note.text)}</div>` : ''}
       <div class="myio-auto__row">
-        <span class="myio-auto__power" title="${u.power === 'unknown' ? 'Estado desconhecido' : ''}">${POWER_LABEL[u.power]}</span>
         <button type="button" class="myio-auto__switch" role="switch" aria-checked="${on}" aria-label="${esc(why)}" title="${esc(why)}" data-toggle="${esc(u.key)}"${disabled ? ' disabled' : ''}></button>
+        <span class="myio-auto__power" title="${powerTip}">${POWER_LABEL[u.power]}</span>
       </div>
+      <div class="myio-auto__since" data-since="${esc(u.key)}">${esc(sinceText(u))}</div>
     </article>`;
   }
 
@@ -175,19 +219,28 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     if (loadState === 'loading') body = '<div class="myio-auto__state"><strong>Carregando equipamentos…</strong></div>';
     else if (loadState === 'error') body = `<div class="myio-auto__state"><strong>Não foi possível carregar a automação</strong>${esc(loadError)}</div>`;
     else if (!units.length) body = '<div class="myio-auto__state"><strong>Nenhum equipamento de automação encontrado</strong>Os equipamentos aparecem aqui quando seguem o padrão de nome SW &lt;prefixo&gt;_FANCOIL_&lt;número&gt;.</div>';
-    else body = `<div class="myio-auto__grid">${units.map(cardHtml).join('')}</div>`;
+    else {
+      const shown = units.filter(isVisible);
+      body = shown.length
+        ? `<div class="myio-auto__grid">${shown.map(cardHtml).join('')}</div>`
+        : '<div class="myio-auto__state"><strong>Nenhum equipamento com os filtros atuais</strong>Clique nos contadores tracejados do topo para voltar a exibir.</div>';
+    }
+    const stat = (key: string, cls: string, n: number, label: string): string => {
+      const off = hiddenFilters.has(key);
+      return `<button type="button" class="myio-auto__stat myio-auto__stat--filter ${cls}${off ? ' is-off' : ''}" data-filter="${key}" aria-pressed="${!off}" title="${off ? 'Clique para exibir' : 'Clique para ocultar'}"><b>${n}</b> ${label}</button>`;
+    };
     root.innerHTML = `
       <header class="myio-auto__head">
         <div class="myio-auto__title" role="heading" aria-level="2">${esc(params.title || 'Automação')}</div>
         <div class="myio-auto__stats">
           <span class="myio-auto__stat"><b>${s.total}</b> equipamentos</span>
-          <span class="myio-auto__stat myio-auto__stat--on"><b>${s.on}</b> ON</span>
-          <span class="myio-auto__stat"><b>${s.off}</b> OFF</span>
+          ${stat('p:on', 'myio-auto__stat--on', s.on, 'ON')}
+          ${stat('p:off', '', s.off, 'OFF')}
           <span class="myio-auto__stat-sep" aria-hidden="true"></span>
-          <span class="myio-auto__stat myio-auto__stat--online"><b>${s.online}</b> online</span>
-          ${s.weak ? `<span class="myio-auto__stat myio-auto__stat--weak"><b>${s.weak}</b> conexão fraca</span>` : ''}
-          ${s.offline ? `<span class="myio-auto__stat myio-auto__stat--bad"><b>${s.offline}</b> offline</span>` : ''}
-          ${s.noData ? `<span class="myio-auto__stat"><b>${s.noData}</b> sem dados</span>` : ''}
+          ${stat('c:online', 'myio-auto__stat--online', s.online, 'online')}
+          ${s.weak || hiddenFilters.has('c:weak') ? stat('c:weak', 'myio-auto__stat--weak', s.weak, 'conexão fraca') : ''}
+          ${s.offline || hiddenFilters.has('c:offline') ? stat('c:offline', 'myio-auto__stat--bad', s.offline, 'offline') : ''}
+          ${s.noData || hiddenFilters.has('c:noData') ? stat('c:noData', '', s.noData, 'sem dados') : ''}
         </div>
         ${pollMs ? `<span class="myio-auto__live" title="Atualização automática a cada ${Math.round(pollMs / 1000)} s"><i></i>Ao vivo</span>` : ''}
         <button type="button" class="myio-auto__help" data-help title="Como funciona este painel" aria-label="Como funciona este painel">?</button>
@@ -214,6 +267,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       loadError = '';
       lastUpdate = new Date();
       settleNotes();
+      void loadSince();
     } catch (err) {
       // Mantém os cards da última leitura boa; só vira tela de erro se nunca carregou.
       if (!units.length) {
@@ -239,16 +293,20 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
       bodyHtml: `<div class="myio-auto-help">
         <h4>O que cada card mostra</h4>
         <ul>
-          <li>${tag('#e0edff', '#1d4ed8', 'Online')} / ${tag('#fbe6e3', '#c0392b', 'Offline')} comunicação do equipamento com a central.</li>
-          <li>${tag('#eef0f4', '#6b7385', 'Sem dados')} a central ainda não informou a conexão desse equipamento.</li>
-          <li>${tag('#fdf1dc', '#b45309', 'Conexão fraca')} o equipamento responde, mas com sinal de rádio ruim: um comando pode demorar ou precisar ser repetido.</li>
-          <li><b>ON / OFF</b>: estado atual da saída que liga o equipamento.</li>
-          <li>${tag('#fdf1dc', '#b45309', 'Manual')} a chave seletora no painel elétrico do equipamento está em Manual: quem manda é a chave local, e o comando enviado daqui pode não ter efeito.</li>
-          <li>${tag('#eef0f4', '#6b7385', 'Automático')} a chave está em Automático: o equipamento obedece aos comandos e agendamentos deste painel.</li>
+          <li>A <b>borda do card</b> indica a comunicação do equipamento com a central: ${tag('#e0edff', '#1d4ed8', 'azul = online')} ${tag('#fdf1dc', '#b45309', 'laranja piscando devagar = conexão fraca')} ${tag('#fbe6e3', '#c0392b', 'vermelha piscando = offline')} ${tag('#eef0f4', '#6b7385', 'cinza tracejada = sem dados')}</li>
+          <li><b>Conexão fraca</b>: o equipamento responde, mas com sinal de rádio ruim; um comando pode demorar ou precisar ser repetido.</li>
+          <li>O <b>rodapé do card</b> mostra desde quando o equipamento está nesse estado de conexão.</li>
+          <li><b>ON / OFF</b>: estado da saída que liga o equipamento. Com o equipamento offline, é o último estado conhecido.</li>
+          <li>${tag('#fdf1dc', '#b45309', 'M')} no canto do card = Manual: a chave seletora no painel elétrico do equipamento está em Manual: quem manda é a chave local, e o comando enviado daqui pode não ter efeito.</li>
+          <li>${tag('#dcfce7', '#15803d', 'A')} = Automático: a chave está em Automático: o equipamento obedece aos comandos e agendamentos deste painel.</li>
+        </ul>
+        <h4>Contadores do topo</h4>
+        <ul>
+          <li>Clique em um contador (ON, OFF, online, conexão fraca, offline) para ocultar aquele grupo de cards; ele fica tracejado. Clique de novo para exibir.</li>
         </ul>
         <h4>Ligar e desligar</h4>
         <ul>
-          <li>Use o botão deslizante do card. O painel pede confirmação antes de enviar.</li>
+          <li>Use o botão deslizante à direita do card (para cima = ON). O painel pede confirmação antes de enviar.</li>
           <li>O comando vai para a central e o card mostra "aguardando" até o estado ser confirmado.</li>
           <li>Sem permissão de operação, o painel fica somente leitura.</li>
         </ul>
@@ -403,6 +461,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
         deviceType: DEVICE_PROFILE,
         deviceProfile: DEVICE_PROFILE,
         customerName: params.customerName || '',
+        singleCustomer: true,
         connectionData: { centralName: params.customerName || '', deviceStatus: u.connection === 'online' ? 'power_on' : 'power_off' },
         ui: { title: `Configurações - ${u.label}`, width: 900 },
       });
@@ -428,6 +487,7 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
         {
           deviceType: 'generic',
           initialView: view,
+          premiumChrome: true,
           themeMode: theme,
           jwtToken: params.tb?.getJwt() || '',
           tbBaseUrl: params.tb?.baseUrl || '',
@@ -458,6 +518,14 @@ export function createAutomationPanel(container: HTMLElement, params: Automation
     const sw = target?.closest?.('[data-toggle]') as HTMLElement | null;
     if (sw && root.contains(sw)) {
       void toggle(sw.getAttribute('data-toggle') || '');
+      return;
+    }
+    const filter = target?.closest?.('[data-filter]') as HTMLElement | null;
+    if (filter && root.contains(filter)) {
+      const key = filter.getAttribute('data-filter') || '';
+      if (hiddenFilters.has(key)) hiddenFilters.delete(key);
+      else hiddenFilters.add(key);
+      render();
       return;
     }
     if (target?.closest?.('[data-help]')) return openHelp();

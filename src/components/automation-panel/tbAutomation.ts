@@ -2,8 +2,8 @@
  * RFC-0246 — ThingsBoard: lista os devices de automação do customer e lê os últimos valores.
  * Somente leitura (GET + entitiesQuery). O JWT é lido do chamador a cada request.
  */
-import { buildAutomationUnits, parseAutomationDeviceName } from './model';
-import type { AutomationDataSource, AutomationRawDevice, AutomationTbOptions, AutomationUnit } from './types';
+import { buildAutomationUnits, normalizeConnection, parseAutomationDeviceName } from './model';
+import type { AutomationConnection, AutomationDataSource, AutomationRawDevice, AutomationTbOptions, AutomationUnit } from './types';
 
 const PAGE_SIZE = 500;
 const MAX_PAGES = 4;
@@ -73,6 +73,40 @@ async function fillLatest(tb: AutomationTbOptions, devices: AutomationRawDevice[
     d.centralId = val(at.centralId);
     d.slaveId = val(at.slaveId);
   }
+}
+
+const SINCE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Desde quando o device está no estado de conexão atual. `open` = sem mudança dentro da janela lida. */
+export interface AutomationConnectionSince {
+  connection: AutomationConnection;
+  sinceTs: number;
+  open: boolean;
+}
+
+/** Percorre uma série DESC de `connectionStatus` até a primeira mudança de estado. */
+export function connectionSinceFromPoints(points: Array<{ ts: number; value: unknown }>, limit: number): AutomationConnectionSince | null {
+  if (!points.length) return null;
+  const connection = normalizeConnection(points[0].value);
+  let i = 0;
+  while (i + 1 < points.length && normalizeConnection(points[i + 1].value) === connection) i++;
+  const reachedEnd = i === points.length - 1;
+  return { connection, sinceTs: Number(points[i].ts), open: reachedEnd };
+}
+
+/** Lê os últimos 7 dias de `connectionStatus` de um device (somente leitura). */
+export async function fetchConnectionSince(tb: AutomationTbOptions, tbDeviceId: string, signal?: AbortSignal): Promise<AutomationConnectionSince | null> {
+  const end = Date.now();
+  const limit = 3000;
+  const qs = ['keys=connectionStatus', 'startTs=' + (end - SINCE_WINDOW_MS), 'endTs=' + end, 'limit=' + limit, 'agg=NONE', 'orderBy=DESC'].join('&');
+  const res = await fetch(url(tb, `/api/plugins/telemetry/DEVICE/${encodeURIComponent(tbDeviceId)}/values/timeseries?${qs}`), {
+    method: 'GET',
+    headers: headers(tb),
+    signal,
+  });
+  if (!res.ok) throw new Error(`ThingsBoard ${res.status} ao ler o histórico de conexão`);
+  const body = await res.json();
+  return connectionSinceFromPoints(Array.isArray(body?.connectionStatus) ? body.connectionStatus : [], limit);
 }
 
 /**

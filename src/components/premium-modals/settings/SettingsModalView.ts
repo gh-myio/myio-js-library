@@ -12,6 +12,7 @@ import { RetrolavagemTab, RETROLAVAGEM_PROFILE } from './retrolavagem/Retrolavag
 import { createTicketsTab } from './tickets/TicketsTab';
 import { renderDeviceIncidentsTab, renderDeviceWorkOrdersTab, resolveApi } from './myio-ops/DeviceOpsTabs';
 import { openConfirmDialog } from '../dialog';
+import { createModalFooter, type ModalFooterInstance } from '../footer-modal';
 import { emitSettingsModalClosed } from './deviceSettingsEvents';
 import { getAnnotationPermissions } from '../../../utils/superAdminUtils';
 import { loadStoreSegmentCatalog, activitiesForSegment } from './commercialCatalog';
@@ -38,6 +39,7 @@ export class SettingsModalView {
   private alarmsTab: AlarmsTab | null = null;
   // RFC-0198: Chamados Tab
   private chamadosTabHandle: { destroy(): void } | null = null;
+  private standardFooter: ModalFooterInstance | null = null; // RFC-0246
   // Exclusão de Grupos tab
   private exclusionGroupsTab: ExclusionGroupsTab | null = null;
   private deviceProfileTab: DeviceProfileTab | null = null;
@@ -729,8 +731,32 @@ export class SettingsModalView {
     }
   }
 
+  /** RFC-0246: painel de um customer só → título do device, sem o nome do customer. */
+  private getHeaderTitle(): string {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (this.config.singleCustomer) return esc(this.config.title || 'Configurações');
+    return `Configurações${this.config.customerName ? ` — ${this.config.customerName}` : ''}`;
+  }
+
+  /** RFC-0246: rodapé padrão (customer, relógio, versão), o mesmo do relatório do device. */
+  private mountStandardFooter(): void {
+    this.standardFooter?.destroy();
+    this.standardFooter = null;
+    if (!this.config.singleCustomer || !this.modal) return;
+    const lib = typeof window !== 'undefined' ? (window as { MyIOLibrary?: { version?: string } }).MyIOLibrary : undefined;
+    this.standardFooter = createModalFooter({
+      customerName: this.config.customerName || '',
+      libVersion: { current: lib?.version },
+      libVersionMode: 'static',
+      themeMode: 'light',
+    });
+    this.modal.appendChild(this.standardFooter.element);
+  }
+
   close(): void {
     this.teardownFocusTrap();
+    this.standardFooter?.destroy();
+    this.standardFooter = null;
 
     // RFC-0104: Clean up annotations tab
     if (this.annotationsTab) {
@@ -969,6 +995,7 @@ export class SettingsModalView {
     this.container.className = 'myio-device-settings-overlay';
     this.container.innerHTML = this.getModalHTML();
     this.modal = this.container.querySelector('.myio-device-settings-modal') as HTMLElement;
+    this.mountStandardFooter();
     this.form = this.modal.querySelector('form') as HTMLFormElement;
   }
 
@@ -982,7 +1009,7 @@ export class SettingsModalView {
     return `
       <div class="myio-device-settings-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="myio-device-settings-modal" ${widthStyle}>
-          ${ModalHeader.generateHTML({ icon: '⚙️', title: `Configurações${this.config.customerName ? ` — ${this.config.customerName}` : ''}`, modalId: 'settings-modal', showThemeToggle: true, showMaximize: true, showClose: true, draggable: false })}
+          ${ModalHeader.generateHTML({ icon: '⚙️', title: this.getHeaderTitle(), modalId: 'settings-modal', showThemeToggle: true, showMaximize: true, showClose: true, draggable: false })}
           <!-- RFC-0104: Tab Navigation -->
           <div class="modal-tabs">
             <button type="button" class="modal-tab active" data-tab="general">
@@ -1195,7 +1222,7 @@ export class SettingsModalView {
 
     // RFC-0077: Extract customerName for display
     const customerName = this.config.customerName;
-    const hasCustomerName = customerName && customerName.trim() !== '';
+    const hasCustomerName = !this.config.singleCustomer && customerName && customerName.trim() !== '';
 
     return `
       <div class="form-layout">

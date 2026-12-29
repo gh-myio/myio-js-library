@@ -85,6 +85,11 @@ export interface OnOffDeviceModalParams {
   jwtToken?: string;
   /** ThingsBoard base URL */
   tbBaseUrl?: string;
+  /**
+   * RFC-0246: same chrome as the device report — solid brand header with the device name
+   * beside the title, and the standard footer (customer, clock, version).
+   */
+  premiumChrome?: boolean;
   /** View shown when the modal opens. Default: 'chart'. */
   initialView?: OnOffModalView;
   /** Callback when modal closes */
