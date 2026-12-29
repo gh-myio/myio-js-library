@@ -31,6 +31,11 @@ export interface ConfirmDialogParams {
   width?: number | string;
   /** Mount target. Default: document.body. Required for shadow-DOM hosts. */
   container?: HTMLElement;
+  /**
+   * Rodapé premium (mesmo do device report): nome do cliente, relógio e versão da lib.
+   * Omitido → diálogo sem rodapé (comportamento original).
+   */
+  footer?: { customerName?: string; libVersion?: string };
 }
 
 export type MessageDialogSeverity = 'info' | 'success' | 'warning' | 'error';

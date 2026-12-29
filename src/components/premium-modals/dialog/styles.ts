@@ -56,12 +56,12 @@ export function injectDialogStyles(): void {
   font-size: 20px;
   line-height: 1.3;
 }
-.myio-dialog__title {
+.myio-dialog .myio-dialog__title {
   flex: 1;
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.35;
+  margin: 0 !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
 }
 .myio-dialog__close {
   border: none;

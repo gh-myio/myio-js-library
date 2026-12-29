@@ -29,15 +29,27 @@ const CSS = `
 .myio-auto__card--on{border-color:var(--auto-on)}
 .myio-auto__card--offline{opacity:.78}
 .myio-auto__card-top{display:flex;align-items:flex-start;gap:10px}
-.myio-auto__icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;background:var(--auto-off-bg);flex:none}
+.myio-auto__icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;background:transparent;flex:none}
 .myio-auto__icon img{width:26px;height:26px;object-fit:contain;display:block}
-.myio-auto__card--on .myio-auto__icon{background:var(--auto-on-bg)}
+.myio-auto__live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#16a34a;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.myio-auto__live i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:myio-auto-live 1.8s ease-out infinite}
+@keyframes myio-auto-live{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}100%{box-shadow:0 0 0 7px rgba(34,197,94,0)}}
+@media (prefers-reduced-motion:reduce){.myio-auto__live i{animation:none}}
 .myio-auto__name{font-size:15px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.myio-auto__device{font-size:11px;color:var(--auto-muted);overflow-wrap:anywhere;margin-top:2px}
+.myio-auto__device{font-size:10px;font-weight:400;color:var(--auto-muted);opacity:.7;letter-spacing:.01em;overflow-wrap:anywhere;margin-top:2px}
 .myio-auto__chips{display:flex;gap:6px;flex-wrap:wrap}
 .myio-auto__chip{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--auto-off-bg);color:var(--auto-muted);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .myio-auto__chip i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
-.myio-auto__chip--online{background:var(--auto-on-bg);color:var(--auto-on)}
+.myio-auto__chip--online{background:#e0edff;color:#1d4ed8}
+.myio-auto--dark .myio-auto__chip--online{background:#1e2f52;color:#93c5fd}
+.myio-auto__help{width:22px;height:22px;border-radius:50%;border:1px solid var(--auto-border);background:var(--auto-card);color:var(--auto-muted);font:inherit;font-size:12px;font-weight:800;line-height:1;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.myio-auto__help:hover{border-color:var(--auto-accent);color:var(--auto-accent)}
+.myio-auto-help{font-family:'Nunito','Segoe UI',Roboto,Arial,sans-serif;font-size:13px;line-height:1.5}
+.myio-auto-help h4{margin:14px 0 6px;font-size:13px;font-weight:800}
+.myio-auto-help h4:first-child{margin-top:0}
+.myio-auto-help ul{margin:0;padding-left:18px}
+.myio-auto-help li{margin:3px 0}
+.myio-auto-help .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;margin-right:4px}
 .myio-auto__chip--offline{background:var(--auto-bad-bg);color:var(--auto-bad)}
 .myio-auto__chip--waiting,.myio-auto__chip--manual{background:var(--auto-warn-bg);color:var(--auto-warn)}
 .myio-auto__row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:4px}
