@@ -302,6 +302,18 @@ export const DEFAULT_ALARM_FILTERS: AlarmFilters = {
 /** Alarm types excluded by default (unchecked in filter modal) to reduce noise */
 export const DEFAULT_EXCLUDED_ALARM_TYPES: string[] = ['DEVICE OFFLINE', 'DISPOSITIVO OFFLINE'];
 
+/**
+ * True quando o título é de um tipo excluído por padrão (alarme de dispositivo offline).
+ * As regras do GCDR podem prefixar o título com o cliente entre colchetes
+ * ("[Montserrat] Dispositivo Offline"); o prefixo é ignorado na comparação.
+ */
+export function isDefaultExcludedAlarmTitle(title: string | null | undefined): boolean {
+  const t = String(title ?? '')
+    .replace(/^\s*(\[[^\]]*\]\s*)+/, '')
+    .toUpperCase();
+  return DEFAULT_EXCLUDED_ALARM_TYPES.some((ex) => t.startsWith(ex));
+}
+
 // =====================================================================
 // Utility Functions
 // =====================================================================

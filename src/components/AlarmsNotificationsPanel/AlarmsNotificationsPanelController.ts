@@ -4,7 +4,7 @@
  */
 
 import type { Alarm, AlarmStats, AlarmFilters, AlarmSeverity, AlarmState } from '../../types/alarm';
-import { DEFAULT_ALARM_STATS, DEFAULT_ALARM_FILTERS, DEFAULT_EXCLUDED_ALARM_TYPES } from '../../types/alarm';
+import { DEFAULT_ALARM_STATS, DEFAULT_ALARM_FILTERS, isDefaultExcludedAlarmTitle } from '../../types/alarm';
 import { AlarmService } from '../../services/alarm/AlarmService';
 import type {
   AlarmsNotificationsPanelParams,
@@ -304,7 +304,11 @@ export class AlarmsNotificationsPanelController {
       filtered = filtered.filter((alarm) => alarmType.includes(alarm.title));
     } else if ((window as any).MyIOOrchestrator?.showOfflineAlarms !== true) {
       // Default: exclude offline types unless customer has explicitly enabled them
-      filtered = filtered.filter((alarm) => !DEFAULT_EXCLUDED_ALARM_TYPES.some((ex) => (alarm.title ?? '').toUpperCase().startsWith(ex)));
+      // (título pode vir prefixado pelo cliente: "[Montserrat] Dispositivo Offline")
+      filtered = filtered.filter(
+        (alarm) =>
+          (alarm as { alarmType?: string }).alarmType !== 'connectivity' && !isDefaultExcludedAlarmTitle(alarm.title)
+      );
     }
 
     // Device filter (matches tokens in alarm.source)

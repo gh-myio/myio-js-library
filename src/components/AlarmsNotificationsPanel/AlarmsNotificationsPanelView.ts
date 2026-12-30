@@ -5,7 +5,7 @@
 
 import { jsPDF } from 'jspdf';
 import type { Alarm, AlarmFilters, AlarmSeverity, AlarmState, AlarmTrendDataPoint } from '../../types/alarm';
-import { SEVERITY_CONFIG, STATE_CONFIG, DEFAULT_EXCLUDED_ALARM_TYPES } from '../../types/alarm';
+import { SEVERITY_CONFIG, STATE_CONFIG, isDefaultExcludedAlarmTitle } from '../../types/alarm';
 import { AlarmService } from '../../services/alarm/AlarmService';
 import type {
   AlarmsNotificationsPanelParams,
@@ -885,7 +885,7 @@ export class AlarmsNotificationsPanelView {
     const selAlarmType = new Set<string>(
       filters.alarmType?.length
         ? filters.alarmType
-        : alarmTypes.filter((t) => !DEFAULT_EXCLUDED_ALARM_TYPES.some((ex) => t.toUpperCase().startsWith(ex)))
+        : alarmTypes.filter((t) => !isDefaultExcludedAlarmTitle(t))
     );
     const selDevices   = new Set<string>(filters.devices?.length   ? filters.devices   : allDevices);
 
