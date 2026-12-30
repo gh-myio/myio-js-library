@@ -181,6 +181,29 @@ MyIOLibrary.openDashboardPopupSettings({
         </div>
 
         <div class="demo-section">
+            <h2>🕒 Timeline do device (ED-1516)</h2>
+            <p class="description">
+                Abre a modal direto na aba <strong>Timeline</strong> com o GCDR e o TB simulados
+                (<code>fetch</code> stubado nesta página): criação do device, OSs (só @myio), anotações
+                Sistema (alterações de cadastro), de usuário e do orquestrador, em dias diferentes.
+                Para testar o erro com retry, marque a caixa abaixo antes de abrir.
+            </p>
+
+            <button class="demo-button" onclick="openTimelineDemo('myio')">
+                Timeline — usuário @myio (com OSs)
+            </button>
+            <button class="demo-button secondary" onclick="openTimelineDemo('customer')">
+                Timeline — cliente (sem OSs)
+            </button>
+            <button class="demo-button secondary" onclick="openTimelineDemo('no-gcdr')">
+                Timeline — sem gcdrDeviceId
+            </button>
+            <label style="display:block;margin-top:10px;font-size:13px;">
+                <input type="checkbox" id="timelineFail" /> Simular falha (HTTP 500) nas anotações e OSs
+            </label>
+        </div>
+
+        <div class="demo-section">
             <h2>🎯 Pre-populated Settings</h2>
             <p class="description">
                 Opens a settings modal with pre-populated form data using the <code>seed</code> parameter.
@@ -536,6 +559,99 @@ function openDeviceSettings() {
             });
         }
         
+        // ── ED-1516: Timeline demo (GCDR + TB simulados) ─────────────────────
+        const TL_MIN = 60 * 1000, TL_H = 60 * TL_MIN, TL_D = 24 * TL_H;
+        const tlIso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+        const tlUser = (id, name, email) => ({ id, name, email });
+
+        function timelineMockData() {
+            const ana = tlUser('u-ana', 'Ana Souza', 'ana@shopping.com');
+            return {
+                workOrders: [
+                    { id: 'wo-0001-aaaa', code: 'OS-2026-0412', title: 'Troca do medidor trifásico', type: 'MANUTENCAO', status: 'EM_ANDAMENTO',
+                      createdAt: tlIso(1 * TL_D + 3 * TL_H), updatedAt: tlIso(1 * TL_D + 1 * TL_H), scheduledAt: null },
+                    { id: 'wo-0002-bbbb', code: 'OS-2026-0398', title: 'Instalação do medidor', type: 'INSTALACAO', status: 'FINALIZADA',
+                      createdAt: tlIso(9 * TL_D + 5 * TL_H), updatedAt: tlIso(8 * TL_D + 2 * TL_H), scheduledAt: null },
+                    { id: 'wo-0003-cccc', code: null, title: 'Visita de vistoria', type: 'VISITA_TECNICA', status: 'PLANEJADA',
+                      createdAt: tlIso(2 * TL_H), updatedAt: tlIso(2 * TL_H), scheduledAt: new Date(Date.now() + 3 * TL_D).toISOString() },
+                ],
+                gcdrAnnotations: [
+                    { id: 'g-sys-1', version: 1, type: 'system', importance: 3, createdAt: tlIso(14 * TL_MIN),
+                      createdBy: tlUser('u-victor', 'Victor', 'victor@myio.com.br'),
+                      text: 'Cadastro alterado por **Victor**: Etiqueta **OUTBACK** → **OUTBACK TESTE**; Andar **(vazio)** → **L1**' },
+                    { id: 'g-orch-1', version: 1, type: 'system', importance: 3, createdAt: tlIso(2 * TL_D + 4 * TL_H),
+                      createdBy: tlUser('orchestrator-devices', '', ''),
+                      text: 'Dispositivo sincronizado com o Ingestion.' },
+                ],
+                tbAnnotations: [
+                    { id: 'tb-1', version: 1, text: 'Cliente pediu revisão da leitura de dezembro.', type: 'pending', importance: 4, status: 'created',
+                      createdAt: tlIso(40 * TL_MIN), createdBy: ana, acknowledged: false, responses: [], history: [] },
+                    { id: 'tb-2', version: 1, text: 'Medidor com tampa trincada.', type: 'maintenance', importance: 3, status: 'created',
+                      createdAt: tlIso(1 * TL_D + 6 * TL_H), createdBy: ana, acknowledged: false, responses: [], history: [] },
+                    { id: 'tb-3', version: 1, text: 'Anotação arquivada (não aparece).', type: 'observation', importance: 2, status: 'archived',
+                      createdAt: tlIso(3 * TL_D), createdBy: ana, acknowledged: false, responses: [], history: [] },
+                ],
+            };
+        }
+
+        function installTimelineFetchStub() {
+            if (window.__timelineFetchStub) return;
+            const original = window.fetch.bind(window);
+            const json = (body, status = 200) =>
+                new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+            window.fetch = async (input, init) => {
+                const url = String(input && input.url ? input.url : input);
+                const fail = document.getElementById('timelineFail')?.checked;
+                const data = timelineMockData();
+                if (url.includes('/api/auth/user'))
+                    return json({ id: { id: 'u-demo' }, email: window.__timelineUserEmail, firstName: 'Demo', lastName: 'User' });
+                if (url.includes('keys=log_annotations')) {
+                    if (fail) return json({ message: 'boom' }, 500);
+                    return json([{ key: 'log_annotations', value: { schemaVersion: 1, deviceId: 'demo', annotations: data.tbAnnotations } }]);
+                }
+                if (url.includes('/wo/work-orders')) {
+                    if (fail) return json({ message: 'boom' }, 500);
+                    return json({ data: data.workOrders, pagination: { hasMore: false, total: data.workOrders.length } });
+                }
+                if (url.includes('/annotations?') || url.endsWith('/annotations')) {
+                    if (fail) return json({ message: 'boom' }, 500);
+                    return json({ success: true, data: data.gcdrAnnotations, pagination: { page: 1, limit: 100, hasNext: false } });
+                }
+                // Device e atributos do TB do device do demo (o resto vai para a rede de verdade).
+                if (url.includes('/api/device/demo-device-timeline'))
+                    return json({ id: { id: 'demo-device-timeline', entityType: 'DEVICE' }, name: 'OUTBACK TESTE',
+                                  label: 'OUTBACK TESTE', type: '3F_MEDIDOR', createdTime: Date.now() - 120 * TL_D });
+                if (url.includes('/DEVICE/demo-device-timeline/values/attributes')) return json([]);
+                return original(input, init);
+            };
+            window.__timelineFetchStub = true;
+        }
+
+        function openTimelineDemo(mode) {
+            installTimelineFetchStub();
+            window.__timelineUserEmail = mode === 'myio' ? 'demo@myio.com.br' : 'cliente@shopping.com';
+            MyIOLibrary.openDashboardPopupSettings({
+                deviceId: 'demo-device-timeline',
+                deviceName: 'OUTBACK TESTE',
+                label: 'OUTBACK TESTE',
+                jwtToken: 'demo-jwt-token',
+                domain: 'energy',
+                userEmail: window.__timelineUserEmail,
+                gcdrDeviceId: mode === 'no-gcdr' ? undefined : 'gd-demo-0001',
+                gcdrApiKey: 'demo-key',
+                gcdrTenantId: 'demo-tenant',
+                gcdrApiBaseUrl: 'https://gcdr.demo',
+                createdTime: Date.now() - 120 * TL_D,
+                lastActivityTime: Date.now() - 5 * TL_MIN,
+                seed: { label: 'OUTBACK TESTE', floor: 'L1', identifier: 'SCP00480' },
+                onSaved: () => showStatus('Configurações salvas', 'success'),
+                onClose: () => showStatus('Modal fechado', 'info'),
+                onError: (error) => showStatus(`Erro: ${error.message}`, 'error'),
+            });
+            // Abre direto na aba Timeline.
+            setTimeout(() => document.querySelector('.modal-tab[data-tab="timeline"]')?.click(), 300);
+        }
+
         function showStatus(message, type) {
             // Remove existing status messages
             const existingStatus = document.querySelectorAll('.status.demo-status');
