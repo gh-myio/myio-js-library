@@ -70,6 +70,14 @@ export function matchAsset<T extends { code: ParsedCode }>(plan: ParsedCode, can
   );
 }
 
+/** Chave de comparação exata entre código da planta e nome/código do asset: maiúsculas, sem espaço, "_" nem "-". */
+function exactKey(value: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '');
+}
+
 function deviceStatus(d: Customer3DGcdrDevice): Customer3DDeviceView['connectivityStatus'] {
   const s = String(d.connectivityStatus ?? '').toUpperCase();
   if (s === 'ONLINE' || s === 'OFFLINE') return s;
@@ -146,10 +154,17 @@ export function buildCustomer3DModel(
     .map((a) => ({ asset: a, code: parseAssetCode(a.name) }))
     .filter((c): c is { asset: Customer3DGcdrAsset; code: ParsedCode } => c.code !== null);
 
+  // Clientes cujo código da planta É o nome/código do asset ("STB01029"): casa direto, sem o padrão de 3 dígitos.
+  const exact = new Map<string, Customer3DGcdrAsset>();
+  for (const a of assets) {
+    for (const k of [exactKey(a.name), exactKey((a as { code?: unknown }).code)]) if (k && !exact.has(k)) exact.set(k, a);
+  }
+
   const used = new Set<string>();
   const units: Customer3DUnitView[] = layout.units.map((s) => {
     const plan = parsePlanCode(s.code, s.floor);
-    const hit = plan ? matchAsset(plan, candidates) : null;
+    const direct = exact.get(exactKey(s.code));
+    const hit = direct ? { asset: direct } : plan ? matchAsset(plan, candidates) : null;
     const assetDevices = hit ? byAsset.get(hit.asset.id) ?? [] : [];
     if (hit) used.add(hit.asset.id);
     const views: Customer3DDeviceView[] = assetDevices

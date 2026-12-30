@@ -135,3 +135,20 @@ describe('extractPage', () => {
     expect(extractPage({ erro: true }).items).toEqual([]);
   });
 });
+
+describe('buildCustomer3DModel — plan code equal to the asset name', () => {
+  it('matches units whose code is the asset name itself, ignoring case, spaces, "-" and "_"', () => {
+    const plan: Customer3DLayout = {
+      ...layout,
+      units: ['ABC01029', 'T-45', 'abc 0103-a'].map((code) => ({ ...layout.units[0], code })),
+    };
+    const model = buildCustomer3DModel(
+      plan,
+      [asset('x1', 'ABC01029'), asset('x2', 'ABC0103A'), asset('x3', 'ASSET_ABC_BOMBA')],
+      [device('e1', 'x1', 'ONLINE'), device('e2', 'x2', 'OFFLINE'), device('e3', 'x3', 'ONLINE')]
+    );
+    expect(model.units.map((u) => u.status)).toEqual(['ONLINE', 'NO_DEVICE', 'OFFLINE']);
+    expect(model.units[0].assetId).toBe('x1');
+    expect(model.offPlan.map((o) => o.assetId)).toEqual(['x3']);
+  });
+});
