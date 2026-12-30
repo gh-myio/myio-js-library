@@ -125,7 +125,10 @@ export class MyIOAuthContext {
       let allAssignments: GCDRAssignment[] = [];
       if (assignRes.ok) {
         const json = await assignRes.json();
-        allAssignments = Array.isArray(json) ? json : (json.assignments ?? []);
+        // O GCDR responde { success, data: { userId, assignments } }.
+        allAssignments = Array.isArray(json)
+          ? json
+          : (json?.data?.assignments ?? json?.assignments ?? []);
       }
 
       // 3. Filter: only active + (global `*` OR current scope)
@@ -197,28 +200,65 @@ export class MyIOAuthContext {
 
     // Step 2: GCDR email search
     if (!config.currentUserEmail) return null;
-    try {
-      const q   = encodeURIComponent(config.currentUserEmail);
-      const cid = config.customerId
-        ? `&customerId=${encodeURIComponent(config.customerId)}`
-        : '';
-      const res = await fetch(
-        `${config.gcdrApiBaseUrl}/users?search=${q}${cid}&limit=10`,
-        { headers: gcdrHeaders },
-      );
-      if (res.ok) {
+    const email = config.currentUserEmail.toLowerCase();
+    const q     = encodeURIComponent(config.currentUserEmail);
+    const searchByEmail = async (extra: string): Promise<string | null> => {
+      try {
+        const res = await fetch(
+          `${config.gcdrApiBaseUrl}/users?search=${q}${extra}&limit=10`,
+          { headers: gcdrHeaders },
+        );
+        if (!res.ok) return null;
         const data = await res.json();
         const items: GCDRUser[] = Array.isArray(data)
           ? data
           : (data?.data?.items ?? data?.items ?? []);
-        const found = items.find(
-          u => u.email?.toLowerCase() === config.currentUserEmail!.toLowerCase(),
-        );
-        if (found) return found.id;
+        return items.find(u => u.email?.toLowerCase() === email)?.id ?? null;
+      } catch {
+        return null;
       }
-    } catch { /* return null */ }
+    };
 
-    return null;
+    // No GCDR o filtro customerId é estrito (users.customer_id = id). Usuário de holding pertence ao
+    // customer pai e chega ao shopping por assignment, então a busca filtrada não o devolve: repete
+    // sem o filtro (o alcance da API key do customer já limita o resultado).
+    if (config.customerId) {
+      const scoped = await searchByEmail(`&customerId=${encodeURIComponent(config.customerId)}`);
+      if (scoped) return scoped;
+    }
+    return searchByEmail('');
+  }
+
+  /**
+   * Lê uma listagem paginada do GCDR até o fim. As listagens devolvem 20 itens por página por padrão
+   * ({ data: { items, pagination: { hasMore, nextCursor } } }); ler só a primeira deixava de fora
+   * roles e policies das páginas seguintes. Devolve `null` se a primeira página falhar.
+   */
+  private async _fetchAllPages<T>(url: string, headers: Record<string, string>): Promise<T[] | null> {
+    const out: T[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      let json: any;
+      try {
+        const res = await fetch(
+          `${url}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+          { headers },
+        );
+        if (!res.ok) return page === 0 ? null : out;
+        json = await res.json();
+      } catch {
+        return page === 0 ? null : out;
+      }
+      const items: T[] = Array.isArray(json)
+        ? json
+        : (json?.data?.items ?? json?.items ?? (Array.isArray(json?.data) ? json.data : []));
+      out.push(...items);
+      const pg = Array.isArray(json) ? null : (json?.data?.pagination ?? json?.pagination);
+      const next = pg?.hasMore ? pg?.nextCursor : null;
+      if (!next || items.length === 0) break;
+      cursor = String(next);
+    }
+    return out;
   }
 
   /**
@@ -229,17 +269,11 @@ export class MyIOAuthContext {
     roleKeys: string[],
     headers: Record<string, string>,
   ): Promise<GCDRRole[]> {
-    try {
-      const res = await fetch(`${base}/roles`, { headers });
-      if (res.ok) {
-        const json = await res.json();
-        const all: GCDRRole[] = Array.isArray(json)
-          ? json
-          : (json?.data?.items ?? json?.items ?? json?.data ?? []);
-        // Keep only the roles referenced by active assignments
-        return all.filter(r => roleKeys.includes(r.key ?? r.id));
-      }
-    } catch { /* fall through */ }
+    const all = await this._fetchAllPages<GCDRRole>(`${base}/roles`, headers);
+    if (all) {
+      // Keep only the roles referenced by active assignments
+      return all.filter(r => roleKeys.includes(r.key ?? r.id));
+    }
 
     // Per-key fallback
     const settled = await Promise.allSettled(
@@ -261,16 +295,8 @@ export class MyIOAuthContext {
     policyKeys: string[],
     headers: Record<string, string>,
   ): Promise<GCDRPolicy[]> {
-    try {
-      const res = await fetch(`${base}/policies`, { headers });
-      if (res.ok) {
-        const json = await res.json();
-        const all: GCDRPolicy[] = Array.isArray(json)
-          ? json
-          : (json?.data?.items ?? json?.items ?? json?.data ?? []);
-        return all.filter(p => policyKeys.includes(p.key ?? p.id));
-      }
-    } catch { /* fall through */ }
+    const all = await this._fetchAllPages<GCDRPolicy>(`${base}/policies`, headers);
+    if (all) return all.filter(p => policyKeys.includes(p.key ?? p.id));
 
     // Per-key fallback
     const settled = await Promise.allSettled(
