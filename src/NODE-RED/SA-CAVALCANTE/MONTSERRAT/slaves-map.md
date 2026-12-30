@@ -2,17 +2,17 @@
 
 > Central: **Montserrat (Sá Cavalcante)** · Gateway `186bbdcb-95bc-4290-bf33-1ce89e48ffb4` · Central ID `—` · Frequência `—`
 > IPv6: `200:abb2:e99:ec3d:eaf8:2d90:7bd9:42cc`
-> Total slaves: **196** · channels: **131** · ambients: **128** · `ambients_rfir_slaves_rel`: **204** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **197** · channels: **135** · ambients: **129** · `ambients_rfir_slaves_rel`: **205** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-11-30 21:00 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-30 19:57 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
-> Tipos de slave: `three_phase_sensor` 129 · `outlet` 67
+> Tipos de slave: `three_phase_sensor` 129 · `outlet` 68
 
 ## Environment
 
 | chave esperada | estado |
 |---|---|
-| `CENTRAL_UUID` | ❌ ausente |
+| `CENTRAL_UUID` | ✅ `186bbdcb-95bc-4290-bf33-1ce89e48ffb4` |
 | `CENTRAL_ID` | ✅ `[27,72,1,1]` |
 | `FREQUENCY` | ✅ `115` |
 | `CENTRAL_API_KEY` | ❌ ausente |
@@ -207,12 +207,12 @@ Outras chaves: `NODERED_ENABLED` = true
 | 179 | 209 | 249 | three_phase_sensor | 3F SCMS103GL1 | 3 | — | 118 103g | — |
 | 180 | 162 | 248 | three_phase_sensor | 3F SCMS207D_L2 | 3 | — | 120 207D | — |
 | 181 | 42 | 249 | three_phase_sensor | 3F SCMSQ301OFIL3 | 3 | — | 79 Q301_L3 | — |
-| 182 | 208 | 249 | three_phase_sensor | 3F SCMSL1_Geral_Entrada x2580 x30A x90.5v | 3 | — | 121 Geral, 112 SCMS-TRAFO | — |
+| 182 | 208 | 249 | three_phase_sensor | 3F OLD_SCMSL1_Geral_Entrada x2580 x30A x90.5v | 3 | — | 121 Geral, 112 SCMS-TRAFO | — |
 | 183 | 84 | 249 | three_phase_sensor | Bomba 01 | 3 | — | 123 `Bombas Agua Potavel ` ⚠ espaço | — |
 | 184 | 157 | 248 | three_phase_sensor | Bomba 02 | 3 | — | 123 `Bombas Agua Potavel ` ⚠ espaço | — |
 | 185 | 156 | 249 | outlet | MQTT Sync. - 186bbdcb-95bc-4290-bf33-1ce89e48ffb4 | 1 | — | 124 MQTT Sync - 186bbdcb-95bc-4290-bf33-1ce89e48ffb4 | 0 · plug · MQTT Sync - 186bbdcb-95bc-4290-bf33-1ce89e48ffb4 |
 | 186 | 241 | 248 | three_phase_sensor | ` 3F SCMS203HIL2` ⚠ espaço | 3 | — | 125 203HI_L2 | — |
-| 187 | 238 | 248 | three_phase_sensor | 3F SCMS106LL1 | 3 | — | 126 106L_L1 | — |
+| 187 | 238 | 248 | three_phase_sensor | 3F SCMS106LL1 | 3 | — | 126 106L_L1 | 1 · flow_sensor · HIDR. SCMS106L1 |
 | 188 | 196 | 248 | three_phase_sensor | 3F SCMS305BL1 X40 X40A | 3 | — | 114 305B | — |
 | 189 | 167 | 249 | three_phase_sensor | 3F SCMS304BL1 | 3 | — | 115 304B | — |
 | 190 | 185 | 248 | three_phase_sensor |  | 3 | — | ⚠ sem ambient | — |
@@ -222,6 +222,7 @@ Outras chaves: `NODERED_ENABLED` = true
 | 194 | 244 | 249 | three_phase_sensor | 3F SCMS207HIL2_medidor1_direita | 3 | — | 129 207HI | — |
 | 195 | 216 | 249 | three_phase_sensor | 3F SCMS207HIL1_MEDIDOR2_esquerda | 3 | — | 129 207HI | — |
 | 196 | 19 | 249 | outlet | HIDR. SCMS207HIL2 | 2 | — | 129 207HI | 0 · presence_sensor · `Energia ` ⚠ espaço<br>0 · lamp · Teste<br>1 · presence_sensor · HIDR. SCMS207HI X10 |
+| 197 | 233 | 249 | outlet | HIDR. SCMS106 | 2 | — | 126 106L_L1 | 0 · presence_sensor · `Energia ` ⚠ espaço<br>0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMS106l1 |
 
 ## Ambients
 
@@ -351,7 +352,8 @@ Outras chaves: `NODERED_ENABLED` = true
 | 123 | `Bombas Agua Potavel ` ⚠ espaço | 183, 184 |
 | 124 | MQTT Sync - 186bbdcb-95bc-4290-bf33-1ce89e48ffb4 | 185 |
 | 125 | 203HI_L2 | 186 |
-| 126 | 106L_L1 | 187 |
+| 126 | 106L_L1 | 187, 197 |
 | 127 | Depósito Chiqueiro Sorvetes | 191 |
 | 128 | Depósito Kopenhagen | 192 |
 | 129 | 207HI | 194, 195, 196 |
+| 130 | 106l | ⚠ vazio |

@@ -1,0 +1,11 @@
+{
+  "_meta": {
+    "central": "Central Shopping Montserrat Entrada (Sá Cavalcante)",
+    "table": "ambients_rfir_devices_rel",
+    "rowCount": 0,
+    "capturedAt": "2026-12-30 19:58 UTC",
+    "source": "dump-cadastro.py → ssh root@201:bd2c:9720:91d7:9529:4522:6b48:bcf5 · psql -U hubot (SELECT json_agg, somente leitura)"
+  },
+  "rows": [
+  ]
+}

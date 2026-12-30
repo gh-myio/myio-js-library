@@ -2,8 +2,8 @@
   "_meta": {
     "central": "Central Moxuara 2.0 - 2026-07-13",
     "table": "channels",
-    "rowCount": 194,
-    "capturedAt": "2026-12-17 17:11 UTC",
+    "rowCount": 196,
+    "capturedAt": "2026-12-30 19:57 UTC",
     "source": "dump-cadastro.py → ssh root@201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097 · psql -U hubot (SELECT json_agg, somente leitura)"
   },
   "rows": [
@@ -42,7 +42,7 @@
     {"id": 33, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 245, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2025-10-24T20:47:17.553166+00:00", "updated_at": "2025-10-24T20:47:17.553166+00:00"},
     {"id": 34, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA206OL2 x10", "channel_id": null, "slave_id": 245, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2025-10-24T20:47:20.114515+00:00", "updated_at": "2026-04-16T03:16:23.383+00:00"},
     {"id": 35, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 246, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2025-10-24T20:47:30.110431+00:00", "updated_at": "2026-11-18T18:26:07.876+00:00"},
-    {"id": 36, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA206PL2 x10", "channel_id": null, "slave_id": 246, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2025-10-24T20:47:32.750561+00:00", "updated_at": "2026-11-18T18:25:10.548+00:00"},
+    {"id": 36, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA_103ABCD_L1 x10", "channel_id": null, "slave_id": 246, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2025-10-24T20:47:32.750561+00:00", "updated_at": "2026-11-18T18:25:10.548+00:00"},
     {"id": 37, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 248, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2025-10-24T20:48:08.152364+00:00", "updated_at": "2025-10-24T20:48:08.152364+00:00"},
     {"id": 38, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA208ABCDL2", "channel_id": null, "slave_id": 248, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2025-10-24T20:48:10.702812+00:00", "updated_at": "2025-10-24T20:48:10.702812+00:00"},
     {"id": 39, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 249, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2025-10-24T20:48:20.57315+00:00", "updated_at": "2025-10-24T20:48:20.57315+00:00"},
@@ -195,11 +195,13 @@
     {"id": 188, "type": "lamp", "channel": 0, "name": "Teste ", "channel_id": null, "slave_id": 261, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-10-15T15:52:13.863+00:00", "updated_at": "2026-10-15T15:52:13.863+00:00"},
     {"id": 189, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 261, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-10-15T15:53:11.184+00:00", "updated_at": "2026-10-15T15:53:11.184+00:00"},
     {"id": 190, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 261, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-10-15T15:53:32.727+00:00", "updated_at": "2026-10-15T15:53:32.727+00:00"},
-    {"id": 192, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA103ABCL1", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"countingPulseOnPower": true, "pulses": 1}, "created_at": "2026-11-13T19:47:52.633+00:00", "updated_at": "2026-12-11T19:05:44.442577+00:00"},
+    {"id": 192, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA103ABCL1_DESATIAVO_2026_17_12", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"countingPulseOnPower": true, "pulses": 1}, "created_at": "2026-11-13T19:47:52.633+00:00", "updated_at": "2026-12-11T19:05:44.442577+00:00"},
     {"id": 193, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 351, "scene_up_id": null, "scene_down_id": null, "config": {"remoteInput": true, "pulses": 1}, "created_at": "2026-11-13T19:48:05.859+00:00", "updated_at": "2026-12-11T19:05:44.442577+00:00"},
     {"id": 194, "type": "lamp", "channel": 0, "name": "Teste ", "channel_id": null, "slave_id": 246, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-11-17T19:36:37.573+00:00", "updated_at": "2026-11-18T18:24:27.471+00:00"},
     {"id": 195, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 353, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-18T18:19:56.753+00:00", "updated_at": "2026-11-18T18:19:56.753+00:00"},
     {"id": 196, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 230, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-19T13:58:56.978+00:00", "updated_at": "2026-11-19T13:58:56.978+00:00"},
-    {"id": 197, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 243, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-19T14:39:17.197+00:00", "updated_at": "2026-11-19T14:39:17.197+00:00"}
+    {"id": 197, "type": "lamp", "channel": 0, "name": "Teste", "channel_id": null, "slave_id": 243, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-11-19T14:39:17.197+00:00", "updated_at": "2026-11-19T14:39:17.197+00:00"},
+    {"id": 199, "type": "presence_sensor", "channel": 0, "name": "Energia", "channel_id": null, "slave_id": 355, "scene_up_id": null, "scene_down_id": null, "config": null, "created_at": "2026-12-22T20:05:53.014669+00:00", "updated_at": "2026-12-22T20:05:53.014669+00:00"},
+    {"id": 200, "type": "flow_sensor", "channel": 1, "name": "HIDR. SCMOXUARA313CL3", "channel_id": null, "slave_id": 355, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-12-22T20:05:53.014669+00:00", "updated_at": "2026-12-22T21:13:31.88249+00:00"}
   ]
 }

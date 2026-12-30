@@ -1,0 +1,16 @@
+{
+  "_meta": {
+    "central": "Central Shopping Montserrat Entrada (Sá Cavalcante)",
+    "table": "environment",
+    "rowCount": 4,
+    "capturedAt": "2026-12-30 19:58 UTC",
+    "source": "dump-cadastro.py → ssh root@201:bd2c:9720:91d7:9529:4522:6b48:bcf5 · psql -U hubot (SELECT json_agg, somente leitura)",
+    "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
+  },
+  "rows": [
+    {"key": "CENTRAL_ID", "value": "[188,142,90,232]"},
+    {"key": "CENTRAL_INITIAL_API_KEY", "value": "<set len=69>"},
+    {"key": "CENTRAL_UUID", "value": "aa87b863-f4fe-491f-8ab3-036871d796d7"},
+    {"key": "FREQUENCY", "value": "30"}
+  ]
+}

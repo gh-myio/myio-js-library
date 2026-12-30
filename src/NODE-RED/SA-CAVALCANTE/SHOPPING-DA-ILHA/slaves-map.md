@@ -4,7 +4,7 @@
 > IPv6: `201:3447:911:5955:4018:3960:6838:ee12`
 > Total slaves: **429** · channels: **240** · ambients: **310** · `ambients_rfir_slaves_rel`: **428** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-12 15:55 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-30 19:57 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 303 · `outlet` 126
 

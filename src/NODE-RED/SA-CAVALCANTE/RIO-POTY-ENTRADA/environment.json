@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "central": "Central Shopping Entrada Rio Poty - 2026-12-28 (Sá Cavalcante)",
+    "table": "environment",
+    "rowCount": 3,
+    "capturedAt": "2026-12-30 19:57 UTC",
+    "source": "dump-cadastro.py → ssh root@200:ea61:bd93:6532:7609:5f5c:3c73:972c · psql -U hubot (SELECT json_agg, somente leitura)",
+    "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
+  },
+  "rows": [
+    {"key": "CENTRAL_ID", "value": "[146,102,220,232]"},
+    {"key": "CENTRAL_UUID", "value": "14d74bd7-b35e-4b87-9dc1-6e4a74763790"},
+    {"key": "FREQUENCY", "value": "123"}
+  ]
+}

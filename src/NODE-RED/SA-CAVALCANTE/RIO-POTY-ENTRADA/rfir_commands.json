@@ -1,0 +1,11 @@
+{
+  "_meta": {
+    "central": "Central Shopping Entrada Rio Poty - 2026-12-28 (Sá Cavalcante)",
+    "table": "rfir_commands",
+    "rowCount": 0,
+    "capturedAt": "2026-12-30 19:57 UTC",
+    "source": "dump-cadastro.py → ssh root@200:ea61:bd93:6532:7609:5f5c:3c73:972c · psql -U hubot (SELECT json_agg, somente leitura)"
+  },
+  "rows": [
+  ]
+}

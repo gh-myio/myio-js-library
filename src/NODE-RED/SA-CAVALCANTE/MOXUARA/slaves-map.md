@@ -2,11 +2,11 @@
 
 > Central: **Central Moxuara 2.0 - 2026-07-13** · Gateway `6e88d9be-e351-4a8a-aa02-2a2222fcb22b` · Central ID `137.177.27.19` · Frequência `121`
 > IPv6: `201:bc00:2a0e:6e36:a50f:9ef6:9b23:d097`
-> Total slaves: **350** · channels: **194** · ambients: **260** · `ambients_rfir_slaves_rel`: **382** · `ambients_rfir_devices_rel`: **0**
+> Total slaves: **353** · channels: **196** · ambients: **261** · `ambients_rfir_slaves_rel`: **384** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-17 17:11 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-30 19:57 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
-> Tipos de slave: `three_phase_sensor` 244 · `outlet` 106
+> Tipos de slave: `three_phase_sensor` 246 · `outlet` 107
 
 ## Environment
 
@@ -56,7 +56,7 @@
 | 30 | 30 | 248 | three_phase_sensor | 3F SCMOXUARA206JKL2 | 3 | 0 | 30 206JK_L2 | — |
 | 31 | 31 | 248 | three_phase_sensor | 3F SCMOXUARA206LML2 | 3 | 0 | 31 206LM_L2 | — |
 | 32 | 32 | 248 | three_phase_sensor | 3F SCMOXUARA206OL2 | 3 | 0 | 32 206O_L2 | — |
-| 33 | 33 | 248 | three_phase_sensor | 3F SCMOXUARA206PL2 x80 x80A | 3 | 0 | 33 103abcL1 mahai | — |
+| 33 | 33 | 248 | three_phase_sensor | 3F SCMOXUARA_103ABCD_L1 x80 x80A | 3 | 0 | 33 103abcL1 mahai | — |
 | 34 | 34 | 248 | three_phase_sensor | 3F SCMOXUARA206QRL2 | 3 | 0 | 34 206QR_L2 | — |
 | 35 | 35 | 248 | three_phase_sensor | 3F SCMOXUARA206SL2 | 3 | 0 | 35 206S_L2 | — |
 | 36 | 36 | 248 | three_phase_sensor | 3F SCMOXUARA206TL2 | 3 | 0 | 36 206T_L2 | — |
@@ -269,7 +269,7 @@
 | 243 | 243 | 248 | outlet | HIDR. SCMOXUARA205AL2 | 2 | — | 24 205A_L2 | 0 · presence_sensor · Energia<br>0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA205AL2 x10 |
 | 244 | 244 | 248 | outlet | HIDR. SCMOXUARA205BCL2 | 2 | — | 25 205BC_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA205BCL2 |
 | 245 | 245 | 248 | outlet | HIDR. SCMOXUARA206OL2 | 2 | — | 32 206O_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA206OL2 x10 |
-| 246 | 246 | 248 | outlet | HIDR. SCMOXUARA206PL2 | 2 | — | 33 103abcL1 mahai | 0 · presence_sensor · Energia<br>0 · lamp · `Teste ` ⚠ espaço<br>1 · flow_sensor · HIDR. SCMOXUARA206PL2 x10 |
+| 246 | 246 | 248 | outlet | HIDR. SCMOXUARA_103ABCD_L1 | 2 | — | 33 103abcL1 mahai | 0 · presence_sensor · Energia<br>0 · lamp · `Teste ` ⚠ espaço<br>1 · flow_sensor · HIDR. SCMOXUARA_103ABCD_L1 x10 |
 | 248 | 248 | 248 | outlet | HIDR. SCMOXUARA208ABCDL2 | 2 | — | 43 208ABCD_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA208ABCDL2 |
 | 249 | 249 | 248 | outlet | HIDR. SCMOXUARA208FL2 | 2 | — | 44 208F_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA208FL2 x10 |
 | 250 | 250 | 248 | outlet | HIDR. SCMOXUARA208HL2 | 2 | — | 227 208H_L2 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA208HL2 x10 |
@@ -370,10 +370,13 @@
 | 347 | 252 | 249 | three_phase_sensor | 3F SCMOXUARAQ316 | 3 | — | 256 Q316 | — |
 | 348 | 170 | 249 | outlet | 314D Nova | 2 | — | 96 314D_L3 | 0 · lamp · Teste<br>1 · flow_sensor · HIDR. SCMOXUARA314DL3 x10 |
 | 349 | 234 | 249 | three_phase_sensor | 3F SCMOXUARAQ216_L2 | 3 | — | 259 Q216_L2 | — |
-| 350 | 147 | 249 | three_phase_sensor | 3F SCMOXUARA103ABCDL1 x80 x80A | 3 | — | 260 Loja 103 ABCD | — |
-| 351 | 55 | 249 | outlet | HIDR. SCMOXUARA103ABCL1 | 2 | — | 260 Loja 103 ABCD | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA103ABCL1 |
+| 350 | 147 | 249 | three_phase_sensor | 3F SCMOXUARA103ABCDL1_DESATIAVO_2026_17_12 x80 x80A | 3 | — | 260 Loja 103 ABCD | — |
+| 351 | 55 | 249 | outlet | HIDR. SCMOXUARA103ABCL1_DESATIAVO_2026_17_12 | 2 | — | 260 Loja 103 ABCD | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA103ABCL1_DESATIAVO_2026_17_12 |
 | 352 | 227 | 249 | three_phase_sensor |  | 3 | — | ⚠ sem ambient | — |
 | 353 | 249 | 249 | outlet | Repetidor G1 Mahai | 2 | — | 261 Repetido G1 (Mahai) | 0 · lamp · Teste |
+| 354 | 58 | 249 | three_phase_sensor | 3F O.L.D_SCMOXUARA313CL3 | 3 | 0 | ⚠ sem ambient | — |
+| 355 | 59 | 249 | outlet | HIDR. SCMOXUARA313CL3 | 2 | — | 263 313C_L3 | 0 · presence_sensor · Energia<br>1 · flow_sensor · HIDR. SCMOXUARA313CL3 |
+| 356 | 125 | 249 | three_phase_sensor | 3F SCMOXUARA313CL3 | 3 | — | 263 313C_L3 | — |
 
 ## Ambients
 
@@ -639,6 +642,7 @@
 | 259 | Q216_L2 | 349 |
 | 260 | Loja 103 ABCD | 350, 351 |
 | 261 | Repetido G1 (Mahai) | 353 |
+| 263 | 313C_L3 | 355, 356 |
 
 ## Channels sem slave_id
 

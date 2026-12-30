@@ -4,7 +4,7 @@
 > IPv6: `203:bdfb:8fda:634d:c846:1404:f319:718c`
 > Total slaves: **406** · channels: **214** · ambients: **329** · `ambients_rfir_slaves_rel`: **432** · `ambients_rfir_devices_rel`: **0**
 > RFIR: `rfir_devices`: **0** · `rfir_remotes`: **0** · `rfir_commands`: **0** · `rfir_buttons`: **0**
-> Capturado em **2026-12-12 15:55 UTC** por `dump-cadastro.py` (somente leitura).
+> Capturado em **2026-12-30 19:56 UTC** por `dump-cadastro.py` (somente leitura).
 > Dados: [`slaves.json`](slaves.json) · [`channels.json`](channels.json) · [`ambients.json`](ambients.json) · [`ambients_slaves_rel.json`](ambients_slaves_rel.json) · [`ambients_devices_rel.json`](ambients_devices_rel.json) · [`environment.json`](environment.json)
 > Tipos de slave: `three_phase_sensor` 283 · `outlet` 123
 
@@ -426,7 +426,7 @@
 | 432 | 96 | 249 | outlet | `Hidr. SCRPL1107N ` ⚠ espaço | 2 | — | 6 107N | 0 · lamp · 1<br>1 · flow_sensor · Hidr. SCRPL1107N x10 |
 | 433 | 165 | 249 | outlet | HIDR. SCRP412_2 Atrás Da Tela | 2 | — | 1 412 | 0 · presence_sensor · Fonte<br>0 · lamp · Test<br>1 · flow_sensor · HIDR. SCRPL4412_2_Tela x100 |
 | 434 | 92 | 249 | three_phase_sensor | 206fg_novo | 3 | — | 25 206FG | — |
-| 435 | 124 | 249 | three_phase_sensor | 3F SCRP Entrada Geral x1435 x40A x36.31V | 3 | — | 219 AC-TrafoEntrada | — |
+| 435 | 124 | 249 | three_phase_sensor | 3F OLD_SCRP Entrada Geral x1435 x40A x36.31V | 3 | — | 219 AC-TrafoEntrada | — |
 | 436 | 215 | 249 | outlet | HIDR. SCRP302EF | 2 | — | 78 302EF | 0 · presence_sensor · Energia<br>0 · lamp · c1<br>1 · flow_sensor · HIDR. SCRP302EF x10 |
 | 438 | 148 | 249 | three_phase_sensor | 3F SCRP409D | 3 | — | 331 409D | — |
 | 439 | 200 | 249 | outlet | MQTT Sync - c0af8288-7b13-4024-bc11-df5017fef656 | 1 | — | 332 MQTT Sync - c0af8288-7b13-4024-bc11-df5017fef656 | 0 · plug · MQTT Sync - c0af8288-7b13-4024-bc11-df5017fef656 |

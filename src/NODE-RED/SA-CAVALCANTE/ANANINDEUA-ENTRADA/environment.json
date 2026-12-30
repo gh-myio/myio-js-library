@@ -2,13 +2,15 @@
   "_meta": {
     "central": "Central Ananindeua Entrada de Energia - 2026-11-16 (Sá Cavalcante)",
     "table": "environment",
-    "rowCount": 2,
-    "capturedAt": "2026-11-30 21:00 UTC",
+    "rowCount": 4,
+    "capturedAt": "2026-12-30 19:58 UTC",
     "source": "dump-cadastro.py → ssh root@202:87dc:a0a4:6ee2:89b2:b4e8:e2c3:270b · psql -U hubot (SELECT json_agg, somente leitura)",
     "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
   },
   "rows": [
     {"key": "CENTRAL_ID", "value": "[225,52,22,135]"},
+    {"key": "CENTRAL_INITIAL_API_KEY", "value": "<set len=69>"},
+    {"key": "CENTRAL_UUID", "value": "6df15587-524a-474a-9076-54174840185b"},
     {"key": "FREQUENCY", "value": "60"}
   ]
 }

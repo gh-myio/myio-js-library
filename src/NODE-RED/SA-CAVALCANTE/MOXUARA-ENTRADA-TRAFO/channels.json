@@ -1,0 +1,12 @@
+{
+  "_meta": {
+    "central": "Central Moxuara 2.0 - ENTRADA - TRAFO - 2026-07-13",
+    "table": "channels",
+    "rowCount": 1,
+    "capturedAt": "2026-12-30 19:57 UTC",
+    "source": "dump-cadastro.py → ssh root@200:b2d6:a485:7a30:364b:424c:cafa:141c · psql -U hubot (SELECT json_agg, somente leitura)"
+  },
+  "rows": [
+    {"id": 1, "type": "plug", "channel": 0, "name": "MQTT Sync - 6d7cd66a-c6dd-40df-b40b-e1bad295e424", "channel_id": null, "slave_id": 3, "scene_up_id": null, "scene_down_id": null, "config": {"confirm": false}, "created_at": "2026-07-13T16:55:12.616969+00:00", "updated_at": "2026-07-13T17:49:15.751497+00:00"}
+  ]
+}

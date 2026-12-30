@@ -3,7 +3,7 @@
     "central": "Rio Poty (Sá Cavalcante)",
     "table": "environment",
     "rowCount": 3,
-    "capturedAt": "2026-12-12 15:55 UTC",
+    "capturedAt": "2026-12-30 19:56 UTC",
     "source": "dump-cadastro.py → ssh root@203:bdfb:8fda:634d:c846:1404:f319:718c · psql -U hubot (SELECT json_agg, somente leitura)",
     "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
   },

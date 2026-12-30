@@ -2,13 +2,14 @@
   "_meta": {
     "central": "Mestre Álvaro — Entrada (Sá Cavalcante)",
     "table": "environment",
-    "rowCount": 2,
-    "capturedAt": "2026-11-30 21:00 UTC",
+    "rowCount": 3,
+    "capturedAt": "2026-12-30 19:56 UTC",
     "source": "dump-cadastro.py → ssh root@204:5b68:177a:540d:91c4:143b:d3b7:2ae2 · psql -U hubot (SELECT json_agg, somente leitura)",
     "note": "Chaves (KEY|SECRET|TOKEN|PASS) mascaradas NA CENTRAL antes de sair ('<set len=N>' = preenchida · '<vazio>' = vazia). Nunca versionar o valor real."
   },
   "rows": [
     {"key": "CENTRAL_ID", "value": "[28,248,84,203]"},
+    {"key": "CENTRAL_UUID", "value": "e6e9484d-af12-4209-b0aa-510378e01c1e"},
     {"key": "FREQUENCY", "value": "65"}
   ]
 }
