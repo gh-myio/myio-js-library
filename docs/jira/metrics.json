@@ -4,8 +4,8 @@
     "projectName": "Engineer Dashboard",
     "board": 166,
     "jiraBase": "https://myio.atlassian.net",
-    "generatedAt": "2026-12-18",
-    "today": "2026-12-18",
+    "generatedAt": "2026-12-30",
+    "today": "2026-12-30",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian"
   },
   "rules": {
@@ -694,8 +694,8 @@
       "end": "2026-09-21",
       "complete": "",
       "state": "future",
-      "scope": 160,
-      "done": 42,
+      "scope": 166,
+      "done": 43,
       "burndown": [
         {
           "date": "2026-09-14",
@@ -820,6 +820,11 @@
         {
           "date": "2026-12-18",
           "remaining": 118,
+          "ideal": 0
+        },
+        {
+          "date": "2026-12-30",
+          "remaining": 123,
           "ideal": 0
         }
       ],
@@ -4058,6 +4063,14 @@
       "type": "Tarefa",
       "priority": "Medium",
       "date": "2026-12-18"
+    },
+    {
+      "key": "ED-1566",
+      "summary": "Moxuara: produto 3F SCMOXUARA313CL3 (FARINELLA 313C) offline e zerado no dashboard após setup, mas online com consumo no app",
+      "assignee": "Rodrigo Lago",
+      "type": "Bug",
+      "priority": "Medium",
+      "date": "2026-12-23"
     }
   ]
 }

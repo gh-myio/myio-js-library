@@ -11,50 +11,50 @@
       "end": "2026-09-21",
       "state": "future"
     },
-    "generatedAt": "2026-12-18",
+    "generatedAt": "2026-12-30",
     "source": "Jira Cloud (myio.atlassian.net) via MCP Atlassian",
     "scope": "Tickets em aberto (status != Concluído). Inclui Tarefa, Subtarefa e Bug. Exclui Épicos e História/Story."
   },
   "summary": {
-    "sprintOpen": 118,
-    "backlogOpen": 638,
-    "total": 756
+    "sprintOpen": 123,
+    "backlogOpen": 642,
+    "total": 765
   },
   "aggregates": {
     "sprint": {
       "byStatus": {
         "PENDENTE": 10,
         "EM REVISÃO": 5,
-        "Itens Novos": 97,
+        "Itens Novos": 102,
         "Em Andamento": 6
       },
       "byType": {
-        "Tarefa": 111,
-        "Bug": 7
+        "Tarefa": 114,
+        "Bug": 9
       },
       "byPriority": {
-        "Medium": 84,
+        "Medium": 88,
         "Highest": 13,
         "Low": 4,
-        "High": 17
+        "High": 18
       },
       "byAssignee": {
-        "Letícia Camargo": 20,
-        "Rodrigo Lago": 70,
+        "Letícia Camargo": 22,
+        "Rodrigo Lago": 73,
         "Victor Hugo da Silva": 25,
         "Luiz Guilherme Martinho Sampaio Ito": 2,
         "Leandro Gadioli Rodrigues": 1
       },
       "byGroup": {
-        "GCDR / Plataforma": 65,
-        "Relatórios / Dashboard": 31,
+        "GCDR / Plataforma": 66,
+        "Relatórios / Dashboard": 32,
         "Souza Aguiar": 2,
-        "Shopping da Ilha / SDI": 2,
+        "Shopping da Ilha / SDI": 3,
         "Campinas": 3,
         "Central / Firmware / HW": 3,
-        "Taboão": 4,
+        "Taboão": 5,
         "Ilha Plaza": 1,
-        "Moxuara": 2,
+        "Moxuara": 3,
         "Melicidade": 1,
         "Sá Cavalcante": 3,
         "Obramax": 1
@@ -62,25 +62,25 @@
     },
     "backlog": {
       "byStatus": {
-        "Itens Novos": 236,
+        "Itens Novos": 240,
         "EM REVISÃO": 14,
         "PENDENTE": 386,
         "Em Andamento": 2
       },
       "byType": {
-        "Tarefa": 489,
+        "Tarefa": 492,
         "Subtarefa": 105,
-        "Bug": 44
+        "Bug": 45
       },
       "byPriority": {
         "High": 23,
-        "Medium": 596,
+        "Medium": 600,
         "Low": 11,
         "Lowest": 5,
         "Highest": 3
       },
       "byAssignee": {
-        "Rodrigo Lago": 163,
+        "Rodrigo Lago": 167,
         "Letícia Camargo": 37,
         "Luiz Guilherme Martinho Sampaio Ito": 383,
         "Leticia Saraiva": 5,
@@ -90,14 +90,14 @@
       },
       "byGroup": {
         "Souza Aguiar": 3,
-        "Relatórios / Dashboard": 19,
-        "GCDR / Plataforma": 136,
+        "Relatórios / Dashboard": 20,
+        "GCDR / Plataforma": 137,
         "Raiz Educação": 2,
         "Central / Firmware / HW": 395,
         "Contagem": 2,
         "Outros": 17,
         "Sá Cavalcante": 7,
-        "Mestre Álvaro": 3,
+        "Mestre Álvaro": 4,
         "Rio Poty": 3,
         "Moxuara": 6,
         "Campinas": 3,
@@ -108,7 +108,7 @@
         "TrensRJ": 2,
         "Taboão": 7,
         "Praia da Costa": 2,
-        "Montserrat": 1,
+        "Montserrat": 2,
         "Mogi": 1,
         "Ilha Plaza": 3,
         "Plaza Macaé": 2
@@ -1767,6 +1767,76 @@
       "updated": "2026-12-17",
       "group": "GCDR / Plataforma",
       "kind": "theme"
+    },
+    {
+      "key": "ED-1563",
+      "summary": "Shopping da Ilha: backfill de dados de energia dos dias 16/12, 20/12 e 21/12",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Leandro Gadioli Rodrigues",
+      "updated": "2026-12-22",
+      "group": "Shopping da Ilha / SDI",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1564",
+      "summary": "Adição de novos produtos no dashboard v5.2.0 não valida - \"Central Shopping offline ou com resposta inválida\"",
+      "type": "Bug",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Leandro Gadioli Rodrigues",
+      "updated": "2026-12-23",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1567",
+      "summary": "Moxuara: gap de dados na Entrada Geral de água (HIDR. SCMOXUARA SHOPPING PRINCIPAL)",
+      "type": "Bug",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Leandro Gadioli Rodrigues",
+      "updated": "2026-12-23",
+      "group": "Moxuara",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1569",
+      "summary": "[Validação 3h] App de campo: Vistoria de Lojas (campanhas, pontos, histórico e offline)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "High",
+      "assignee": "Letícia Camargo",
+      "reporter": "Rodrigo Lago",
+      "updated": "2026-12-24",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1570",
+      "summary": "[QA] RFC-0246 — Testes da aba Automação no Dashboard Shopping v-5.2.0 (piloto Shopping Taboão)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Letícia Camargo",
+      "reporter": "Rodrigo Lago",
+      "updated": "2026-12-30",
+      "group": "Taboão",
+      "kind": "unit"
     }
   ],
   "backlog": [
@@ -10701,6 +10771,62 @@
       "updated": "2026-12-18",
       "group": "GCDR / Plataforma",
       "kind": "theme"
+    },
+    {
+      "key": "ED-1561",
+      "summary": "GCDR - OS: criar OS derivada a partir de outra OS (RFC-0108)",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Rodrigo Lago",
+      "updated": "2026-12-20",
+      "group": "GCDR / Plataforma",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1562",
+      "summary": "Mestre Álvaro: gap parcial de dados de energia da Área Comum desde 20/12 às 13h (dashboard e app)",
+      "type": "Bug",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Leandro Gadioli Rodrigues",
+      "updated": "2026-12-21",
+      "group": "Mestre Álvaro",
+      "kind": "unit"
+    },
+    {
+      "key": "ED-1565",
+      "summary": "RFC-0245: Mall 3D — planta 3D do shopping (view + modal) na myio-js-library",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Rodrigo Lago",
+      "updated": "2026-12-22",
+      "group": "Relatórios / Dashboard",
+      "kind": "theme"
+    },
+    {
+      "key": "ED-1568",
+      "summary": "Mont Serrat: central nova \"Shopping Montserrat Entrada\" inalcançável, medidor de entrada sem coleta desde 23/12 11h35",
+      "type": "Tarefa",
+      "sub": false,
+      "status": "Itens Novos",
+      "cat": "new",
+      "priority": "Medium",
+      "assignee": "Rodrigo Lago",
+      "reporter": "Rodrigo Lago",
+      "updated": "2026-12-24",
+      "group": "Montserrat",
+      "kind": "unit"
     }
   ]
 }
