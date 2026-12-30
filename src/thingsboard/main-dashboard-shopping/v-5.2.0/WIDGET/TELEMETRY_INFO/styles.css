@@ -1112,6 +1112,11 @@ body.modal-open-telemetry-info {
   z-index: 30;
   box-shadow: 0 10px 28px rgba(62, 26, 125, 0.22) !important;
 }
+/* Card na linha inteira (ED-1388): 1.45 estoura a largura do widget e o conteúdo
+ * é cortado. Zoom menor, que cabe na folga lateral do painel. */
+.info-grid .info-card.info-card--span:not(.chart-card):hover:not(.info-card--dragging) {
+  transform: scale(1.06) !important;
+}
 
 /* Zoom no hover do card do gráfico (pizza ou barras): escala e origem vêm do JS */
 .info-card.chart-card {
