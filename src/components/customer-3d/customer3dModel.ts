@@ -25,20 +25,60 @@ export interface ParsedCode {
   letters: string;
   /** L1, G2… — null when the name does not say. */
   floor: string | null;
+  /** true when the floor was written in the name ("_L1"); false/absent when it was inferred from the number. */
+  explicitFloor?: boolean;
+}
+
+/** Code read from an asset name, with the text that came before it (null = plain "<letters><code>" name). */
+export interface ParsedAssetCode extends ParsedCode {
+  prefix: string | null;
 }
 
 const CODE_IN_NAME = /^[A-Z]*?(Q?)(\d{3})([A-Z]*)(?:_([LG]\d))?$/;
 const CODE_ON_PLAN = /^(Q?)(\d{3})([A-Z]*)$/;
+// Names the strict pattern refuses: a prefix that carries digits (the central: "SCMAL0L1102A", "SCMAL2ACQ201")
+// and/or more than one code in the same asset ("…106AB108AH").
+const CODES_AT_END = /^(.*?)((?:Q?\d{3}[A-Z]*)+)(?:_([LG]\d))?$/;
+const ONE_CODE = /(Q?)(\d{3})([A-Z]*)/g;
 
-/** code of a GCDR asset name ("SCMS107BCD_L1" → 107 BCD on L1); null if none. */
-export function parseAssetCode(name: string): ParsedCode | null {
-  const m = CODE_IN_NAME.exec(String(name ?? '').trim().toUpperCase());
-  if (!m) return null;
-  const [, q, number, letters, floor] = m;
+/** Asset name ready to be read: upper case, without the spaces and "/" some registries write ("205C/D"). */
+function cleanName(name: string): string {
+  return String(name ?? '').toUpperCase().replace(/[\s/]+/g, '');
+}
+
+function toCode(q: string, number: string, letters: string, floor: string | undefined): ParsedCode {
   const kiosk = q === 'Q';
   // No floor suffix: a unit number carries its floor in the first digit (1xx → L1).
   const inferred = floor ?? (!kiosk && /[1-9]/.test(number[0]) ? `L${number[0]}` : null);
-  return { kiosk, number, letters, floor: inferred };
+  return { kiosk, number, letters, floor: inferred, explicitFloor: !!floor };
+}
+
+/** code of a GCDR asset name ("SCMS107BCD_L1" → 107 BCD on L1); null if none. */
+export function parseAssetCode(name: string): ParsedCode | null {
+  const m = CODE_IN_NAME.exec(cleanName(name));
+  if (!m) return null;
+  const [, q, number, letters, floor] = m;
+  const { explicitFloor: _explicit, ...code } = toCode(q, number, letters, floor);
+  return code;
+}
+
+/**
+ * Every unit code of a GCDR asset name. The plain name ("SCMS107BCD_L1") gives one code, as parseAssetCode.
+ * A name the plain pattern refuses is read from its end: "SCMAL0L1102A" → 102A (prefix "SCMAL0L1"),
+ * "SCMAL0L1106AB108AH" → 106AB and 108AH. Empty when the name ends in no unit code.
+ */
+export function parseAssetCodes(name: string): ParsedAssetCode[] {
+  const upper = cleanName(name);
+  const plain = CODE_IN_NAME.exec(upper);
+  if (plain) return [{ ...toCode(plain[1], plain[2], plain[3], plain[4]), prefix: null }];
+  const m = CODES_AT_END.exec(upper);
+  if (!m) return [];
+  const [, prefix, codes, floor] = m;
+  const out: ParsedAssetCode[] = [];
+  ONE_CODE.lastIndex = 0;
+  let c: RegExpExecArray | null;
+  while ((c = ONE_CODE.exec(codes))) out.push({ ...toCode(c[1], c[2], c[3], floor), prefix });
+  return out;
 }
 
 /** code printed on the plan ("107B", "Q105A"). */
@@ -48,11 +88,11 @@ export function parsePlanCode(code: string, floor: string): ParsedCode | null {
   return { kiosk: m[1] === 'Q', number: m[2], letters: m[3], floor };
 }
 
-function sameUnit(plan: ParsedCode, asset: ParsedCode): boolean {
+function sameUnit(plan: ParsedCode, asset: ParsedCode, anyInferredFloor = false): boolean {
   return (
     plan.kiosk === asset.kiosk &&
     plan.number === asset.number &&
-    (asset.floor === null || asset.floor === plan.floor)
+    (asset.floor === null || asset.floor === plan.floor || (anyInferredFloor && !asset.explicitFloor))
   );
 }
 
@@ -60,9 +100,17 @@ function sharesLetter(a: string, b: string): boolean {
   return a.split('').some((c) => b.includes(c));
 }
 
-/** Best asset for a plan unit: exact code first, then a shared letter. */
-export function matchAsset<T extends { code: ParsedCode }>(plan: ParsedCode, candidates: T[]): T | null {
-  const same = candidates.filter((c) => sameUnit(plan, c.code));
+/**
+ * Best asset for a plan unit: exact code first, then a shared letter.
+ * `anyInferredFloor` also accepts an asset on another floor when its floor was only inferred from the number
+ * (a plan that draws unit 310Q on L4): the floor written in the name ("_L3") is never overruled.
+ */
+export function matchAsset<T extends { code: ParsedCode }>(
+  plan: ParsedCode,
+  candidates: T[],
+  anyInferredFloor = false,
+): T | null {
+  const same = candidates.filter((c) => sameUnit(plan, c.code, anyInferredFloor));
   return (
     same.find((c) => c.code.letters === plan.letters) ??
     (plan.letters ? same.find((c) => c.code.letters && sharesLetter(plan.letters, c.code.letters)) : undefined) ??
@@ -150,9 +198,14 @@ export function buildCustomer3DModel(
     byAsset.set(d.assetId, list);
   }
 
-  const candidates = assets
-    .map((a) => ({ asset: a, code: parseAssetCode(a.name) }))
-    .filter((c): c is { asset: Customer3DGcdrAsset; code: ParsedCode } => c.code !== null);
+  const candidates: { asset: Customer3DGcdrAsset; code: ParsedAssetCode }[] = [];
+  for (const a of assets) for (const code of parseAssetCodes(a.name)) candidates.push({ asset: a, code });
+  // Plain names first; among prefixed names, the customer's most common prefix first, so that the regular
+  // "<central><code>" asset wins over an odd name that happens to end in the same code. Stable sort.
+  const prefixCount = new Map<string, number>();
+  for (const c of candidates) if (c.code.prefix !== null) prefixCount.set(c.code.prefix, (prefixCount.get(c.code.prefix) ?? 0) + 1);
+  const rank = (c: { code: ParsedAssetCode }) => (c.code.prefix === null ? Infinity : prefixCount.get(c.code.prefix) ?? 0);
+  candidates.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(y) > rank(x) ? 1 : -1));
 
   // Clientes cujo código da planta É o nome/código do asset ("STB01029"): casa direto, sem o padrão de 3 dígitos.
   const exact = new Map<string, Customer3DGcdrAsset>();
@@ -164,7 +217,11 @@ export function buildCustomer3DModel(
   const units: Customer3DUnitView[] = layout.units.map((s) => {
     const plan = parsePlanCode(s.code, s.floor);
     const direct = exact.get(exactKey(s.code));
-    const hit = direct ? { asset: direct } : plan ? matchAsset(plan, candidates) : null;
+    const hit = direct
+      ? { asset: direct }
+      : plan
+        ? matchAsset(plan, candidates) ?? matchAsset(plan, candidates, true)
+        : null;
     const assetDevices = hit ? byAsset.get(hit.asset.id) ?? [] : [];
     if (hit) used.add(hit.asset.id);
     const views: Customer3DDeviceView[] = assetDevices
