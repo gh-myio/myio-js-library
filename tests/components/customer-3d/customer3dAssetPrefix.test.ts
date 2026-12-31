@@ -56,6 +56,11 @@ describe('parseAssetCodes', () => {
     expect(parseAssetCodes('XXAL0L1106AB108AH').map((c) => c.number + c.letters)).toEqual(['106AB', '108AH']);
   });
 
+  it('ignores spaces and "/" written inside the code', () => {
+    expect(parseAssetCodes('XXYY205C/D')).toMatchObject([{ number: '205', letters: 'CD', prefix: null }]);
+    expect(parseAssetCodes('XXAL0L1 406A/B')).toMatchObject([{ number: '406', letters: 'AB', prefix: 'XXAL0L1' }]);
+  });
+
   it('gives nothing for a name that ends in no unit code', () => {
     expect(parseAssetCodes('XXAL2ACFANCOIL')).toEqual([]);
     expect(parseAssetCodes('XXAC-ER12')).toEqual([]);

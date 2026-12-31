@@ -41,6 +41,11 @@ const CODE_ON_PLAN = /^(Q?)(\d{3})([A-Z]*)$/;
 const CODES_AT_END = /^(.*?)((?:Q?\d{3}[A-Z]*)+)(?:_([LG]\d))?$/;
 const ONE_CODE = /(Q?)(\d{3})([A-Z]*)/g;
 
+/** Asset name ready to be read: upper case, without the spaces and "/" some registries write ("205C/D"). */
+function cleanName(name: string): string {
+  return String(name ?? '').toUpperCase().replace(/[\s/]+/g, '');
+}
+
 function toCode(q: string, number: string, letters: string, floor: string | undefined): ParsedCode {
   const kiosk = q === 'Q';
   // No floor suffix: a unit number carries its floor in the first digit (1xx → L1).
@@ -50,7 +55,7 @@ function toCode(q: string, number: string, letters: string, floor: string | unde
 
 /** code of a GCDR asset name ("SCMS107BCD_L1" → 107 BCD on L1); null if none. */
 export function parseAssetCode(name: string): ParsedCode | null {
-  const m = CODE_IN_NAME.exec(String(name ?? '').trim().toUpperCase());
+  const m = CODE_IN_NAME.exec(cleanName(name));
   if (!m) return null;
   const [, q, number, letters, floor] = m;
   const { explicitFloor: _explicit, ...code } = toCode(q, number, letters, floor);
@@ -63,7 +68,7 @@ export function parseAssetCode(name: string): ParsedCode | null {
  * "SCMAL0L1106AB108AH" → 106AB and 108AH. Empty when the name ends in no unit code.
  */
 export function parseAssetCodes(name: string): ParsedAssetCode[] {
-  const upper = String(name ?? '').trim().toUpperCase();
+  const upper = cleanName(name);
   const plain = CODE_IN_NAME.exec(upper);
   if (plain) return [{ ...toCode(plain[1], plain[2], plain[3], plain[4]), prefix: null }];
   const m = CODES_AT_END.exec(upper);
